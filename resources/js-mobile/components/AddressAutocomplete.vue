@@ -1,6 +1,7 @@
 <script setup>
 import { ref, shallowRef, onBeforeUnmount, onMounted } from 'vue';
 import { loadGooglePlaces } from '../utils/googleMaps';
+import AppIcon from './ui/AppIcon.vue';
 import { getStoredUser } from '../services/auth';
 
 // Versión móvil de resources/js/Components/AddressAutocomplete.vue: misma
@@ -145,14 +146,17 @@ onBeforeUnmount(() => clearTimeout(debounceTimer));
             @keydown.escape="close"
             @focus="() => { ensurePlacesLoaded(); open = suggestions.length > 0; }"
         />
-        <button v-if="modelValue?.trim()" type="button" class="clear-btn" aria-label="Limpiar" @click="clearField">×</button>
+        <button v-if="modelValue?.trim()" type="button" class="clear-btn" aria-label="Limpiar" @click="clearField">
+            <AppIcon name="close" :size="15" :stroke="2.2" />
+        </button>
 
         <div v-if="open" class="backdrop" @click="close" />
 
         <ul v-if="open && suggestions.length" class="suggestions">
             <li v-for="suggestion in suggestions" :key="suggestion.placePrediction.placeId">
                 <button type="button" @click="selectSuggestion(suggestion)">
-                    {{ suggestion.placePrediction.text.text }}
+                    <AppIcon name="pin" :size="16" />
+                    <span>{{ suggestion.placePrediction.text.text }}</span>
                 </button>
             </li>
         </ul>
@@ -160,67 +164,79 @@ onBeforeUnmount(() => clearTimeout(debounceTimer));
 </template>
 
 <style scoped>
-.address-autocomplete {
-    position: relative;
-}
+.address-autocomplete { position: relative; }
+
 input {
     width: 100%;
-    min-height: 3.35rem;
-    padding: 0.75rem 2.5rem 0.75rem 0.9rem;
-    border: 1px solid var(--arka-border);
-    border-radius: .95rem;
+    min-height: 3.25rem;
+    padding: .75rem 2.75rem .75rem .9rem;
+    border: 1px solid var(--arka-border-strong);
+    border-radius: var(--r-md);
     outline: none;
     background: var(--arka-field);
     color: var(--arka-text);
-    font-size: .9rem;
+    font-size: var(--fs-body);
     box-sizing: border-box;
+    transition: border-color var(--t-fast) linear, box-shadow var(--t-fast) linear;
 }
-input:focus { border-color: var(--arka-primary); box-shadow: 0 0 0 3px var(--arka-primary-soft); }
-input::placeholder { color: var(--arka-muted); }
+
+input:focus { border-color: var(--arka-primary); box-shadow: 0 0 0 3px var(--arka-primary-ring); }
+input::placeholder { color: var(--arka-faint); }
+
 .clear-btn {
     position: absolute;
-    right: 0.5rem;
     top: 50%;
+    right: .4rem;
+    width: 2.1rem;
+    height: 2.1rem;
+    display: grid;
+    place-items: center;
     transform: translateY(-50%);
-    background: none;
-    border: none;
-    font-size: 1.3rem;
-    line-height: 1;
+    border: 0;
+    border-radius: 50%;
+    background: var(--arka-surface);
     color: var(--arka-muted);
-    padding: 0.25rem;
+    padding: 0;
 }
-.backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-}
+
+.backdrop { position: fixed; inset: 0; z-index: 30; }
+
 .suggestions {
     position: absolute;
-    z-index: 50;
-    top: calc(100% + 0.25rem);
-    left: 0;
+    z-index: 40;
+    top: calc(100% + .35rem);
     right: 0;
-    max-height: 14rem;
+    left: 0;
+    max-height: 16rem;
     overflow-y: auto;
-    background: var(--arka-card);
-    border: 1px solid var(--arka-border);
-    border-radius: .95rem;
-    box-shadow: var(--arka-shadow);
-    list-style: none;
     margin: 0;
-    padding: 0.25rem 0;
+    padding: .25rem;
+    list-style: none;
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-lg);
+    background: var(--arka-elevated);
+    box-shadow: var(--sh-3);
 }
+
+/* Cada sugerencia con su ícono de lugar y alto táctil cómodo: es una lista que
+   se toca con el pulgar mientras el teclado está abierto. */
 .suggestions li button {
-    display: block;
     width: 100%;
-    text-align: left;
-    padding: 0.5rem 0.75rem;
+    min-height: 2.9rem;
+    padding: .5rem .6rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-2);
+    border: 0;
+    border-radius: var(--r-md);
     background: none;
-    border: none;
-    font-size: 0.85rem;
     color: var(--arka-text);
+    font-size: var(--fs-sm);
+    text-align: left;
+    line-height: 1.35;
 }
-.suggestions li button:hover {
-    background: var(--arka-primary-soft);
-}
+
+.suggestions li button :deep(.app-icon) { color: var(--arka-primary); }
+.suggestions li button:active { background: var(--arka-primary-soft); }
 </style>

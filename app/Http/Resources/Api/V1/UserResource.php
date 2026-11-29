@@ -33,6 +33,17 @@ class UserResource extends JsonResource
             // región de búsqueda de direcciones en la app móvil salen de
             // acá (ver App\Models\User::country()).
             'country' => ($this->country() ?? Country::default())->publicPayload(),
+            // Ser motorizado es una capacidad, no un rol excluyente (vertical
+            // Delivery) — el Flutter necesita saber de entrada, justo
+            // después del login, si ya hay un perfil activado y en qué
+            // estado, sin tener que pedir otro endpoint aparte.
+            'is_courier' => $this->courierProfile !== null,
+            'courier_status' => $this->courierProfile?->verification_status,
+            // Cuenta recién creada por el login unificado por teléfono (ver
+            // Api\V1\PhoneLoginController::sendCode()) — todavía le falta el
+            // único dato que ese flujo no pide de entrada: nombre/apellido
+            // (mismo paso que Auth\CompleteProfileController en la web).
+            'needs_profile_completion' => $this->profile_name_completed_at === null,
         ];
     }
 }

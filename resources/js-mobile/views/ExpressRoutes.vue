@@ -17,42 +17,79 @@ import { getStoredUser } from '../services/auth';
 import { formatCurrency } from '../utils/currency';
 import MobileShell from '../components/MobileShell.vue';
 import AddressAutocomplete from '../components/AddressAutocomplete.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import AppAvatar from '../components/ui/AppAvatar.vue';
+import AppSheet from '../components/ui/AppSheet.vue';
+import { notify, successFeedback } from '../services/feedback';
 
+// Expresos: rutas fijas y recurrentes (la misma ida al trabajo todos los días,
+// con el mismo conductor).
+//
+// Cambios principales: los estados ya no se muestran en inglés crudo
+// ("open", "paused"), los días de la semana se ven como chips en vez de quedar
+// escondidos en el detalle, y cancelar un Expreso pide confirmación — antes un
+// toque cancelaba una ruta recurrente sin preguntar nada.
 const router = useRouter();
+
 const user = ref(null);
-// Moneda del propio país del usuario logueado (pedido explícito del
-// usuario: "arka01 debe funcionar en cualquier país") — antes "$" fijo acá.
-const money = (value) => formatCurrency(value, user.value?.country);
 const loading = ref(true);
 const error = ref(null);
-const notice = ref(null);
 const isDriver = ref(false);
 
-// Lado cliente
+// Moneda del propio país del usuario logueado (pedido explícito del usuario:
+// "arka01 debe funcionar en cualquier país") — antes "$" fijo acá.
+const money = (value) => formatCurrency(value, user.value?.country);
+
+const DAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+const STATUS_META = {
+    open: { label: 'Buscando conductor', tone: 'ui-pill--warn' },
+    active: { label: 'Activo', tone: '' },
+    paused: { label: 'En pausa', tone: 'ui-pill--muted' },
+    cancelled: { label: 'Cancelado', tone: 'ui-pill--danger' },
+    completed: { label: 'Terminado', tone: 'ui-pill--muted' },
+};
+
+const APPLICATION_STATUS = {
+    pending: 'Pendiente',
+    accepted: 'Aceptada',
+    rejected: 'Rechazada',
+};
+
+// --- Lado cliente ---
 const myRoutes = ref([]);
 const referenceRate = ref(null);
 const minimumFare = ref(null);
 const expandedRouteId = ref(null);
 const routeDetails = ref({});
+const routeToCancel = ref(null);
 
-const showForm = ref(false);
-const form = ref({ name: '', departure_time: '', is_round_trip: false, return_time: '', offered_price: '', share_enabled: false, max_companions: '' });
+const formOpen = ref(false);
+const form = ref({
+    name: '', departure_time: '', is_round_trip: false, return_time: '',
+    offered_price: '', share_enabled: false, max_companions: '',
+});
 const originAddress = ref('');
 const origin = ref(null);
 const destinationAddress = ref('');
 const destination = ref(null);
 const daysOfWeek = ref([]);
-const DAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const saving = ref(false);
 const formError = ref(null);
 
-// Lado conductor
+// --- Lado conductor ---
 const availableRoutes = ref([]);
 const myApplications = ref({});
 const assignedRoutes = ref([]);
 const canApply = ref(true);
 const workingId = ref(null);
-const proposedPriceById = ref({});
+const routeToApply = ref(null);
+const proposedPrice = ref('');
+
+function statusOf(status) {
+    return STATUS_META[status] ?? { label: status, tone: 'ui-pill--muted' };
+}
 
 async function loadClient() {
     const data = await fetchMyExpressRoutes();
@@ -89,14 +126,17 @@ function toggleDay(day) {
 }
 
 function openForm() {
-    form.value = { name: '', departure_time: '', is_round_trip: false, return_time: '', offered_price: '', share_enabled: false, max_companions: '' };
+    form.value = {
+        name: '', departure_time: '', is_round_trip: false, return_time: '',
+        offered_price: '', share_enabled: false, max_companions: '',
+    };
     originAddress.value = '';
     origin.value = null;
     destinationAddress.value = '';
     destination.value = null;
     daysOfWeek.value = [];
     formError.value = null;
-    showForm.value = true;
+    formOpen.value = true;
 }
 
 async function publish() {
@@ -128,7 +168,9 @@ async function publish() {
             share_enabled: form.value.share_enabled,
             max_companions: form.value.max_companions || null,
         });
-        showForm.value = false;
+        formOpen.value = false;
+        successFeedback();
+        notify.success('Expreso publicado. Los conductores de tu flota ya pueden postularse.');
         await loadClient();
     } catch (e) {
         formError.value = e.message || 'No se pudo publicar el Expreso.';
@@ -142,7 +184,7 @@ async function loadRouteDetail(routeId) {
         const data = await fetchExpressRoute(routeId);
         routeDetails.value = { ...routeDetails.value, [routeId]: data.route };
     } catch (e) {
-        error.value = e.message || 'No se pudo cargar el detalle.';
+        notify.error(e.message || 'No se pudo cargar el detalle.');
     }
 }
 
@@ -152,71 +194,68 @@ async function toggleExpand(route) {
         return;
     }
     expandedRouteId.value = route.id;
-    if (!routeDetails.value[route.id]) {
-        await loadRouteDetail(route.id);
-    }
+    if (!routeDetails.value[route.id]) await loadRouteDetail(route.id);
 }
 
-async function pause(route) {
+async function runRouteAction(route, fn, message) {
     workingId.value = route.id;
     try {
-        await pauseExpressRoute(route.id);
+        await fn();
         await loadClient();
+        notify.success(message);
     } catch (e) {
-        error.value = e.message;
+        notify.error(e.message);
     } finally {
         workingId.value = null;
     }
 }
 
-async function resume(route) {
-    workingId.value = route.id;
-    try {
-        await resumeExpressRoute(route.id);
-        await loadClient();
-    } catch (e) {
-        error.value = e.message;
-    } finally {
-        workingId.value = null;
-    }
-}
+const pause = (route) => runRouteAction(route, () => pauseExpressRoute(route.id), 'Expreso en pausa.');
+const resume = (route) => runRouteAction(route, () => resumeExpressRoute(route.id), 'Expreso reanudado.');
 
-async function cancel(route) {
-    workingId.value = route.id;
-    try {
-        await cancelExpressRoute(route.id);
-        await loadClient();
-    } catch (e) {
-        error.value = e.message;
-    } finally {
-        workingId.value = null;
-    }
+async function confirmCancel() {
+    const route = routeToCancel.value;
+    if (!route) return;
+    await runRouteAction(route, () => cancelExpressRoute(route.id), 'Expreso cancelado.');
+    routeToCancel.value = null;
 }
 
 async function decideApplication(application, decision) {
     workingId.value = application.id;
-    error.value = null;
     try {
         if (decision === 'accept') await acceptExpressApplication(application.id);
         else await rejectExpressApplication(application.id);
+
+        if (decision === 'accept') successFeedback();
+        notify.success(decision === 'accept' ? 'Conductor asignado al Expreso.' : 'Postulación rechazada.');
+
         await loadClient();
         await loadRouteDetail(expandedRouteId.value);
     } catch (e) {
-        error.value = e.message;
+        notify.error(e.message);
     } finally {
         workingId.value = null;
     }
 }
 
-async function apply(route) {
+function openApply(route) {
+    routeToApply.value = route;
+    proposedPrice.value = '';
+}
+
+async function confirmApply() {
+    const route = routeToApply.value;
+    if (!route) return;
+
     workingId.value = route.id;
-    error.value = null;
     try {
-        await applyToExpressRoute(route.id, proposedPriceById.value[route.id] || null);
-        notice.value = 'Postulación enviada.';
+        await applyToExpressRoute(route.id, proposedPrice.value || null);
+        routeToApply.value = null;
+        successFeedback();
+        notify.success('Postulación enviada.');
         await loadDriver();
     } catch (e) {
-        error.value = e.message || 'No se pudo postular.';
+        notify.error(e.message || 'No se pudo postular.');
     } finally {
         workingId.value = null;
     }
@@ -224,167 +263,606 @@ async function apply(route) {
 </script>
 
 <template>
-    <MobileShell v-if="user" :role="user.role" :user-name="user.name">
-        <main class="mobile-page express-page">
-            <button class="back-link" @click="router.back()">‹ Volver</button>
+    <MobileShell
+        v-if="user"
+        :role="user.role"
+        :user-name="user.name"
+        title="Expresos"
+        :subtitle="isDriver ? 'Rutas fijas de tus clientes' : 'Tus rutas fijas y recurrentes'"
+        back
+    >
+        <template v-if="!isDriver" #header-action>
+            <button type="button" class="head-action" aria-label="Publicar un Expreso" @click="openForm">
+                <AppIcon name="plus" :size="19" />
+            </button>
+        </template>
 
-            <section class="welcome">
-                <p class="mobile-eyebrow">Viajes recurrentes</p>
-                <h1 class="mobile-title">Expresos</h1>
-                <p class="welcome-copy">{{ isDriver ? 'Ofertas de rutas fijas publicadas por tus clientes de flota.' : 'Publica una ruta fija para que un conductor se postule.' }}</p>
-            </section>
+        <main class="mobile-page express">
+            <div v-if="loading" class="loading">
+                <span class="ui-skeleton" style="height: 7rem" />
+                <span class="ui-skeleton" style="height: 7rem" />
+            </div>
 
-            <div v-if="loading" class="loading-row"><span class="mobile-spinner"></span><span>Cargando…</span></div>
             <p v-else-if="error" class="mobile-alert">{{ error }}</p>
-            <p v-else-if="notice" class="notice-copy">{{ notice }}</p>
 
-            <template v-if="!loading && !isDriver">
-                <p v-if="!myRoutes.length" class="empty-copy">Todavía no publicas ningún Expreso.</p>
+            <!-- ==================== CLIENTE ==================== -->
+            <template v-else-if="!isDriver">
+                <section v-if="!myRoutes.length" class="empty">
+                    <span class="empty__icon"><AppIcon name="zap" :size="26" /></span>
+                    <h2 class="ui-section-title">¿Haces siempre el mismo viaje?</h2>
+                    <p class="ui-dim">
+                        Publica un Expreso con tus días y horarios, y un conductor de tu flota se postula para llevarte
+                        siempre. Sin pedir carrera cada día.
+                    </p>
+                    <AppButton icon="plus" @click="openForm">Publicar un Expreso</AppButton>
+                </section>
 
-                <article v-for="route in myRoutes" :key="route.id" class="route-card mobile-card">
-                    <button class="route-summary" @click="toggleExpand(route)">
-                        <span class="route-info">
-                            <strong>{{ route.name }}</strong>
-                            <small>{{ route.origin_address }} → {{ route.destination_address }}</small>
-                            <small>{{ route.departure_time }} · {{ money(route.offered_price) }}</small>
-                        </span>
-                        <span class="status-chip" :class="route.status">{{ route.status }}</span>
+                <article v-for="route in myRoutes" :key="route.id" class="route">
+                    <button type="button" class="route__head" @click="toggleExpand(route)">
+                        <div class="route__id">
+                            <strong class="ui-clamp-1">{{ route.name }}</strong>
+                            <small class="ui-clamp-1">{{ route.origin_address }} → {{ route.destination_address }}</small>
+                        </div>
+                        <span class="ui-pill" :class="statusOf(route.status).tone">{{ statusOf(route.status).label }}</span>
+                        <AppIcon :name="expandedRouteId === route.id ? 'chevron-up' : 'chevron-down'" :size="18" />
                     </button>
 
-                    <div v-if="route.pending_applications_count" class="pending-note">{{ route.pending_applications_count }} postulación(es) pendiente(s)</div>
-
-                    <div v-if="expandedRouteId === route.id" class="route-detail">
-                        <div v-if="routeDetails[route.id]?.applications?.length" class="applications-list">
-                            <p class="mobile-eyebrow">Postulaciones</p>
-                            <div v-for="application in routeDetails[route.id].applications" :key="application.id" class="application-row">
-                                <span><strong>{{ application.driver?.name }}</strong><small>{{ application.status }}</small></span>
-                                <div v-if="application.status === 'pending'" class="actions">
-                                    <button class="mini-button accept" :disabled="workingId === application.id" @click="decideApplication(application, 'accept')">Aceptar</button>
-                                    <button class="mini-button reject" :disabled="workingId === application.id" @click="decideApplication(application, 'reject')">Rechazar</button>
-                                </div>
-                            </div>
+                    <!-- Días y hora: lo que define un Expreso, siempre visible. -->
+                    <div class="route__when">
+                        <div class="days">
+                            <span
+                                v-for="(label, day) in DAY_LABELS"
+                                :key="day"
+                                class="day"
+                                :class="{ on: route.days_of_week?.includes(day) }"
+                            >{{ label.charAt(0) }}</span>
                         </div>
-                        <p v-else class="empty-copy">Sin postulaciones todavía.</p>
+                        <span class="route__time ui-num">
+                            <AppIcon name="clock" :size="14" />
+                            {{ route.departure_time }}
+                            <template v-if="route.is_round_trip && route.return_time"> · vuelve {{ route.return_time }}</template>
+                        </span>
+                        <strong class="route__price ui-num">{{ money(route.offered_price) }}</strong>
+                    </div>
 
-                        <div class="route-actions">
-                            <button v-if="route.status === 'open' || route.status === 'active'" class="mini-button reject" :disabled="workingId === route.id" @click="pause(route)">Pausar</button>
-                            <button v-if="route.status === 'paused'" class="mini-button accept" :disabled="workingId === route.id" @click="resume(route)">Reanudar</button>
-                            <button v-if="!['cancelled'].includes(route.status)" class="mini-button reject" :disabled="workingId === route.id" @click="cancel(route)">Cancelar</button>
+                    <p v-if="route.pending_applications_count" class="route__pending">
+                        <AppIcon name="bell" :size="14" />
+                        {{ route.pending_applications_count }} postulación(es) esperando tu respuesta
+                    </p>
+
+                    <!-- Detalle -->
+                    <div v-if="expandedRouteId === route.id" class="route__detail">
+                        <template v-if="routeDetails[route.id]?.applications?.length">
+                            <h3 class="ui-label">Postulaciones</h3>
+                            <div
+                                v-for="application in routeDetails[route.id].applications"
+                                :key="application.id"
+                                class="application"
+                            >
+                                <AppAvatar :name="application.driver?.name || 'Conductor'" :size="38" />
+                                <div class="application__copy">
+                                    <strong class="ui-clamp-1">{{ application.driver?.name }}</strong>
+                                    <small v-if="application.proposed_price" class="ui-num">
+                                        Propone {{ money(application.proposed_price) }}
+                                    </small>
+                                    <small v-else>Acepta tu precio</small>
+                                </div>
+
+                                <div v-if="application.status === 'pending'" class="application__actions">
+                                    <AppButton
+                                        size="sm"
+                                        icon="check"
+                                        :loading="workingId === application.id"
+                                        @click="decideApplication(application, 'accept')"
+                                    >
+                                        Aceptar
+                                    </AppButton>
+                                    <AppButton
+                                        variant="ghost"
+                                        size="sm"
+                                        :loading="workingId === application.id"
+                                        @click="decideApplication(application, 'reject')"
+                                    >
+                                        No
+                                    </AppButton>
+                                </div>
+                                <span v-else class="ui-pill ui-pill--muted">
+                                    {{ APPLICATION_STATUS[application.status] || application.status }}
+                                </span>
+                            </div>
+                        </template>
+
+                        <p v-else class="ui-dim">
+                            Todavía no se postuló nadie. Los conductores de tu flota ya pueden verlo.
+                        </p>
+
+                        <div class="route__actions">
+                            <AppButton
+                                v-if="['open', 'active'].includes(route.status)"
+                                variant="secondary"
+                                size="sm"
+                                icon="clock"
+                                :loading="workingId === route.id"
+                                @click="pause(route)"
+                            >
+                                Pausar
+                            </AppButton>
+                            <AppButton
+                                v-if="route.status === 'paused'"
+                                size="sm"
+                                icon="refresh"
+                                :loading="workingId === route.id"
+                                @click="resume(route)"
+                            >
+                                Reanudar
+                            </AppButton>
+                            <AppButton
+                                v-if="route.status !== 'cancelled'"
+                                variant="ghost"
+                                size="sm"
+                                icon="trash"
+                                @click="routeToCancel = route"
+                            >
+                                Cancelar
+                            </AppButton>
                         </div>
                     </div>
                 </article>
 
-                <button class="mobile-button add-button" @click="openForm">+ Publicar Expreso</button>
+                <AppButton v-if="myRoutes.length" variant="secondary" block icon="plus" @click="openForm">
+                    Publicar otro Expreso
+                </AppButton>
             </template>
 
-            <template v-if="!loading && isDriver">
-                <section v-if="assignedRoutes.length">
-                    <div class="section-heading"><p class="mobile-eyebrow">Asignados</p><h2>Tus Expresos activos</h2></div>
-                    <article v-for="route in assignedRoutes" :key="route.id" class="route-card mobile-card">
-                        <span class="route-info">
-                            <strong>{{ route.name }}</strong>
-                            <small>{{ route.origin_address }} → {{ route.destination_address }}</small>
-                        </span>
-                        <span class="status-chip" :class="route.status">{{ route.status }}</span>
+            <!-- ==================== CONDUCTOR ==================== -->
+            <template v-else>
+                <section v-if="assignedRoutes.length" class="group">
+                    <h2 class="ui-label">Mis Expresos asignados</h2>
+                    <article v-for="route in assignedRoutes" :key="route.id" class="route route--mine">
+                        <div class="route__head route__head--static">
+                            <div class="route__id">
+                                <strong class="ui-clamp-1">{{ route.name }}</strong>
+                                <small class="ui-clamp-1">{{ route.origin_address }} → {{ route.destination_address }}</small>
+                            </div>
+                            <span class="ui-pill" :class="statusOf(route.status).tone">{{ statusOf(route.status).label }}</span>
+                        </div>
+                        <div class="route__when">
+                            <div class="days">
+                                <span
+                                    v-for="(label, day) in DAY_LABELS"
+                                    :key="day"
+                                    class="day"
+                                    :class="{ on: route.days_of_week?.includes(day) }"
+                                >{{ label.charAt(0) }}</span>
+                            </div>
+                            <span class="route__time ui-num"><AppIcon name="clock" :size="14" /> {{ route.departure_time }}</span>
+                            <strong class="route__price ui-num">{{ money(route.offered_price) }}</strong>
+                        </div>
                     </article>
                 </section>
 
-                <p v-if="!availableRoutes.length" class="empty-copy">No hay Expresos abiertos de tus clientes por ahora.</p>
+                <p v-if="!canApply" class="notice">
+                    <AppIcon name="info" :size="15" />
+                    Tu plan actual no permite postularte a Expresos.
+                </p>
 
-                <article v-for="route in availableRoutes" :key="route.id" class="route-card mobile-card">
-                    <span class="route-info">
-                        <strong>{{ route.name }}</strong>
-                        <small>{{ route.origin_address }} → {{ route.destination_address }}</small>
-                        <small>{{ route.client?.name }} · {{ money(route.offered_price) }}</small>
-                    </span>
-
-                    <template v-if="!myApplications[route.id]">
-                        <div class="apply-row">
-                            <input v-model="proposedPriceById[route.id]" type="number" step="0.01" min="0.01" class="price-input" placeholder="Tu precio (opcional)" />
-                            <button class="mini-button accept" :disabled="!canApply || workingId === route.id" @click="apply(route)">Postular</button>
+                <section v-if="availableRoutes.length" class="group">
+                    <h2 class="ui-label">Disponibles para postularte</h2>
+                    <article v-for="route in availableRoutes" :key="route.id" class="route">
+                        <div class="route__head route__head--static">
+                            <div class="route__id">
+                                <strong class="ui-clamp-1">{{ route.name }}</strong>
+                                <small class="ui-clamp-1">{{ route.origin_address }} → {{ route.destination_address }}</small>
+                            </div>
                         </div>
-                    </template>
-                    <span v-else class="status-chip">{{ myApplications[route.id] }}</span>
-                </article>
-                <p v-if="!canApply" class="empty-copy">Tu plan actual no permite postularte a Expresos.</p>
+
+                        <div class="route__when">
+                            <div class="days">
+                                <span
+                                    v-for="(label, day) in DAY_LABELS"
+                                    :key="day"
+                                    class="day"
+                                    :class="{ on: route.days_of_week?.includes(day) }"
+                                >{{ label.charAt(0) }}</span>
+                            </div>
+                            <span class="route__time ui-num"><AppIcon name="clock" :size="14" /> {{ route.departure_time }}</span>
+                            <strong class="route__price ui-num">{{ money(route.offered_price) }}</strong>
+                        </div>
+
+                        <div class="route__client">
+                            <AppAvatar :name="route.client?.name || 'Cliente'" :size="32" />
+                            <span class="ui-clamp-1">{{ route.client?.name }}</span>
+                            <AppButton
+                                v-if="!myApplications[route.id]"
+                                size="sm"
+                                :disabled="!canApply"
+                                @click="openApply(route)"
+                            >
+                                Postularme
+                            </AppButton>
+                            <span v-else class="ui-pill ui-pill--warn">
+                                {{ APPLICATION_STATUS[myApplications[route.id]] || myApplications[route.id] }}
+                            </span>
+                        </div>
+                    </article>
+                </section>
+
+                <section v-else-if="!assignedRoutes.length" class="empty">
+                    <span class="empty__icon"><AppIcon name="zap" :size="26" /></span>
+                    <h2 class="ui-section-title">Sin Expresos abiertos</h2>
+                    <p class="ui-dim">
+                        Cuando un cliente de tu flota publique una ruta fija, la vas a ver acá para postularte.
+                    </p>
+                </section>
             </template>
         </main>
 
-        <div v-if="showForm" class="sheet-backdrop" @click.self="showForm = false">
-            <section class="add-sheet mobile-card">
-                <span class="sheet-handle"></span>
-                <h2>Nuevo Expreso</h2>
-                <label class="mobile-field"><span>Nombre</span><input v-model="form.name" class="mobile-input" placeholder="Ej. Ida al trabajo" /></label>
+        <!-- ============ Publicar Expreso ============ -->
+        <AppSheet :open="formOpen" eyebrow="Nuevo" title="Publicar un Expreso" @close="formOpen = false">
+            <div class="form">
                 <label class="mobile-field">
-                    <span>Origen</span>
-                    <AddressAutocomplete v-model="originAddress" placeholder="Escribe el origen" @place-selected="origin = $event" @clear="origin = null" />
+                    <span>Nombre</span>
+                    <input v-model="form.name" class="mobile-input" placeholder="Ej. Ida al trabajo" maxlength="80">
                 </label>
+
                 <label class="mobile-field">
-                    <span>Destino</span>
-                    <AddressAutocomplete v-model="destinationAddress" placeholder="Escribe el destino" @place-selected="destination = $event" @clear="destination = null" />
+                    <span>Desde</span>
+                    <AddressAutocomplete
+                        v-model="originAddress"
+                        placeholder="Escribe el origen"
+                        @place-selected="origin = $event"
+                        @clear="origin = null"
+                    />
                 </label>
-                <div class="days-grid">
-                    <button v-for="(label, day) in DAY_LABELS" :key="day" type="button" class="day-chip" :class="{ active: daysOfWeek.includes(day) }" @click="toggleDay(day)">{{ label }}</button>
-                </div>
-                <label class="mobile-field"><span>Hora de salida</span><input v-model="form.departure_time" type="time" class="mobile-input" /></label>
-                <label class="checkbox-field"><input v-model="form.is_round_trip" type="checkbox" /><span>Ida y vuelta</span></label>
-                <label v-if="form.is_round_trip" class="mobile-field"><span>Hora de regreso</span><input v-model="form.return_time" type="time" class="mobile-input" /></label>
-                <label class="mobile-field"><span>Precio ofrecido ($)</span><input v-model="form.offered_price" type="number" step="0.01" min="0.01" class="mobile-input" /></label>
-                <p v-if="referenceRate" class="hint-copy">Tarifa de referencia de tu flota: {{ money(referenceRate) }}/km. Mínimo general: {{ money(minimumFare) }}.</p>
-                <label class="checkbox-field"><input v-model="form.share_enabled" type="checkbox" /><span>Permitir que otros clientes se sumen a compartirlo</span></label>
-                <label v-if="form.share_enabled" class="mobile-field"><span>Máximo de acompañantes</span><input v-model="form.max_companions" type="number" min="1" max="6" class="mobile-input" /></label>
+
+                <label class="mobile-field">
+                    <span>Hasta</span>
+                    <AddressAutocomplete
+                        v-model="destinationAddress"
+                        placeholder="Escribe el destino"
+                        @place-selected="destination = $event"
+                        @clear="destination = null"
+                    />
+                </label>
+
+                <fieldset class="block">
+                    <legend class="ui-label">Días de la semana</legend>
+                    <div class="day-picker">
+                        <button
+                            v-for="(label, day) in DAY_LABELS"
+                            :key="day"
+                            type="button"
+                            class="day-btn"
+                            :class="{ on: daysOfWeek.includes(day) }"
+                            :aria-pressed="daysOfWeek.includes(day)"
+                            @click="toggleDay(day)"
+                        >
+                            {{ label }}
+                        </button>
+                    </div>
+                </fieldset>
+
+                <label class="mobile-field">
+                    <span>Hora de salida</span>
+                    <input v-model="form.departure_time" type="time" class="mobile-input">
+                </label>
+
+                <label class="toggle">
+                    <span class="toggle__copy">
+                        <strong>Ida y vuelta</strong>
+                        <small>El conductor también te trae de regreso</small>
+                    </span>
+                    <input v-model="form.is_round_trip" type="checkbox" class="switch">
+                </label>
+
+                <label v-if="form.is_round_trip" class="mobile-field">
+                    <span>Hora de regreso</span>
+                    <input v-model="form.return_time" type="time" class="mobile-input">
+                </label>
+
+                <label class="mobile-field">
+                    <span>Precio que ofreces por viaje</span>
+                    <input v-model="form.offered_price" type="number" step="0.01" min="0.01" class="mobile-input ui-num">
+                    <small v-if="referenceRate" class="field-hint">
+                        Tarifa de referencia de tu flota: {{ money(referenceRate) }}/km. Mínimo general: {{ money(minimumFare) }}.
+                    </small>
+                </label>
+
+                <label class="toggle">
+                    <span class="toggle__copy">
+                        <strong>Compartir el Expreso</strong>
+                        <small>Otros clientes pueden sumarse y dividir el costo</small>
+                    </span>
+                    <input v-model="form.share_enabled" type="checkbox" class="switch">
+                </label>
+
+                <label v-if="form.share_enabled" class="mobile-field">
+                    <span>Máximo de acompañantes</span>
+                    <input v-model="form.max_companions" type="number" min="1" max="6" class="mobile-input ui-num">
+                </label>
+
                 <p v-if="formError" class="mobile-alert">{{ formError }}</p>
-                <button class="mobile-button" :disabled="saving" @click="publish">{{ saving ? 'Publicando…' : 'Publicar Expreso' }}</button>
-                <button class="cancel-button" @click="showForm = false">Cancelar</button>
-            </section>
-        </div>
+            </div>
+
+            <template #footer>
+                <AppButton size="lg" block :loading="saving" @click="publish">Publicar Expreso</AppButton>
+            </template>
+        </AppSheet>
+
+        <!-- ============ Postularme (conductor) ============ -->
+        <AppSheet
+            :open="Boolean(routeToApply)"
+            eyebrow="Postulación"
+            :title="`Postularme a ${routeToApply?.name || 'este Expreso'}`"
+            @close="routeToApply = null"
+        >
+            <template v-if="routeToApply">
+                <p class="ui-dim">
+                    {{ routeToApply.origin_address }} → {{ routeToApply.destination_address }}, a las
+                    {{ routeToApply.departure_time }}.
+                </p>
+
+                <div class="offer">
+                    <span>El cliente ofrece</span>
+                    <strong class="ui-num">{{ money(routeToApply.offered_price) }}</strong>
+                </div>
+
+                <label class="mobile-field offer-field">
+                    <span>Tu precio (opcional)</span>
+                    <input
+                        v-model="proposedPrice"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        class="mobile-input ui-num"
+                        placeholder="Déjalo vacío para aceptar el precio ofrecido"
+                    >
+                    <small class="field-hint">Si propones otro valor, el cliente decide si lo acepta.</small>
+                </label>
+            </template>
+
+            <template #footer>
+                <AppButton size="lg" block :loading="workingId === routeToApply?.id" @click="confirmApply">
+                    Enviar postulación
+                </AppButton>
+            </template>
+        </AppSheet>
+
+        <!-- ============ Cancelar Expreso ============ -->
+        <AppSheet
+            :open="Boolean(routeToCancel)"
+            eyebrow="Confirmar"
+            :title="`¿Cancelar ${routeToCancel?.name || 'el Expreso'}?`"
+            @close="routeToCancel = null"
+        >
+            <p class="ui-dim">
+                Se cancela la ruta recurrente y el conductor asignado deja de tenerla. Si solo quieres parar unos días,
+                usa "Pausar" en su lugar.
+            </p>
+
+            <template #footer>
+                <div class="confirm-actions">
+                    <AppButton variant="ghost" @click="routeToCancel = null">Volver</AppButton>
+                    <AppButton
+                        variant="danger"
+                        size="lg"
+                        block
+                        :loading="workingId === routeToCancel?.id"
+                        @click="confirmCancel"
+                    >
+                        Cancelar Expreso
+                    </AppButton>
+                </div>
+            </template>
+        </AppSheet>
     </MobileShell>
 
-    <main v-else-if="loading" class="loading-screen"><span class="mobile-spinner"></span><p>Cargando…</p></main>
+    <main v-else class="mobile-page loading">
+        <span class="ui-skeleton" style="height: 7rem" />
+        <span class="ui-skeleton" style="height: 7rem" />
+    </main>
 </template>
 
 <style scoped>
-.express-page { display: grid; gap: 1.15rem; }
-.back-link { justify-self: start; border: 0; background: transparent; color: var(--arka-muted); font-size: .85rem; font-weight: 700; padding: .35rem 0; }
-.welcome { padding: 0 .25rem; }
-.welcome-copy { margin: .5rem 0 0; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.loading-row { display: flex; align-items: center; gap: .6rem; padding: 1rem .25rem; color: var(--arka-muted); font-size: .88rem; }
-.empty-copy { margin: 0; padding: .25rem; color: var(--arka-muted); font-size: .85rem; }
-.notice-copy { margin: 0; padding: .25rem; color: var(--arka-primary); font-size: .82rem; font-weight: 700; }
-.route-card { margin-bottom: .7rem; padding: 0; overflow: hidden; }
-.route-summary { width: 100%; padding: 1rem; display: flex; align-items: center; justify-content: space-between; gap: .7rem; background: transparent; border: 0; text-align: left; color: inherit; }
-.route-info { display: grid; gap: .15rem; min-width: 0; }
-.route-info strong { font-size: .88rem; }
-.route-info small { color: var(--arka-muted); font-size: .74rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-chip { flex: none; padding: .18rem .55rem; border-radius: 999px; font-size: .65rem; font-weight: 800; text-transform: uppercase; background: rgba(147,173,162,.15); color: var(--arka-muted); }
-.status-chip.open, .status-chip.active { background: var(--arka-primary-soft); color: var(--arka-primary); }
-.status-chip.paused { background: rgba(251,191,36,.14); color: var(--arka-warning); }
-.pending-note { padding: 0 1rem .7rem; color: var(--arka-primary); font-size: .75rem; font-weight: 700; }
-.route-detail { padding: 0 1rem 1rem; display: grid; gap: .7rem; border-top: 1px solid rgba(147,173,162,.12); }
-.applications-list { display: grid; gap: .5rem; padding-top: .7rem; }
-.application-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
-.application-row strong { display: block; font-size: .82rem; }
-.application-row small { color: var(--arka-muted); font-size: .7rem; text-transform: uppercase; }
-.actions { display: flex; gap: .4rem; flex: none; }
-.route-actions { display: flex; gap: .5rem; }
-.mini-button { min-height: 2.2rem; padding: 0 .7rem; border-radius: .6rem; font-size: .74rem; font-weight: 700; border: 1px solid transparent; }
-.mini-button.accept { background: var(--arka-primary); color: #062016; }
-.mini-button.reject { background: transparent; border-color: var(--arka-danger); color: var(--arka-danger); }
-.add-button { margin-top: .2rem; }
-.apply-row { padding: 0 1rem 1rem; display: flex; gap: .5rem; align-items: center; }
-.price-input { flex: 1; min-height: 2.3rem; padding: 0 .6rem; border-radius: .6rem; border: 1px solid var(--arka-border); background:var(--arka-field); color: var(--arka-text); }
-.section-heading { margin: .2rem .2rem .5rem; }
-.section-heading h2 { margin: .25rem 0 0; font-size: 1.05rem; letter-spacing: -.02em; }
-.sheet-backdrop { position: fixed; z-index: 100; inset: 0; display: flex; align-items: flex-end; background: rgba(0,0,0,.7); }
-.add-sheet { width: 100%; max-width: 560px; margin: 0 auto; max-height: 88vh; overflow-y: auto; padding: .6rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-radius: 1.5rem 1.5rem 0 0; display: grid; gap: .7rem; }
-.sheet-handle { width: 2.5rem; height: .25rem; margin: 0 auto .3rem; display: block; border-radius: 1rem; background: rgba(147,173,162,.3); }
-.add-sheet h2 { margin: 0; }
-.days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: .3rem; }
-.day-chip { min-height: 2.4rem; border-radius: .6rem; border: 1px solid rgba(147,173,162,.25); background: transparent; color: var(--arka-muted); font-size: .72rem; font-weight: 700; }
-.day-chip.active { background: var(--arka-primary); color: #062016; border-color: var(--arka-primary); }
-.checkbox-field { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .85rem; color: var(--arka-text); }
-.checkbox-field input { width: 1.15rem; height: 1.15rem; accent-color: var(--arka-primary); }
-.hint-copy { margin: 0; color: var(--arka-muted); font-size: .74rem; line-height: 1.4; }
-.cancel-button { width: 100%; text-align: center; border: 0; background: transparent; color: var(--arka-muted); min-height: 2.5rem; }
-.loading-screen { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .75rem; color: var(--arka-muted); }
+.express { display: grid; gap: var(--sp-3); align-content: start; }
+.loading { display: grid; gap: var(--sp-3); }
+
+.head-action {
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+
+.empty { padding: var(--sp-6) var(--sp-4); display: grid; justify-items: center; gap: var(--sp-2); text-align: center; }
+.empty__icon {
+    width: 3.25rem;
+    height: 3.25rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+.empty p { max-width: 23rem; margin-bottom: var(--sp-2); }
+
+.group { display: grid; gap: var(--sp-2); }
+
+.route {
+    padding: var(--sp-3);
+    display: grid;
+    gap: var(--sp-3);
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-xl);
+    background: var(--arka-card);
+    box-shadow: var(--sh-1);
+}
+.route--mine { border-color: var(--arka-primary-ring); background: var(--arka-status-panel); }
+
+.route__head {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--sp-2);
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--arka-text);
+    text-align: left;
+}
+.route__head--static { grid-template-columns: minmax(0, 1fr) auto; }
+.route__id { min-width: 0; display: grid; gap: .1rem; }
+.route__id strong { font-size: var(--fs-body); font-weight: 750; }
+.route__id small { color: var(--arka-muted); font-size: var(--fs-xs); }
+
+.route__when {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-2);
+    padding-top: var(--sp-2);
+    border-top: 1px solid var(--arka-border);
+}
+
+/* Los siete días siempre visibles, con los activos marcados: se lee de un
+   vistazo si el Expreso corre de lunes a viernes o solo algunos días. */
+.days { display: flex; gap: .15rem; }
+.day {
+    width: 1.35rem;
+    height: 1.35rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-surface);
+    color: var(--arka-faint);
+    font-size: var(--fs-micro);
+    font-weight: 750;
+}
+.day.on { background: var(--arka-primary); color: var(--arka-on-primary); }
+
+.route__time { display: inline-flex; align-items: center; gap: .25rem; color: var(--arka-muted); font-size: var(--fs-xs); font-weight: 650; }
+.route__price { color: var(--arka-primary); font-size: var(--fs-body); }
+
+.route__pending {
+    margin: 0;
+    padding: .5rem .7rem;
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    border-radius: var(--r-md);
+    background: var(--arka-warning-soft);
+    color: var(--arka-text);
+    font-size: var(--fs-xs);
+    font-weight: 650;
+}
+.route__pending :deep(.app-icon) { color: var(--arka-warning); }
+
+.route__detail { display: grid; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--arka-border); }
+
+.application {
+    padding: var(--sp-2) 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-2);
+}
+.application__copy { min-width: 0; display: grid; gap: .1rem; }
+.application__copy strong { font-size: var(--fs-sm); }
+.application__copy small { color: var(--arka-muted); font-size: var(--fs-xs); }
+.application__actions { display: flex; gap: .35rem; }
+
+.route__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-2); }
+
+.route__client { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.route__client > span { min-width: 0; flex: 1 1 auto; }
+
+.notice {
+    margin: 0;
+    padding: .6rem .7rem;
+    display: flex;
+    align-items: flex-start;
+    gap: .4rem;
+    border-radius: var(--r-md);
+    background: var(--arka-surface);
+    color: var(--arka-muted);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+}
+
+/* --- Hojas --- */
+.form { display: grid; gap: var(--sp-3); padding-top: .2rem; }
+.field-hint { color: var(--arka-faint); font-size: var(--fs-xs); line-height: 1.4; }
+
+.block { margin: 0; padding: 0; border: 0; display: grid; gap: var(--sp-2); }
+.block legend { padding: 0; }
+
+.day-picker { display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; }
+.day-btn {
+    min-height: 2.6rem;
+    padding: 0;
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-sm);
+    background: var(--arka-card);
+    color: var(--arka-muted);
+    font-size: var(--fs-micro);
+    font-weight: 700;
+}
+.day-btn.on { border-color: var(--arka-primary); background: var(--arka-primary); color: var(--arka-on-primary); }
+
+.toggle {
+    min-height: 3.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+}
+.toggle__copy { min-width: 0; display: grid; gap: .1rem; }
+.toggle__copy strong { font-size: var(--fs-sm); font-weight: 700; }
+.toggle__copy small { color: var(--arka-muted); font-size: var(--fs-xs); line-height: 1.4; }
+
+.switch {
+    appearance: none;
+    position: relative;
+    width: 3rem;
+    height: 1.7rem;
+    flex: 0 0 auto;
+    margin: 0;
+    border-radius: var(--r-full);
+    background: var(--arka-track);
+    transition: background var(--t-base) var(--ease-out);
+}
+.switch::after {
+    content: '';
+    position: absolute;
+    top: .2rem;
+    left: .2rem;
+    width: 1.3rem;
+    height: 1.3rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--sh-1);
+    transition: transform var(--t-base) var(--ease-spring);
+}
+.switch:checked { background: var(--arka-primary); }
+.switch:checked::after { transform: translateX(1.3rem); }
+
+.offer {
+    margin: var(--sp-3) 0;
+    padding: var(--sp-3);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    border-radius: var(--r-lg);
+    background: var(--arka-primary-soft);
+}
+.offer strong { color: var(--arka-primary); font-size: 1.35rem; }
+.offer-field { margin-top: var(--sp-3); }
+
+.confirm-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); align-items: center; }
 </style>

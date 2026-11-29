@@ -1,30 +1,58 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { Geolocation } from '@capacitor/geolocation';
 import { getStoredUser, fetchCurrentUser } from '../services/auth';
 import { fetchActiveRide } from '../services/activeRide';
+import { fetchSavedRoutes } from '../services/savedRoutes';
+import { getRecentDestinations } from '../services/recentDestinations';
+import { fetchIncomingRideRequests } from '../services/rides';
 import MobileShell from '../components/MobileShell.vue';
 import MobileMap from '../components/MobileMap.vue';
 import AddressAutocomplete from '../components/AddressAutocomplete.vue';
+import DriverOnlineCard from '../components/DriverOnlineCard.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import MapSheet from '../components/ui/MapSheet.vue';
 
+// Inicio. Es la pantalla que más se abre, así que su trabajo es que la acción
+// principal de cada rol esté a un solo toque:
+//  - Pasajero: el mapa a pantalla completa y el campo de destino siempre
+//    visible sobre él.
+//  - Conductor: el interruptor de disponibilidad acá mismo (antes había que
+//    entrar a otra pantalla) y las solicitudes que están esperando.
 const router = useRouter();
+
 const user = ref(null);
 const checkingSession = ref(true);
 const activeRide = ref(null);
 const currentPosition = ref(null);
 const mapRef = ref(null);
+const sheetExpanded = ref(false);
 const destinationQuery = ref('');
-const destinationLoading = ref(false);
+const preparing = ref(false);
+const savedRoutes = ref([]);
+const recentDestinations = ref([]);
+const incomingCount = ref(0);
+
+const isClient = computed(() => user.value?.role === 'cliente');
+const firstName = computed(() => user.value?.name?.split(' ')[0] ?? '');
+
+// Alto que el panel inferior le tapa al mapa: se lo pasa al mapa para que
+// encuadre la ruta por encima del panel y no debajo.
+const sheetHeight = computed(() => (sheetExpanded.value ? 420 : 230));
 
 async function locateForMap() {
     try {
         const permission = await Geolocation.checkPermissions();
         if (permission.location !== 'granted' && permission.coarseLocation !== 'granted') return;
+
         const position = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 12000 });
         currentPosition.value = { lat: position.coords.latitude, lng: position.coords.longitude };
         mapRef.value?.setView(currentPosition.value, 15);
-    } catch (_) { /* El mapa conserva Guayaquil como respaldo visual. */ }
+    } catch {
+        // El mapa conserva Guayaquil como respaldo visual.
+    }
 }
 
 function openRideRequest(scheduled = false, place = null) {
@@ -47,9 +75,26 @@ function openRideRequest(scheduled = false, place = null) {
 }
 
 function chooseDestination(place) {
-    destinationLoading.value = true;
+    preparing.value = true;
     destinationQuery.value = place.address;
     openRideRequest(false, place);
+}
+
+// Una ruta guardada ya tiene origen y destino: tocarla salta directo a la
+// confirmación del pedido, sin escribir nada.
+function useSavedRoute(route) {
+    preparing.value = true;
+    router.push({
+        name: 'request-ride',
+        query: {
+            origin_lat: String(route.origin_lat),
+            origin_lng: String(route.origin_lng),
+            origin_address: route.origin_address || 'Punto de partida',
+            destination_lat: String(route.destination_lat),
+            destination_lng: String(route.destination_lng),
+            destination_address: route.destination_address || route.alias,
+        },
+    });
 }
 
 onMounted(async () => {
@@ -65,96 +110,470 @@ onMounted(async () => {
     }
     user.value = fresh;
 
-    // Si ya tiene una carrera programada/en curso (cliente o conductor),
-    // se lo ofrece de una en vez de que tenga que recordarlo o volver a
-    // pedir/aceptar otra por error.
+    // Si ya tiene una carrera programada o en curso (cliente o conductor), se
+    // le ofrece de una en vez de que tenga que recordarlo o volver a pedir y
+    // aceptar otra por error.
     try {
         activeRide.value = await fetchActiveRide();
-    } catch (e) {
-        // Sin bloquear el resto de Inicio si esto falla.
+    } catch {
+        // Sin bloquear el resto del inicio si esto falla.
+    }
+
+    if (fresh.role === 'cliente') {
+        // Atajos del inicio (ARKA01_Rediseno_UX_Flujo_Carreras.md §4): las
+        // rutas guardadas vienen de la cuenta y los destinos recientes del
+        // propio teléfono (ver services/recentDestinations.js).
+        recentDestinations.value = await getRecentDestinations();
+
+        try {
+            savedRoutes.value = await fetchSavedRoutes();
+        } catch {
+            // Las rutas guardadas son un atajo: si no cargan, el buscador sigue.
+        }
+    }
+
+    if (fresh.role === 'conductor') {
+        try {
+            incomingCount.value = (await fetchIncomingRideRequests()).length;
+        } catch {
+            // El contador es informativo; la pantalla de solicitudes es la fuente real.
+        }
     }
 });
-
 </script>
 
 <template>
-    <MobileShell v-if="user" :role="user.role" :user-name="user.name">
-        <main :class="user.role === 'cliente' ? 'client-home' : 'mobile-page home-page'">
-            <section v-if="user.role !== 'cliente'" class="welcome">
-                <p class="mobile-eyebrow">{{ user.role === 'conductor' ? 'Panel del conductor' : user.role === 'cooperativa' ? 'Panel de cooperativa' : 'Movilidad de confianza' }}</p>
-                <h1 class="mobile-title">Hola, {{ user.name?.split(' ')[0] }}</h1>
-                <p class="welcome-copy">{{ user.role === 'conductor' ? 'Conéctate cuando estés listo para recibir carreras.' : user.role === 'cooperativa' ? 'Gestiona tu cuenta y la red de transporte de tu organización.' : '¿A dónde quieres ir hoy?' }}</p>
-            </section>
+    <MobileShell v-if="user" :role="user.role" :user-name="user.name" :flush="isClient">
+        <!-- ===================== PASAJERO ===================== -->
+        <template v-if="isClient">
+            <div class="map-area">
+                <MobileMap
+                    ref="mapRef"
+                    :center="currentPosition"
+                    :zoom="15"
+                    :fit-route="false"
+                    :pad-bottom="sheetHeight"
+                />
 
-            <section v-if="user.role === 'cliente'" class="home-map">
-                <MobileMap ref="mapRef" :center="currentPosition" :zoom="15" />
-                <div class="nearby-pill"><span></span> Tu red de confianza, cerca de ti</div>
-                <button class="locate-button" aria-label="Centrar en mi ubicación" @click="locateForMap">
-                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+                <!-- Viaje en curso: flota sobre el mapa, porque es lo único que
+                     puede importar más que pedir uno nuevo. -->
+                <RouterLink
+                    v-if="activeRide"
+                    class="live-trip"
+                    :to="{ name: 'active-ride', params: { id: activeRide.id } }"
+                >
+                    <span class="live-trip__icon"><AppIcon name="car" :size="18" /></span>
+                    <span class="live-trip__copy">
+                        <small>Carrera en curso</small>
+                        <strong>Seguir el viaje</strong>
+                    </span>
+                    <AppIcon name="chevron-right" :size="18" />
+                </RouterLink>
+
+                <button class="map-fab" type="button" aria-label="Centrar en mi ubicación" @click="locateForMap">
+                    <AppIcon name="locate" :size="20" />
                 </button>
-                <section class="destination-sheet">
-                    <h1>¿A dónde vamos?</h1>
-                    <p>Tu ubicación actual será el punto de partida.</p>
-                    <div class="destination-search">
-                        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-                        <AddressAutocomplete v-model="destinationQuery" placeholder="Buscar destino" @place-selected="chooseDestination" @clear="destinationLoading=false" />
-                        <span v-if="destinationLoading" class="mobile-spinner" aria-label="Preparando recorrido"></span>
-                    </div>
-                    <small>Consejo: escribe la avenida o calle principal y la transversal. Después podrás ajustar el punto en el mapa.</small>
-                    <div class="destination-actions">
-                        <button @click="router.push({ name: 'saved-routes' })">＋ Agregar</button>
-                        <button class="schedule-button" @click="openRideRequest(true)">
-                            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
-                            Programar
-                        </button>
-                    </div>
-                </section>
-            </section>
+            </div>
 
-            <button v-if="activeRide" class="active-trip mobile-card" @click="router.push({ name: 'active-ride', params: { id: activeRide.id } })">
-                <span class="active-trip__icon">
-                    <svg viewBox="0 0 24 24"><path d="M5 16h14l-1.5-6a2 2 0 0 0-2-1.5h-7A2 2 0 0 0 6.5 10L5 16Zm2 0v2m10-2v2" /></svg>
+            <MapSheet v-model:expanded="sheetExpanded" peek="14.5rem" max-height="72dvh">
+                <header class="home-head">
+                    <h1 class="ui-title">Hola{{ firstName ? `, ${firstName}` : '' }}</h1>
+                    <p class="ui-dim">¿A dónde quieres ir?</p>
+                </header>
+
+                <!-- Buscador de destino: el origen se detecta solo, así que lo
+                     único que hay que escribir es a dónde se va. -->
+                <div class="destination" @click="sheetExpanded = true">
+                    <AppIcon name="search" :size="18" />
+                    <AddressAutocomplete
+                        v-model="destinationQuery"
+                        placeholder="Escribe tu destino"
+                        @place-selected="chooseDestination"
+                        @clear="preparing = false"
+                    />
+                    <span v-if="preparing" class="mobile-spinner" aria-label="Preparando el recorrido" />
+                </div>
+
+                <!-- Rutas guardadas como atajos de un toque. -->
+                <div v-if="savedRoutes.length" class="shortcuts">
+                    <button
+                        v-for="route in savedRoutes.slice(0, 6)"
+                        :key="route.id"
+                        type="button"
+                        class="shortcut"
+                        @click="useSavedRoute(route)"
+                    >
+                        <AppIcon name="pin" :size="15" />
+                        <span class="ui-clamp-1">{{ route.alias || route.destination_address }}</span>
+                    </button>
+                </div>
+
+                <!-- Destinos recientes: volver al mismo lugar es un toque. -->
+                <section v-if="recentDestinations.length" class="recents">
+                    <h2 class="ui-label">Recientes</h2>
+                    <button
+                        v-for="place in recentDestinations.slice(0, 4)"
+                        :key="place.address"
+                        type="button"
+                        class="recent"
+                        @click="chooseDestination(place)"
+                    >
+                        <span class="recent__icon"><AppIcon name="clock" :size="16" /></span>
+                        <span class="ui-clamp-1">{{ place.address }}</span>
+                        <AppIcon name="chevron-right" :size="16" class="recent__arrow" />
+                    </button>
+                </section>
+
+                <div class="home-actions">
+                    <AppButton variant="secondary" icon="calendar" @click="openRideRequest(true)">Programar</AppButton>
+                    <AppButton variant="ghost" icon="route" :to="{ name: 'saved-routes' }">Mis rutas</AppButton>
+                </div>
+
+                <div class="home-extra">
+                    <RouterLink class="ui-row home-extra__row" :to="{ name: 'fleet' }">
+                        <span class="home-extra__icon"><AppIcon name="users" :size="18" /></span>
+                        <span class="home-extra__copy">
+                            <strong>Mi flota de confianza</strong>
+                            <small>Pide directo a un conductor que ya conoces</small>
+                        </span>
+                        <AppIcon name="chevron-right" :size="18" />
+                    </RouterLink>
+                    <RouterLink class="ui-row home-extra__row" :to="{ name: 'ride-history' }">
+                        <span class="home-extra__icon"><AppIcon name="history" :size="18" /></span>
+                        <span class="home-extra__copy">
+                            <strong>Mis viajes</strong>
+                            <small>Historial, calificaciones y comprobantes</small>
+                        </span>
+                        <AppIcon name="chevron-right" :size="18" />
+                    </RouterLink>
+                </div>
+
+                <template #action>
+                    <AppButton size="lg" block icon="car" @click="openRideRequest(false)">Pedir una carrera</AppButton>
+                </template>
+            </MapSheet>
+        </template>
+
+        <!-- ===================== CONDUCTOR ===================== -->
+        <main v-else-if="user.role === 'conductor'" class="mobile-page role-home">
+            <header class="role-home__head">
+                <p class="mobile-eyebrow">Panel del conductor</p>
+                <h1 class="ui-display">Hola{{ firstName ? `, ${firstName}` : '' }}</h1>
+            </header>
+
+            <DriverOnlineCard :country="user.country" />
+
+            <RouterLink
+                v-if="activeRide"
+                class="ui-card live-row"
+                :to="{ name: 'active-ride', params: { id: activeRide.id } }"
+            >
+                <span class="live-row__icon"><AppIcon name="navigation" :size="18" /></span>
+                <span class="live-row__copy">
+                    <small>Carrera en curso</small>
+                    <strong>Continuar el viaje</strong>
                 </span>
-                <span class="active-trip__copy"><small>Carrera en curso</small><strong>Continuar seguimiento</strong></span>
-                <span aria-hidden="true">›</span>
-            </button>
+                <AppIcon name="chevron-right" :size="18" />
+            </RouterLink>
 
-            <template v-if="user.role === 'conductor'">
-                <section class="primary-action mobile-card driver-action">
-                    <div><p class="mobile-eyebrow">Estado de servicio</p><h2>Controla tu disponibilidad</h2><p>Tu ubicación solo se comparte mientras estás conectado.</p></div>
-                    <button class="mobile-button" @click="router.push({ name: 'driver-status' })">Revisar disponibilidad</button>
-                </section>
-            </template>
-            <section v-else-if="user.role === 'cooperativa'" class="primary-action mobile-card">
-                <div><p class="mobile-eyebrow">Cuenta institucional</p><h2>Completa el perfil de la cooperativa</h2><p>Revisa los datos de contacto, el plan y el estado de tu cuenta desde el perfil.</p></div>
-                <button class="mobile-button" @click="router.push({ name: 'profile' })">Gestionar mi cuenta</button>
-            </section>
+            <RouterLink class="ui-card live-row" :to="{ name: 'incoming-rides' }">
+                <span class="live-row__icon" :class="{ alert: incomingCount > 0 }">
+                    <AppIcon name="bell" :size="18" />
+                </span>
+                <span class="live-row__copy">
+                    <small>Solicitudes</small>
+                    <strong>{{ incomingCount > 0 ? `${incomingCount} esperando respuesta` : 'Sin solicitudes ahora' }}</strong>
+                </span>
+                <AppIcon name="chevron-right" :size="18" />
+            </RouterLink>
+
+            <div class="tiles">
+                <RouterLink class="tile" :to="{ name: 'driver-stats' }">
+                    <AppIcon name="award" :size="20" />
+                    <strong>Mis indicadores</strong>
+                    <small>Ganancias y medallas</small>
+                </RouterLink>
+                <RouterLink class="tile" :to="{ name: 'driver-profile' }">
+                    <AppIcon name="id-card" :size="20" />
+                    <strong>Mi perfil</strong>
+                    <small>Vehículo y tarifa</small>
+                </RouterLink>
+                <RouterLink class="tile" :to="{ name: 'driver-clients' }">
+                    <AppIcon name="users" :size="20" />
+                    <strong>Mis clientes</strong>
+                    <small>Cartera e invitaciones</small>
+                </RouterLink>
+                <RouterLink class="tile" :to="{ name: 'express-routes' }">
+                    <AppIcon name="zap" :size="20" />
+                    <strong>Expresos</strong>
+                    <small>Rutas fijas</small>
+                </RouterLink>
+            </div>
+        </main>
+
+        <!-- ===================== COOPERATIVA ===================== -->
+        <main v-else class="mobile-page role-home">
+            <header class="role-home__head">
+                <p class="mobile-eyebrow">Panel de cooperativa</p>
+                <h1 class="ui-display">Hola{{ firstName ? `, ${firstName}` : '' }}</h1>
+                <p class="ui-dim">Gestiona tu cuenta y la red de transporte de tu organización.</p>
+            </header>
+
+            <div class="tiles">
+                <RouterLink class="tile" :to="{ name: 'profile' }">
+                    <AppIcon name="id-card" :size="20" />
+                    <strong>Datos de la cuenta</strong>
+                    <small>Identidad y seguridad</small>
+                </RouterLink>
+                <RouterLink class="tile" :to="{ name: 'cooperatives' }">
+                    <AppIcon name="building" :size="20" />
+                    <strong>Red</strong>
+                    <small>Directorio de cooperativas</small>
+                </RouterLink>
+                <RouterLink class="tile" :to="{ name: 'plan' }">
+                    <AppIcon name="crown" :size="20" />
+                    <strong>Plan</strong>
+                    <small>Beneficios y límites</small>
+                </RouterLink>
+                <RouterLink class="tile" :to="{ name: 'support' }">
+                    <AppIcon name="headset" :size="20" />
+                    <strong>Soporte</strong>
+                    <small>Ayuda y contacto</small>
+                </RouterLink>
+            </div>
         </main>
     </MobileShell>
 
-    <main v-else-if="checkingSession" class="loading-screen"><span class="mobile-spinner"></span><p>Preparando tu inicio…</p></main>
+    <!-- Arranque: bloques con la forma de lo que viene, no la palabra
+         "Cargando" en una pantalla vacía. -->
+    <main v-else-if="checkingSession" class="boot">
+        <div class="ui-skeleton boot__map" />
+        <div class="boot__sheet">
+            <span class="ui-skeleton" style="height: 1.6rem; width: 9rem" />
+            <span class="ui-skeleton" style="height: 3.25rem; width: 100%" />
+            <span class="ui-skeleton" style="height: 3.375rem; width: 100%" />
+        </div>
+    </main>
 </template>
 
 <style scoped>
-.home-page { display: grid; gap: 1.15rem; }
-.client-home{position:relative;z-index:1;width:100%;height:100%;min-height:0;overflow:hidden;background:#e7efeb}
-.welcome { padding: .35rem .25rem .2rem; }
-.welcome-copy { margin: .5rem 0 0; color: var(--arka-muted); font-size: .9rem; }
-.active-trip { width: 100%; border-color: rgba(52,211,153,.22); color: var(--arka-text); text-align: left; }
-.active-trip { min-height: 4.7rem; padding: .85rem 1rem; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .8rem; background:var(--arka-status-panel); }
-.client-home>.active-trip{position:absolute;z-index:4;top:4.5rem;right:.85rem;left:.85rem}
-.active-trip__icon { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border-radius: .85rem; background: var(--arka-primary-soft); color: var(--arka-primary); }
-.active-trip svg, .mobile-button svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.active-trip__copy { display: grid; gap: .15rem; }.active-trip__copy small { color: var(--arka-primary); font-size: .7rem; font-weight: 800; text-transform: uppercase; }.active-trip__copy strong { font-size: .95rem; }
-.primary-action { padding: 1.2rem; display: grid; gap: 1.15rem; overflow: hidden; background:var(--arka-success-panel); }
-.primary-action h2 { margin: .35rem 0 0; font-size: 1.15rem; letter-spacing: -.025em; }.primary-action p:not(.mobile-eyebrow) { margin: .45rem 0 0; color: var(--arka-muted); font-size: .83rem; line-height: 1.5; }
-.driver-action { border-color: rgba(52,211,153,.24); }
-.loading-screen { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .75rem; color: var(--arka-muted); }
-.home-map { position:absolute;inset:0;overflow:hidden; }
-.home-map :deep(.mobile-map) { position: absolute; inset: 0; }
-.nearby-pill { position: absolute; z-index:2; top: .75rem; left: .75rem; width: max-content; max-width: calc(100% - 4.75rem); padding: .55rem .8rem; border-radius: 999px; background: rgba(31,45,39,.82); color: #fff; box-shadow: 0 6px 16px rgba(0,0,0,.18);backdrop-filter:blur(8px); font-size: .72rem; font-weight: 750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.nearby-pill span { width: .5rem; height: .5rem; margin-right: .35rem; display: inline-block; border-radius: 50%; background: #39d7a0; }
-.locate-button{position:absolute;z-index:2;top:.65rem;right:.75rem;width:3rem;height:3rem;display:grid;place-items:center;border:0;border-radius:50%;background:var(--arka-elevated);color:var(--arka-muted);box-shadow:var(--arka-shadow)}.locate-button svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.destination-sheet{position:absolute;z-index:3;right:.85rem;bottom:.85rem;left:.85rem;padding:1rem;border:1px solid var(--arka-border);border-radius:1.4rem;background:color-mix(in srgb,var(--arka-elevated) 96%,transparent);color:var(--arka-text);box-shadow:0 12px 34px rgba(16,24,23,.16);backdrop-filter:blur(14px)}.destination-sheet h1{margin:0;font-size:1.35rem;letter-spacing:-.035em}.destination-sheet>p{margin:.18rem 0 .75rem;color:var(--arka-muted);font-size:.72rem}.destination-search{position:relative;width:100%;min-height:3.25rem;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.45rem;border-radius:1rem;background:var(--arka-field);color:var(--arka-muted)}.destination-search>svg{width:1.15rem;height:1.15rem;margin-left:.85rem;fill:none;stroke:currentColor;stroke-width:2}.destination-search>.mobile-spinner{margin-right:.75rem}.destination-search :deep(.address-autocomplete){min-width:0}.destination-search :deep(input){min-height:3.25rem;padding-left:.35rem;border:0;background:transparent;box-shadow:none}.destination-search :deep(.clear-btn){right:.15rem}.destination-search :deep(.suggestions){top:auto;bottom:calc(100% + .45rem);min-width:calc(100% + 3rem);margin-left:-2.6rem;max-height:min(16rem,42dvh)}.destination-sheet>small{display:block;margin:.45rem .25rem 0;color:var(--arka-muted);font-size:.57rem;line-height:1.45}.destination-actions{margin-top:.65rem;display:flex;align-items:center;justify-content:space-between}.destination-actions>button{min-height:2.25rem;border:0;background:transparent;color:var(--arka-muted);font-size:.7rem;font-weight:700}.destination-actions .schedule-button{padding:0 .85rem;display:flex;align-items:center;gap:.4rem;border:1px solid color-mix(in srgb,var(--arka-primary) 35%,transparent);border-radius:999px;background:var(--arka-primary-soft);color:var(--arka-text)}.schedule-button svg{width:1rem;height:1rem;fill:none;stroke:var(--arka-primary);stroke-width:2}
-:root:not(.dark) .primary-action { background: var(--arka-card); }
+/* --- Pasajero: mapa + panel --- */
+.map-area { position: relative; flex: 1 1 auto; min-height: 0; }
+
+.live-trip {
+    position: absolute;
+    z-index: var(--z-map-ui);
+    top: .75rem;
+    right: .75rem;
+    left: .75rem;
+    padding: .7rem .85rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+    border: 1px solid var(--arka-primary-ring);
+    border-radius: var(--r-lg);
+    background: var(--arka-elevated);
+    color: var(--arka-text);
+    box-shadow: var(--sh-3);
+    text-decoration: none;
+}
+
+.live-trip__icon {
+    width: 2.1rem;
+    height: 2.1rem;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+
+.live-trip__copy { min-width: 0; display: grid; }
+.live-trip__copy small { color: var(--arka-primary); font-size: var(--fs-micro); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.live-trip__copy strong { font-size: var(--fs-sm); }
+
+.map-fab {
+    position: absolute;
+    z-index: var(--z-map-ui);
+    right: .75rem;
+    bottom: .75rem;
+    width: 2.9rem;
+    height: 2.9rem;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--arka-border);
+    border-radius: 50%;
+    background: var(--arka-elevated);
+    color: var(--arka-muted);
+    box-shadow: var(--sh-2);
+}
+
+.home-head { padding: .1rem 0 var(--sp-3); display: grid; gap: .15rem; }
+
+/* El campo de destino es el elemento más grande del panel: es lo que la
+   pantalla está pidiendo que hagas. */
+.destination {
+    min-height: 3.4rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: 0 .85rem;
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-md);
+    background: var(--arka-field);
+    color: var(--arka-faint);
+}
+
+.destination :deep(.address-autocomplete) { min-width: 0; }
+.destination :deep(input) {
+    min-height: 3.4rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--arka-text);
+    box-shadow: none;
+    font-size: var(--fs-body);
+}
+.destination :deep(.clear-btn) { right: 0; }
+/* Las sugerencias salen hacia arriba: hacia abajo quedarían tapadas por el
+   borde del panel y por el teclado. */
+.destination :deep(.suggestions) {
+    top: auto;
+    bottom: calc(100% + .5rem);
+    max-height: min(17rem, 40dvh);
+}
+
+.shortcuts {
+    margin-top: var(--sp-3);
+    display: flex;
+    gap: var(--sp-2);
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: .15rem;
+}
+.shortcuts::-webkit-scrollbar { height: 0; }
+
+.shortcut {
+    flex: 0 0 auto;
+    max-width: 11rem;
+    min-height: 2.3rem;
+    padding: 0 .7rem;
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-full);
+    background: var(--arka-card-strong);
+    color: var(--arka-text);
+    font-size: var(--fs-sm);
+    font-weight: 650;
+}
+.shortcut :deep(.app-icon) { color: var(--arka-primary); }
+
+.recents { margin-top: var(--sp-4); display: grid; gap: .1rem; }
+.recent {
+    width: 100%;
+    min-height: 2.9rem;
+    padding: .4rem .25rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--arka-text);
+    font-size: var(--fs-sm);
+    text-align: left;
+}
+.recent:active { background: var(--arka-primary-soft); }
+.recent__icon {
+    width: 1.9rem;
+    height: 1.9rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-surface);
+    color: var(--arka-muted);
+}
+.recent__arrow { color: var(--arka-faint); }
+
+.home-actions { margin-top: var(--sp-3); display: flex; gap: var(--sp-2); }
+.home-actions > * { flex: 1 1 0; }
+
+.home-extra { margin-top: var(--sp-3); display: grid; gap: .15rem; border-top: 1px solid var(--arka-border); padding-top: var(--sp-2); }
+.home-extra__row { padding-inline: 0; }
+.home-extra__icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-md);
+    background: var(--arka-surface);
+    color: var(--arka-muted);
+}
+.home-extra__copy { min-width: 0; display: grid; gap: .1rem; }
+.home-extra__copy strong { font-size: var(--fs-sm); font-weight: 700; }
+.home-extra__copy small { color: var(--arka-muted); font-size: var(--fs-xs); }
+
+/* --- Conductor y cooperativa --- */
+.role-home { display: grid; gap: var(--sp-3); align-content: start; }
+.role-home__head { display: grid; gap: .2rem; padding-bottom: .2rem; }
+
+.live-row {
+    padding: var(--sp-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+    color: var(--arka-text);
+    text-decoration: none;
+}
+
+.live-row__icon {
+    width: 2.4rem;
+    height: 2.4rem;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-md);
+    background: var(--arka-surface);
+    color: var(--arka-muted);
+}
+
+.live-row__icon.alert { background: var(--arka-primary-soft); color: var(--arka-primary); }
+.live-row__copy { min-width: 0; display: grid; gap: .1rem; }
+.live-row__copy small { color: var(--arka-faint); font-size: var(--fs-micro); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.live-row__copy strong { font-size: var(--fs-sm); }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+.tile {
+    padding: var(--sp-3);
+    display: grid;
+    gap: .2rem;
+    align-content: start;
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-lg);
+    background: var(--arka-card);
+    color: var(--arka-text);
+    text-decoration: none;
+    box-shadow: var(--sh-1);
+}
+
+.tile :deep(.app-icon) { margin-bottom: .3rem; color: var(--arka-primary); }
+.tile strong { font-size: var(--fs-sm); font-weight: 750; }
+.tile small { color: var(--arka-muted); font-size: var(--fs-xs); }
+
+/* --- Arranque --- */
+.boot { height: 100dvh; display: grid; grid-template-rows: 1fr auto; }
+.boot__map { border-radius: 0; }
+.boot__sheet {
+    padding: var(--sp-4) var(--sp-4) calc(var(--sp-6) + env(safe-area-inset-bottom));
+    display: grid;
+    gap: var(--sp-3);
+    border-radius: var(--r-2xl) var(--r-2xl) 0 0;
+    background: var(--arka-card);
+}
 </style>

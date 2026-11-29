@@ -1,0 +1,73 @@
+<?php
+
+namespace App\Http\Resources\Api\V1;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * Entrega para la app móvil del motorizado (API Flutter) — reemplaza
+ * devolver el modelo Eloquent crudo (aceptable en Inertia, no en un
+ * contrato de API versionado). Deliberadamente SIN `price`: es el costo
+ * que paga el negocio por el servicio, nunca la ganancia del motorizado
+ * (mismo criterio ya establecido en Courier/Deliveries/*.vue, lado web) —
+ * lo que el motorizado gana por esta entrega está en `courier_wallet_entry`.
+ */
+class DeliveryResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'public_id' => $this->public_id,
+            'status' => $this->status,
+            'business' => $this->whenLoaded('business', fn () => [
+                'name' => $this->business->name,
+                'phone' => $this->business->phone,
+            ]),
+            'branch' => $this->whenLoaded('branch', fn () => $this->branch ? [
+                'name' => $this->branch->name,
+                'address' => $this->branch->address,
+            ] : null),
+            'origin_lat' => (float) $this->origin_lat,
+            'origin_lng' => (float) $this->origin_lng,
+            'origin_address' => $this->origin_address,
+            'destination_lat' => (float) $this->destination_lat,
+            'destination_lng' => (float) $this->destination_lng,
+            'destination_address' => $this->destination_address,
+            'recipient_name' => $this->recipient_name,
+            'recipient_phone' => $this->recipient_phone,
+            'package_description' => $this->package_description,
+            'package_weight_kg' => $this->package_weight_kg !== null ? (float) $this->package_weight_kg : null,
+            'distance_km' => $this->distance_km !== null ? (float) $this->distance_km : null,
+            // Billetera de pagos Delivery — solo tiene sentido mostrarlo si el
+            // negocio está en modo pago periódico, ver
+            // DeliveryLifecycle::recordWalletEntries().
+            'business_payout_enabled' => $this->business?->hasPlatformPayout() ?? false,
+            'payment_method' => $this->payment_method,
+            'courier_wallet_entry' => $this->whenLoaded('courierWalletEntry', fn () => $this->courierWalletEntry ? [
+                'direction' => $this->courierWalletEntry->direction,
+                'amount' => (float) $this->courierWalletEntry->amount,
+            ] : null),
+            'is_return' => (bool) $this->is_return,
+            'cancellation_reason' => $this->cancellation_reason,
+            'failure_reason' => $this->failure_reason,
+            'proof_photo_uploaded_at' => $this->proof_photo_uploaded_at,
+            'assigned_at' => $this->assigned_at,
+            'delivered_at' => $this->delivered_at,
+            'created_at' => $this->created_at,
+            'incidents' => $this->whenLoaded('incidents', fn () => $this->incidents->map(fn ($incident) => [
+                'id' => $incident->id,
+                'type' => $incident->type,
+                'description' => $incident->description,
+                'reported_by' => $incident->reportedBy?->name,
+                'created_at' => $incident->created_at,
+            ])),
+            'events' => $this->whenLoaded('events', fn () => $this->events->map(fn ($event) => [
+                'event' => $event->event,
+                'caused_by' => $event->causedBy?->name,
+                'created_at' => $event->created_at,
+            ])),
+        ];
+    }
+}

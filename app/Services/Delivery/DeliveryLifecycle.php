@@ -1,0 +1,306 @@
+<?php
+
+namespace App\Services\Delivery;
+
+use App\Models\BusinessWalletEntry;
+use App\Models\CourierWalletEntry;
+use App\Models\Delivery;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Ciclo de vida de una entrega (vertical Delivery, Fase 5/6) — a diferencia
+ * de App\Services\Ride\RideLifecycle (que valida cada transición a mano,
+ * sin una tabla de estados compartida — ver el informe de auditoría), acá
+ * cada método apoya su validación en Delivery::canTransitionTo(), y cada
+ * cambio de estado queda logueado en delivery_events (trazabilidad que
+ * rides/ride_requests no tienen).
+ */
+class DeliveryLifecycle
+{
+    public function create(array $attributes, User $createdBy): Delivery
+    {
+        $delivery = DB::transaction(function () use ($attributes, $createdBy) {
+            $delivery = Delivery::query()->create([
+                ...$attributes,
+                'created_by_user_id' => $createdBy->id,
+                'dispatch_pool' => 'fleet',
+                'status' => 'created',
+            ]);
+
+            $this->recordEvent($delivery, 'created', $createdBy);
+
+            $this->transition($delivery, 'searching_courier', $createdBy);
+
+            return $delivery;
+        });
+
+        // Fuera de la transacción de creación (igual que
+        // RideDispatchAdvancer del lado de pasajeros): arma la primera
+        // oferta automática si hay algún motorizado elegible — si no hay
+        // ninguno, queda abierta para reclamo manual (Fase 5, ahora como
+        // respaldo de la Fase 6).
+        DeliveryDispatchAdvancer::startDispatch($delivery);
+
+        return $delivery->fresh();
+    }
+
+    /**
+     * Confirma la entrega — funciona tanto si el motorizado la reclamó a
+     * mano de la lista abierta (`courier_user_id` todavía null) como si
+     * está aceptando la oferta automática que le tocó a él (`courier_user_id`
+     * ya es el suyo, ver DeliveryDispatchAdvancer::offerTo()).
+     */
+    public function claim(Delivery $delivery, User $courier): void
+    {
+        DB::transaction(function () use ($delivery, $courier) {
+            $delivery->refresh();
+
+            $isOpenOrMyOffer = $delivery->courier_user_id === null || $delivery->courier_user_id === $courier->id;
+
+            if (! $isOpenOrMyOffer || ! $delivery->canTransitionTo('courier_assigned')) {
+                throw ValidationException::withMessages(['delivery' => 'Esta entrega ya no está disponible.']);
+            }
+
+            $delivery->courier_user_id = $courier->id;
+            $delivery->assigned_at = now();
+            $delivery->offer_candidate_ids = null;
+            $delivery->current_offer_expires_at = null;
+            $this->transition($delivery, 'courier_assigned', $courier);
+        });
+    }
+
+    /**
+     * @param  array{path: string, mime: string, original_size: int, stored_size: int}|null  $proofPhoto  foto de evidencia (ver App\Services\PrivateImageOptimizer::store()) — solo tiene efecto cuando $status === 'delivered'.
+     * @param  string|null  $paymentMethod  'efectivo'|'facturado' — solo tiene efecto cuando $status === 'delivered', ver recordWalletEntries().
+     */
+    public function advance(Delivery $delivery, string $status, User $actor, ?array $proofPhoto = null, ?string $paymentMethod = null): void
+    {
+        $timestampColumn = [
+            'to_pickup' => 'to_pickup_at',
+            'arrived_pickup' => 'arrived_pickup_at',
+            'picked_up' => 'picked_up_at',
+            'in_transit' => 'in_transit_at',
+            'arrived_destination' => 'arrived_destination_at',
+            'delivered' => 'delivered_at',
+        ][$status] ?? null;
+
+        DB::transaction(function () use ($delivery, $status, $actor, $timestampColumn, $proofPhoto, $paymentMethod) {
+            $delivery->refresh();
+            $previousProofPath = $delivery->proof_photo_path;
+
+            if ($timestampColumn) {
+                $delivery->{$timestampColumn} = now();
+            }
+
+            if ($status === 'delivered' && $proofPhoto !== null) {
+                $delivery->proof_photo_path = $proofPhoto['path'];
+                $delivery->proof_photo_mime = $proofPhoto['mime'];
+                $delivery->proof_photo_original_size = $proofPhoto['original_size'];
+                $delivery->proof_photo_stored_size = $proofPhoto['stored_size'];
+                $delivery->proof_photo_uploaded_at = now();
+            }
+
+            if ($status === 'delivered' && $paymentMethod !== null) {
+                $delivery->payment_method = $paymentMethod;
+            }
+
+            $this->transition($delivery, $status, $actor);
+
+            if ($status === 'delivered') {
+                $this->recordWalletEntries($delivery);
+            }
+
+            if ($proofPhoto !== null && $previousProofPath && $previousProofPath !== $proofPhoto['path']) {
+                Storage::disk('local')->delete($previousProofPath);
+            }
+        });
+    }
+
+    /**
+     * Billetera de pagos Delivery (pedido explícito del usuario) — solo
+     * genera algo si el negocio tiene el pago periódico activado
+     * (Business::hasPlatformPayout()) Y su flota configuró una tarifa de
+     * pago (DeliveryFleet.courier_pay_rate_per_km) — igual criterio que
+     * RideLifecycle::recordCooperativeWalletEntry(): si falta cualquiera
+     * de las dos, no hay nada que repartir.
+     *
+     * Confirmado por el usuario cómo funciona hoy en la calle: en
+     * 'efectivo' es el CLIENTE/destinatario quien le paga el valor
+     * completo de la entrega al motorizado, no el negocio. Por eso ese
+     * dinero se neta contra lo que el motorizado debía cobrar
+     * (courier_pay) y el negocio NO queda debiendo nada por esa entrega —
+     * ya la pagó el cliente. En 'facturado' (o sin especificar), nadie
+     * cobró nada en el momento: la plataforma le debe su parte al
+     * motorizado y el negocio le queda debiendo esa misma plata a la
+     * plataforma (pass-through, sin comisión).
+     */
+    public function recordWalletEntries(Delivery $delivery): void
+    {
+        $delivery->loadMissing('business');
+        $business = $delivery->business;
+
+        if (! $business || ! $business->hasPlatformPayout()) {
+            return;
+        }
+
+        $fleet = $business->primaryDeliveryFleet();
+        if (! $fleet->courier_pay_rate_per_km) {
+            return;
+        }
+
+        $courierPay = round((float) $delivery->distance_km * (float) $fleet->courier_pay_rate_per_km, 2);
+        $cashCollected = $delivery->payment_method === 'efectivo' ? (float) $delivery->price : 0.0;
+
+        if ($cashCollected > 0) {
+            $diff = round($cashCollected - $courierPay, 2);
+
+            if ($diff > 0) {
+                CourierWalletEntry::create([
+                    'courier_user_id' => $delivery->courier_user_id,
+                    'business_id' => $business->id,
+                    'delivery_id' => $delivery->id,
+                    'direction' => 'courier_owes_platform',
+                    'amount' => $diff,
+                ]);
+            } elseif ($diff < 0) {
+                CourierWalletEntry::create([
+                    'courier_user_id' => $delivery->courier_user_id,
+                    'business_id' => $business->id,
+                    'delivery_id' => $delivery->id,
+                    'direction' => 'platform_owes_courier',
+                    'amount' => -$diff,
+                ]);
+            }
+
+            // El negocio no debe nada por esta entrega puntual: el cliente
+            // ya le pagó el valor completo al motorizado.
+            return;
+        }
+
+        CourierWalletEntry::create([
+            'courier_user_id' => $delivery->courier_user_id,
+            'business_id' => $business->id,
+            'delivery_id' => $delivery->id,
+            'direction' => 'platform_owes_courier',
+            'amount' => $courierPay,
+        ]);
+
+        BusinessWalletEntry::create([
+            'business_id' => $business->id,
+            'delivery_id' => $delivery->id,
+            'direction' => 'business_owes_platform',
+            'amount' => $courierPay,
+        ]);
+    }
+
+    public function cancel(Delivery $delivery, User $actor, string $cancelledBy, ?string $reason): void
+    {
+        DB::transaction(function () use ($delivery, $actor, $cancelledBy, $reason) {
+            $delivery->refresh();
+
+            if (! $delivery->isCancellable()) {
+                throw ValidationException::withMessages(['delivery' => 'Esta entrega ya no se puede cancelar.']);
+            }
+
+            $delivery->cancelled_at = now();
+            $delivery->cancelled_by = $cancelledBy;
+            $delivery->cancellation_reason = $reason;
+            $this->transition($delivery, 'cancelled', $actor, ['reason' => $reason]);
+        });
+    }
+
+    /**
+     * @param  array{path: string, mime: string, original_size: int, stored_size: int}|null  $proofPhoto  evidencia de por qué falló (ej. dirección inexistente), mismo formato que advance().
+     */
+    public function fail(Delivery $delivery, User $actor, string $reason, ?array $proofPhoto = null): void
+    {
+        DB::transaction(function () use ($delivery, $actor, $reason, $proofPhoto) {
+            $delivery->refresh();
+            $previousProofPath = $delivery->proof_photo_path;
+
+            $delivery->failed_at = now();
+            $delivery->failure_reason = $reason;
+
+            if ($proofPhoto !== null) {
+                $delivery->proof_photo_path = $proofPhoto['path'];
+                $delivery->proof_photo_mime = $proofPhoto['mime'];
+                $delivery->proof_photo_original_size = $proofPhoto['original_size'];
+                $delivery->proof_photo_stored_size = $proofPhoto['stored_size'];
+                $delivery->proof_photo_uploaded_at = now();
+            }
+
+            $this->transition($delivery, 'delivery_failed', $actor, ['reason' => $reason]);
+
+            if ($proofPhoto !== null && $previousProofPath && $previousProofPath !== $proofPhoto['path']) {
+                Storage::disk('local')->delete($previousProofPath);
+            }
+        });
+    }
+
+    /**
+     * Devolución (vertical Delivery, Fase 6) — en vez de un sub-sistema
+     * paralelo con su propia máquina de estados, es una Delivery NUEVA con
+     * origen/destino invertidos (vuelve al negocio), enlazada a la
+     * original — reusa todo el motor ya construido (despacho automático,
+     * cotizador, tracking público, eventos) sin duplicarlo.
+     */
+    public function createReturn(Delivery $original, User $requestedBy, ?string $reason): Delivery
+    {
+        if (! $original->canRequestReturn()) {
+            throw ValidationException::withMessages([
+                'delivery' => 'Solo se puede pedir una devolución de una entrega ya entregada o fallida, y una sola vez.',
+            ]);
+        }
+
+        return $this->create([
+            'business_id' => $original->business_id,
+            'business_branch_id' => $original->business_branch_id,
+            'delivery_fleet_id' => $original->delivery_fleet_id,
+            'origin_lat' => $original->destination_lat,
+            'origin_lng' => $original->destination_lng,
+            'origin_address' => $original->destination_address,
+            'destination_lat' => $original->origin_lat,
+            'destination_lng' => $original->origin_lng,
+            'destination_address' => $original->origin_address,
+            'recipient_name' => $original->business->name,
+            'recipient_phone' => $original->business->phone,
+            'package_description' => $reason ?? 'Devolución de la entrega '.$original->public_id,
+            'package_weight_kg' => $original->package_weight_kg,
+            'distance_km' => $original->distance_km,
+            'rate_per_km_snapshot' => $original->rate_per_km_snapshot,
+            'price' => $original->price,
+            'is_return' => true,
+            'original_delivery_id' => $original->id,
+        ], $requestedBy);
+    }
+
+    private function transition(Delivery $delivery, string $status, User $actor, array $meta = []): void
+    {
+        if (! $delivery->canTransitionTo($status)) {
+            throw ValidationException::withMessages(['delivery' => "No se puede pasar de \"{$delivery->status}\" a \"{$status}\"."]);
+        }
+
+        $delivery->status = $status;
+        $delivery->save();
+
+        $this->recordEvent($delivery, $status, $actor, $meta);
+
+        // API externa (negocios B2B) — un solo punto de enganche para
+        // todos los cambios de estado, ver DeliveryWebhookNotifier. No
+        // bloquea nada: si el negocio no tiene ningún webhook activo, la
+        // consulta de endpoints sale vacía y no se encola nada.
+        DeliveryWebhookNotifier::notify($delivery, $status);
+    }
+
+    private function recordEvent(Delivery $delivery, string $event, ?User $causedBy, array $meta = []): void
+    {
+        $delivery->events()->create([
+            'event' => $event,
+            'caused_by_user_id' => $causedBy?->id,
+            'meta' => $meta ?: null,
+        ]);
+    }
+}

@@ -1,0 +1,455 @@
+openapi: 3.0.3
+info:
+  title: Arka01 Delivery — API móvil del motorizado (app Flutter)
+  description: >
+    API para la app Flutter first-party de motorizados (vertical Delivery):
+    activar/editar el perfil, publicar ubicación/disponibilidad, operar
+    entregas (reclamar, avanzar estado, foto de evidencia, incidencias) y
+    ver la billetera de pagos. Autenticación por token Sanctum del propio
+    usuario — distinta de la API externa para negocios
+    (`docs/openapi/delivery-api.yaml`, auth por API-key de un tercero).
+
+    Login/registro/Google/logout/cuenta/push-token son los MISMOS endpoints
+    que ya usa la app de pasajeros/conductores (`/api/v1/auth/*`,
+    `/api/v1/device/push-token`) — ser motorizado es una capacidad que se
+    activa después de loguearse, nunca un tipo de cuenta en el registro.
+    `UserResource` (la respuesta de login/register/me) incluye
+    `is_courier`/`courier_status` para que la app sepa de entrada si ya hay
+    un perfil activado.
+
+    Sin tiempo real (WebSockets/Reverb) a propósito: Delivery nunca usó
+    broadcasting, ni siquiera el tracking público (que ya usa polling) — la
+    app detecta ofertas nuevas sondeando `GET /courier/deliveries`
+    periódicamente.
+  version: "1.0.0"
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: tu-dominio-arka01.com
+
+security:
+  - BearerAuth: []
+
+paths:
+  /courier/status:
+    get:
+      summary: Estado de conexión del motorizado
+      operationId: courierStatus
+      tags: [Perfil]
+      responses:
+        "200":
+          description: Estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  courier:
+                    $ref: "#/components/schemas/CourierStatus"
+        "403":
+          description: Todavía no activó su perfil de motorizado.
+
+  /courier/location:
+    put:
+      summary: Publicar ubicación y disponibilidad (ping)
+      operationId: updateCourierLocation
+      tags: [Perfil]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng, is_available]
+              properties:
+                lat: { type: number, format: float }
+                lng: { type: number, format: float }
+                is_available: { type: boolean }
+      responses:
+        "200":
+          description: Ubicación actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  courier:
+                    $ref: "#/components/schemas/CourierStatus"
+        "403":
+          description: Sin perfil de motorizado, o no verificado/aprobado para conectarse (desconectarse siempre funciona).
+
+  /courier/profile:
+    get:
+      summary: Ver el perfil editable del motorizado
+      operationId: getCourierProfile
+      tags: [Perfil]
+      responses:
+        "200":
+          description: Perfil actual (null si todavía no lo activó) y catálogo de tipos de vehículo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile:
+                    nullable: true
+                    allOf: [{ $ref: "#/components/schemas/CourierProfile" }]
+                  vehicle_types:
+                    type: object
+                    additionalProperties: { type: string }
+    post:
+      summary: Activar o editar el perfil de motorizado
+      operationId: updateCourierProfile
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [vehicle_type, rate_per_km]
+              properties:
+                vehicle_type: { type: string, enum: [moto, bici, auto, a_pie] }
+                vehicle_plate: { type: string, nullable: true }
+                cargo_capacity_kg: { type: number, nullable: true }
+                rate_per_km: { type: number }
+                minimum_fare: { type: number, nullable: true }
+                accepts_cash: { type: boolean }
+                accepts_transfer: { type: boolean }
+                max_request_distance_km: { type: integer, nullable: true }
+                identity_document: { type: string, format: binary, nullable: true }
+                license_photo: { type: string, format: binary, nullable: true }
+                vehicle_registration: { type: string, format: binary, nullable: true }
+      tags: [Perfil]
+      responses:
+        "200":
+          description: Perfil creado o actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/CourierProfile" }
+        "422":
+          description: Validación, o cuenta organizacional (negocio/cooperativa) que no puede activar un perfil de motorizado.
+
+  /courier/profile/deactivate:
+    post:
+      summary: Pausar el perfil de motorizado (sin borrar nada)
+      operationId: deactivateCourierProfile
+      tags: [Perfil]
+      responses:
+        "200": { description: Pausado. }
+
+  /courier/profile/reactivate:
+    post:
+      summary: Reactivar el perfil de motorizado
+      operationId: reactivateCourierProfile
+      tags: [Perfil]
+      responses:
+        "200":
+          description: Reactivado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/CourierProfile" }
+
+  /courier/deliveries:
+    get:
+      summary: Entregas disponibles (para reclamar u ofertadas) y asignadas al motorizado
+      operationId: listCourierDeliveries
+      tags: [Entregas]
+      responses:
+        "200":
+          description: Dos listas — ninguna incluye `price` (es el costo que paga el negocio, nunca la ganancia del motorizado).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available:
+                    type: array
+                    items: { $ref: "#/components/schemas/Delivery" }
+                  assigned:
+                    type: array
+                    items: { $ref: "#/components/schemas/Delivery" }
+
+  /courier/deliveries/{delivery}:
+    get:
+      summary: Detalle de una entrega (con eventos e incidencias)
+      operationId: getCourierDelivery
+      tags: [Entregas]
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Detalle.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivery: { $ref: "#/components/schemas/Delivery" }
+        "403":
+          description: No pertenece a ninguna flota del motorizado ni le fue asignada.
+
+  /courier/deliveries/{delivery}/claim:
+    post:
+      summary: Reclamar una entrega abierta de la propia flota
+      operationId: claimCourierDelivery
+      tags: [Entregas]
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Asignada — pasa a `courier_assigned`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivery: { $ref: "#/components/schemas/Delivery" }
+        "403":
+          description: No es miembro activo de la flota de esa entrega.
+
+  /courier/deliveries/{delivery}/reject-offer:
+    post:
+      summary: Rechazar la oferta automática que le tocó
+      operationId: rejectCourierDeliveryOffer
+      tags: [Entregas]
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Oferta rechazada — el motor de despacho pasa al siguiente candidato. }
+
+  /courier/deliveries/{delivery}/advance/{status}:
+    post:
+      summary: Avanzar al siguiente hito (to_pickup, arrived_pickup, picked_up, in_transit, arrived_destination, delivered)
+      operationId: advanceCourierDelivery
+      tags: [Entregas]
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: integer } }
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [to_pickup, arrived_pickup, picked_up, in_transit, arrived_destination, delivered]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                proof_photo:
+                  type: string
+                  format: binary
+                  description: Opcional, solo tiene efecto al marcar `delivered`.
+                payment_method:
+                  type: string
+                  enum: [efectivo, facturado]
+                  description: >
+                    Obligatorio al marcar `delivered` SOLO si el negocio tiene el
+                    pago periódico activado (`delivery.business_payout_enabled`).
+                    'efectivo' = el cliente/destinatario le pagó el valor
+                    completo al motorizado directo.
+      responses:
+        "200":
+          description: Entrega actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivery: { $ref: "#/components/schemas/Delivery" }
+
+  /courier/deliveries/{delivery}/fail:
+    post:
+      summary: Marcar la entrega como fallida
+      operationId: failCourierDelivery
+      tags: [Entregas]
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 500 }
+                proof_photo: { type: string, format: binary, nullable: true }
+      responses:
+        "200":
+          description: Marcada como `delivery_failed`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivery: { $ref: "#/components/schemas/Delivery" }
+
+  /courier/deliveries/{delivery}/incidents:
+    post:
+      summary: Reportar un problema con la entrega
+      operationId: reportCourierDeliveryIncident
+      tags: [Entregas]
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, description]
+              properties:
+                type:
+                  type: string
+                  enum: [paquete_danado, direccion_incorrecta, destinatario_no_responde, otro]
+                description: { type: string, maxLength: 1000 }
+      responses:
+        "200": { description: Reportado. }
+
+  /courier/wallet:
+    get:
+      summary: Billetera de pagos — saldo con la plataforma e historial (solo lectura)
+      operationId: getCourierWallet
+      tags: [Billetera]
+      responses:
+        "200":
+          description: >
+            `balance` positivo = el motorizado le debe a la plataforma (cobró
+            efectivo de más); negativo = la plataforma le debe a él.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  balance: { type: number }
+                  entries:
+                    type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/WalletEntry" }
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Token Sanctum emitido por `POST /api/v1/auth/login` (mismo login que la app de pasajeros/conductores).
+
+  schemas:
+    CourierStatus:
+      type: object
+      properties:
+        is_available: { type: boolean }
+        can_connect: { type: boolean }
+        connection_block_reason: { type: string, nullable: true }
+        current_lat: { type: number, nullable: true }
+        current_lng: { type: number, nullable: true }
+        location_updated_at: { type: string, format: date-time, nullable: true }
+        verification_status: { type: string, enum: [pending, approved, rejected] }
+
+    CourierProfile:
+      type: object
+      properties:
+        vehicle_type: { type: string }
+        vehicle_plate: { type: string, nullable: true }
+        cargo_capacity_kg: { type: number, nullable: true }
+        rate_per_km: { type: number, nullable: true }
+        minimum_fare: { type: number, nullable: true }
+        accepts_cash: { type: boolean }
+        accepts_transfer: { type: boolean }
+        max_request_distance_km: { type: integer, nullable: true }
+        is_public: { type: boolean }
+        verification_status: { type: string }
+        verification_rejection_reason: { type: string, nullable: true }
+        has_identity_document: { type: boolean }
+        has_license_photo: { type: boolean }
+        has_vehicle_registration: { type: boolean }
+        invite_code: { type: string }
+        deactivated_at: { type: string, format: date-time, nullable: true }
+
+    Delivery:
+      type: object
+      description: Deliberadamente sin `price` — es el costo que paga el negocio, nunca la ganancia del motorizado.
+      properties:
+        id: { type: integer }
+        public_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [created, searching_courier, courier_assigned, to_pickup, arrived_pickup, picked_up, in_transit, arrived_destination, delivered, cancelled, delivery_failed]
+        business:
+          type: object
+          nullable: true
+          properties:
+            name: { type: string }
+            phone: { type: string, nullable: true }
+        branch:
+          type: object
+          nullable: true
+          properties:
+            name: { type: string }
+            address: { type: string }
+        origin_lat: { type: number }
+        origin_lng: { type: number }
+        origin_address: { type: string, nullable: true }
+        destination_lat: { type: number }
+        destination_lng: { type: number }
+        destination_address: { type: string, nullable: true }
+        recipient_name: { type: string }
+        recipient_phone: { type: string, nullable: true }
+        package_description: { type: string, nullable: true }
+        package_weight_kg: { type: number, nullable: true }
+        distance_km: { type: number, nullable: true }
+        business_payout_enabled: { type: boolean }
+        payment_method: { type: string, enum: [efectivo, facturado], nullable: true }
+        courier_wallet_entry:
+          type: object
+          nullable: true
+          properties:
+            direction: { type: string, enum: [platform_owes_courier, courier_owes_platform] }
+            amount: { type: number }
+        is_return: { type: boolean }
+        cancellation_reason: { type: string, nullable: true }
+        failure_reason: { type: string, nullable: true }
+        incidents:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              description: { type: string }
+              reported_by: { type: string, nullable: true }
+              created_at: { type: string, format: date-time }
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              event: { type: string }
+              caused_by: { type: string, nullable: true }
+              created_at: { type: string, format: date-time }
+
+    WalletEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        direction: { type: string, enum: [platform_owes_courier, courier_owes_platform] }
+        amount: { type: number }
+        note: { type: string, nullable: true }
+        business: { type: string, nullable: true }
+        delivery:
+          type: object
+          nullable: true
+          properties:
+            public_id: { type: string }
+            recipient_name: { type: string }
+            distance_km: { type: number, nullable: true }
+        created_at: { type: string, format: date-time }

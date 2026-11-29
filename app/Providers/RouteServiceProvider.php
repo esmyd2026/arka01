@@ -28,6 +28,16 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // API externa de Delivery (negocios B2B, autenticados por API-key —
+        // ver EnsureValidBusinessApiKey, que deja el Business resuelto en
+        // los atributos del request). Por negocio, no por IP: varias
+        // integraciones del mismo negocio pueden compartir red.
+        RateLimiter::for('business-api', function (Request $request) {
+            $business = $request->attributes->get('business');
+
+            return Limit::perMinute(60)->by($business?->id ?? $request->ip());
+        });
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')

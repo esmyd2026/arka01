@@ -99,6 +99,15 @@ class User extends Authenticatable
      *
      * @var array<string, string>
      */
+    /**
+     * Valor de `users.role` para el personal de coordinación de Delivery (ver
+     * la migración add_is_delivery_coordinator_to_users_table). La fuente de
+     * verdad es el booleano `is_delivery_coordinator`; esta constante existe
+     * para que las consultas SQL y los filtros del panel no escriban el string
+     * suelto en cada lugar.
+     */
+    public const ROLE_DELIVERY_COORDINATOR = 'coordinador_delivery';
+
     protected $casts = [
         'birth_date' => 'date',
         'email_verified_at' => 'datetime',
@@ -116,6 +125,7 @@ class User extends Authenticatable
         'password' => 'hashed',
         'password_set_at' => 'datetime',
         'is_admin' => 'boolean',
+        'is_delivery_coordinator' => 'boolean',
         'intends_to_drive' => 'boolean',
         // Auditoría de seguridad: bajado de 7 a 4 decimales (~11 metros en
         // vez de ~1 metro) — ver la migración
@@ -150,10 +160,16 @@ class User extends Authenticatable
         // agrega una forma de degradar a un admin, este mismo hook ya lo
         // cubre (recalcula 'conductor'/'cliente' según corresponda).
         static::saving(function (User $user) {
-            if ($user->isDirty('is_admin')) {
-                $user->role = $user->is_admin
-                    ? 'admin'
-                    : ($user->isCooperative() ? 'cooperativa' : ($user->isDriver() ? 'conductor' : 'cliente'));
+            if ($user->isDirty('is_admin') || $user->isDirty('is_delivery_coordinator')) {
+                $user->role = match (true) {
+                    (bool) $user->is_admin => 'admin',
+                    // Antes que cliente/conductor: una cuenta de coordinación es
+                    // personal de Arka01, no opera como pasajero.
+                    (bool) $user->is_delivery_coordinator => self::ROLE_DELIVERY_COORDINATOR,
+                    $user->isCooperative() => 'cooperativa',
+                    $user->isDriver() => 'conductor',
+                    default => 'cliente',
+                };
             }
         });
     }
@@ -342,6 +358,33 @@ class User extends Authenticatable
     }
 
     /**
+     * Pedido explícito del usuario ("es para registrarme o iniciar sesion
+     * porque debe ser uno"): login y registro de la app móvil son el mismo
+     * paso — si el teléfono no tiene todavía una cuenta real, se crea (o
+     * reusa, si quedó a medias) una mínima acá mismo, antes de mandar el
+     * código. Mismo criterio exacto de creación/reuso que
+     * App\Http\Controllers\Auth\QuickRegistrationController::sendCode()
+     * (el "registro rápido" de la web), pero sin tocar esa clase — es un
+     * punto de entrada nuevo e independiente, por eso no pide email.
+     */
+    public static function firstOrCreatePendingPhoneAccount(string $phone): self
+    {
+        $existing = static::where('phone', $phone)->first();
+
+        if ($existing && ($existing->phone_verified_at || $existing->profile_name_completed_at)) {
+            return $existing;
+        }
+
+        return $existing ?? static::create([
+            'name' => 'Nuevo usuario',
+            'email' => 'tel-'.ltrim($phone, '+').'@sinemail.arka01.local',
+            'password' => Str::random(48),
+            'phone' => $phone,
+            'role' => 'cliente',
+        ]);
+    }
+
+    /**
      * false para los correos "de relleno" que arma la propia app cuando
      * todavía no hay uno real (registro rápido por teléfono, cuentas creadas
      * por WhatsApp/como invitado — ver QuickRegistrationController,
@@ -388,6 +431,70 @@ class User extends Authenticatable
     public function cooperative(): HasOne
     {
         return $this->hasOne(Cooperative::class);
+    }
+
+    /**
+     * Perfil organizacional cuando la cuenta es un Negocio de la vertical
+     * Delivery (documento de producto del usuario, Fase 3 "Core Delivery")
+     * — misma relación 1:1 que `cooperative()`, cuenta exclusiva aparte.
+     */
+    public function business(): HasOne
+    {
+        return $this->hasOne(Business::class);
+    }
+
+    public function isBusiness(): bool
+    {
+        return $this->business()->exists();
+    }
+
+    /**
+     * Perfil de motorizado de delivery — decisión ya confirmada por el
+     * usuario: es una CAPACIDAD compatible con cliente o conductor, no una
+     * cuenta organizacional exclusiva (comparar con isBusiness()/isCooperative(),
+     * que SÍ lo son). Por eso no participa de isClient()/isDriver().
+     */
+    public function courierProfile(): HasOne
+    {
+        return $this->hasOne(CourierProfile::class);
+    }
+
+    public function isCourier(): bool
+    {
+        return $this->courierProfile()->whereNull('deactivated_at')->exists();
+    }
+
+    /** Flotas de negocios a las que este motorizado pertenece (vigentes o no). */
+    public function deliveryFleetMemberships(): HasMany
+    {
+        return $this->hasMany(DeliveryFleetMember::class, 'courier_user_id');
+    }
+
+    /**
+     * Perfil organizacional cuando la cuenta es una Cooperativa de
+     * motorizados (vertical Delivery, Fase 4) — misma relación 1:1 exclusiva
+     * que business()/cooperative().
+     */
+    public function deliveryCooperative(): HasOne
+    {
+        return $this->hasOne(DeliveryCooperative::class);
+    }
+
+    public function isDeliveryCooperativeOwner(): bool
+    {
+        return $this->deliveryCooperative()->exists();
+    }
+
+    /** Invitaciones y vínculos de esta cuenta courier con cooperativas de motorizados. */
+    public function deliveryCooperativeMemberships(): HasMany
+    {
+        return $this->hasMany(DeliveryCooperativeMembership::class, 'courier_user_id');
+    }
+
+    /** Entregas que este motorizado tiene (o tuvo) asignadas. */
+    public function courierDeliveries(): HasMany
+    {
+        return $this->hasMany(Delivery::class, 'courier_user_id');
     }
 
     /** Invitaciones y vínculos de esta cuenta conductora con cooperativas. */
@@ -573,7 +680,7 @@ class User extends Authenticatable
      */
     public function isClient(): bool
     {
-        return ! $this->is_admin && ! $this->isCooperative() && ! $this->isDriver();
+        return ! $this->is_admin && ! $this->isDeliveryCoordinator() && ! $this->isCooperative() && ! $this->isDriver() && ! $this->isBusiness() && ! $this->isDeliveryCooperativeOwner();
     }
 
     public function isCooperative(): bool
@@ -617,6 +724,25 @@ class User extends Authenticatable
         }
 
         return $thisCountry->id === $otherCountry->id;
+    }
+
+    /**
+     * Personal de coordinación de Delivery: ve y opera las entregas de todos
+     * los negocios, sin el resto del panel administrativo.
+     *
+     * Un admin siempre puede hacer lo que hace un coordinador (es un
+     * superconjunto), así que esto NO se usa solo para autorizar — para eso
+     * está isDeliveryStaff(), que es lo que mira el middleware.
+     */
+    public function isDeliveryCoordinator(): bool
+    {
+        return (bool) $this->is_delivery_coordinator;
+    }
+
+    /** Quién puede entrar a la operación de Delivery del panel: admin o coordinación. */
+    public function isDeliveryStaff(): bool
+    {
+        return $this->isAdmin() || $this->isDeliveryCoordinator();
     }
 
     public function isAdmin(): bool

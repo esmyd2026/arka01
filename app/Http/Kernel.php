@@ -4,12 +4,17 @@ namespace App\Http;
 
 use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\EncryptCookies;
+use App\Http\Middleware\EnsureBusinessIsApproved;
 use App\Http\Middleware\EnsureCooperativeIsApproved;
+use App\Http\Middleware\EnsureDeliveryCooperativeIsApproved;
 use App\Http\Middleware\EnsureDriverOnboardingIsComplete;
 use App\Http\Middleware\EnsurePhoneIsVerified;
 use App\Http\Middleware\EnsureProfileNameIsComplete;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureUserIsBusiness;
 use App\Http\Middleware\EnsureUserIsCooperative;
+use App\Http\Middleware\EnsureUserIsDeliveryCooperative;
+use App\Http\Middleware\EnsureValidBusinessApiKey;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LogRequestContext;
 use App\Http\Middleware\PreventRequestsDuringMaintenance;
@@ -100,6 +105,11 @@ class Kernel extends HttpKernel
         'admin' => EnsureUserIsAdmin::class,
         'cooperative' => EnsureUserIsCooperative::class,
         'cooperative_approved' => EnsureCooperativeIsApproved::class,
+        'business' => EnsureUserIsBusiness::class,
+        'business_approved' => EnsureBusinessIsApproved::class,
+        'delivery_cooperative' => EnsureUserIsDeliveryCooperative::class,
+        'delivery_cooperative_approved' => EnsureDeliveryCooperativeIsApproved::class,
+        'business_api_key' => EnsureValidBusinessApiKey::class,
         'auth' => Authenticate::class,
         'auth.basic' => AuthenticateWithBasicAuth::class,
         'auth.session' => AuthenticateSession::class,

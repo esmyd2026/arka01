@@ -1,21 +1,34 @@
 <script setup>
-import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, ref, onMounted } from 'vue';
 import { fetchTrustedContacts, addTrustedContact, deleteTrustedContact } from '../services/trustedContacts';
 import { getStoredUser } from '../services/auth';
 import MobileShell from '../components/MobileShell.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import AppAvatar from '../components/ui/AppAvatar.vue';
+import AppSheet from '../components/ui/AppSheet.vue';
+import { notify, successFeedback } from '../services/feedback';
 
-const router = useRouter();
+// Contactos de confianza: a quién avisamos si se activa la alerta de emergencia
+// durante un viaje.
+//
+// Cambio importante: la alerta se manda por correo, así que un contacto sin
+// correo cargado no recibe nada. Antes eso no se decía en ninguna parte y la
+// persona quedaba con una falsa sensación de seguridad; ahora cada contacto sin
+// correo aparece marcado y la pantalla avisa cuando ninguno puede ser notificado.
 const user = ref(null);
 const loading = ref(true);
 const error = ref(null);
 const contacts = ref([]);
 
-const showForm = ref(false);
+const formOpen = ref(false);
 const form = ref({ name: '', phone: '', email: '', relationship_label: '' });
 const saving = ref(false);
 const formError = ref(null);
+const contactToRemove = ref(null);
 const deletingId = ref(null);
+
+const notifiableCount = computed(() => contacts.value.filter((contact) => contact.email).length);
 
 async function load() {
     loading.value = true;
@@ -36,7 +49,7 @@ onMounted(async () => {
 function openForm() {
     form.value = { name: '', phone: '', email: '', relationship_label: '' };
     formError.value = null;
-    showForm.value = true;
+    formOpen.value = true;
 }
 
 async function save() {
@@ -45,7 +58,9 @@ async function save() {
     try {
         const contact = await addTrustedContact(form.value);
         contacts.value = [contact, ...contacts.value];
-        showForm.value = false;
+        formOpen.value = false;
+        successFeedback();
+        notify.success('Contacto agregado.');
     } catch (e) {
         formError.value = e.message || 'No se pudo agregar el contacto.';
     } finally {
@@ -53,13 +68,18 @@ async function save() {
     }
 }
 
-async function remove(contact) {
+async function confirmRemove() {
+    const contact = contactToRemove.value;
+    if (!contact) return;
+
     deletingId.value = contact.id;
     try {
         await deleteTrustedContact(contact.id);
-        contacts.value = contacts.value.filter((c) => c.id !== contact.id);
+        contacts.value = contacts.value.filter((item) => item.id !== contact.id);
+        contactToRemove.value = null;
+        notify.info('Contacto eliminado.');
     } catch (e) {
-        error.value = e.message || 'No se pudo eliminar el contacto.';
+        notify.error(e.message || 'No se pudo eliminar el contacto.');
     } finally {
         deletingId.value = null;
     }
@@ -67,72 +87,237 @@ async function remove(contact) {
 </script>
 
 <template>
-    <MobileShell v-if="user" :role="user.role" :user-name="user.name">
-        <main class="mobile-page contacts-page">
-            <button class="back-link" @click="router.back()">‹ Volver</button>
+    <MobileShell
+        v-if="user"
+        :role="user.role"
+        :user-name="user.name"
+        title="Contactos de confianza"
+        subtitle="A quién avisamos en una emergencia"
+        back
+    >
+        <template #header-action>
+            <button type="button" class="head-action" aria-label="Agregar contacto" @click="openForm">
+                <AppIcon name="plus" :size="19" />
+            </button>
+        </template>
 
-            <section class="welcome">
-                <p class="mobile-eyebrow">Seguridad</p>
-                <h1 class="mobile-title">Contactos de confianza</h1>
-                <p class="welcome-copy">A ellos avisamos por correo si activas el botón SOS durante una carrera.</p>
+        <main class="mobile-page contacts">
+            <!-- Cómo funciona, antes de la lista: es el contexto que hace que
+                 valga la pena completar esta pantalla. -->
+            <section class="explain">
+                <span class="explain__icon"><AppIcon name="siren" :size="20" /></span>
+                <p class="ui-dim">
+                    Si activas la alerta de emergencia durante un viaje, les mandamos un correo con tu ubicación y los
+                    datos del conductor.
+                </p>
             </section>
 
-            <div v-if="loading" class="loading-row"><span class="mobile-spinner"></span><span>Cargando…</span></div>
+            <div v-if="loading" class="loading">
+                <span class="ui-skeleton" style="height: 4.5rem" />
+                <span class="ui-skeleton" style="height: 4.5rem" />
+            </div>
+
             <p v-else-if="error" class="mobile-alert">{{ error }}</p>
 
             <template v-else>
-                <p v-if="!contacts.length" class="empty-copy">Todavía no agregas a nadie. Suma al menos uno para que el botón SOS tenga a quién avisar.</p>
+                <!-- Aviso cuando la alerta no tendría a quién escribirle. -->
+                <p v-if="contacts.length && !notifiableCount" class="warn">
+                    <AppIcon name="alert" :size="15" />
+                    Ninguno de tus contactos tiene correo cargado, así que la alerta no podría avisarles. Agrega un
+                    correo a alguno.
+                </p>
 
-                <div v-for="contact in contacts" :key="contact.id" class="contact-row mobile-card">
-                    <span class="contact-info">
-                        <strong>{{ contact.name }}</strong>
-                        <small v-if="contact.relationship_label">{{ contact.relationship_label }}</small>
-                        <small>{{ [contact.phone, contact.email].filter(Boolean).join(' · ') }}</small>
-                    </span>
-                    <button class="remove-button" :disabled="deletingId === contact.id" @click="remove(contact)">
-                        {{ deletingId === contact.id ? '…' : 'Quitar' }}
+                <section v-if="!contacts.length" class="empty">
+                    <span class="empty__icon"><AppIcon name="shield" :size="26" /></span>
+                    <h2 class="ui-section-title">Todavía no agregaste a nadie</h2>
+                    <p class="ui-dim">
+                        Suma al menos una persona con correo para que el botón de emergencia tenga a quién avisar.
+                    </p>
+                    <AppButton icon="plus" @click="openForm">Agregar un contacto</AppButton>
+                </section>
+
+                <article v-for="contact in contacts" :key="contact.id" class="contact">
+                    <AppAvatar :name="contact.name" :size="42" />
+                    <div class="contact__copy">
+                        <strong class="ui-clamp-1">{{ contact.name }}</strong>
+                        <small v-if="contact.relationship_label" class="contact__relation">{{ contact.relationship_label }}</small>
+                        <small class="ui-clamp-1 ui-num">{{ [contact.phone, contact.email].filter(Boolean).join(' · ') || 'Sin datos de contacto' }}</small>
+                        <small v-if="!contact.email" class="contact__nomail">
+                            <AppIcon name="alert" :size="11" /> Sin correo: no recibirá la alerta
+                        </small>
+                    </div>
+                    <button
+                        type="button"
+                        class="contact__remove"
+                        :aria-label="`Quitar a ${contact.name}`"
+                        @click="contactToRemove = contact"
+                    >
+                        <AppIcon name="trash" :size="17" />
                     </button>
-                </div>
+                </article>
 
-                <button class="mobile-button add-button" @click="openForm">+ Agregar contacto</button>
+                <AppButton v-if="contacts.length" variant="secondary" block icon="plus" @click="openForm">
+                    Agregar otro contacto
+                </AppButton>
             </template>
         </main>
 
-        <div v-if="showForm" class="sheet-backdrop" @click.self="showForm = false">
-            <section class="add-sheet mobile-card">
-                <span class="sheet-handle"></span>
-                <h2>Nuevo contacto</h2>
-                <label class="mobile-field"><span>Nombre</span><input v-model="form.name" class="mobile-input" type="text" /></label>
-                <label class="mobile-field"><span>Teléfono</span><input v-model="form.phone" class="mobile-input" type="tel" /></label>
-                <label class="mobile-field"><span>Correo</span><input v-model="form.email" class="mobile-input" type="email" /></label>
-                <label class="mobile-field"><span>Relación (opcional)</span><input v-model="form.relationship_label" class="mobile-input" type="text" placeholder="Mamá, pareja, hermano…" /></label>
+        <!-- ============ Nuevo contacto ============ -->
+        <AppSheet :open="formOpen" eyebrow="Seguridad" title="Nuevo contacto" @close="formOpen = false">
+            <div class="form">
+                <label class="mobile-field">
+                    <span>Nombre</span>
+                    <input v-model="form.name" class="mobile-input" type="text" placeholder="Nombre y apellido">
+                </label>
+
+                <label class="mobile-field">
+                    <span>Correo</span>
+                    <input v-model="form.email" class="mobile-input" type="email" autocapitalize="none" placeholder="correo@ejemplo.com">
+                    <small class="field-hint">Es el canal por el que llega la alerta: sin correo no le avisamos.</small>
+                </label>
+
+                <label class="mobile-field">
+                    <span>Teléfono</span>
+                    <input v-model="form.phone" class="mobile-input" type="tel" inputmode="numeric" placeholder="Opcional">
+                </label>
+
+                <label class="mobile-field">
+                    <span>Relación</span>
+                    <input v-model="form.relationship_label" class="mobile-input" type="text" placeholder="Mamá, pareja, hermano…">
+                </label>
+
                 <p v-if="formError" class="mobile-alert">{{ formError }}</p>
-                <button class="mobile-button" :disabled="saving || !form.name" @click="save">{{ saving ? 'Guardando…' : 'Guardar contacto' }}</button>
-                <button class="cancel-button" @click="showForm = false">Cancelar</button>
-            </section>
-        </div>
+            </div>
+
+            <template #footer>
+                <AppButton size="lg" block :loading="saving" :disabled="!form.name" @click="save">
+                    Guardar contacto
+                </AppButton>
+            </template>
+        </AppSheet>
+
+        <!-- ============ Quitar contacto ============ -->
+        <AppSheet
+            :open="Boolean(contactToRemove)"
+            eyebrow="Confirmar"
+            :title="`¿Quitar a ${contactToRemove?.name}?`"
+            @close="contactToRemove = null"
+        >
+            <p class="ui-dim">Dejará de recibir tus alertas de emergencia. Puedes volver a agregarlo cuando quieras.</p>
+
+            <template #footer>
+                <div class="confirm-actions">
+                    <AppButton variant="ghost" @click="contactToRemove = null">Cancelar</AppButton>
+                    <AppButton
+                        variant="danger"
+                        size="lg"
+                        block
+                        :loading="deletingId === contactToRemove?.id"
+                        @click="confirmRemove"
+                    >
+                        Quitar
+                    </AppButton>
+                </div>
+            </template>
+        </AppSheet>
     </MobileShell>
 
-    <main v-else-if="loading" class="loading-screen"><span class="mobile-spinner"></span><p>Cargando…</p></main>
+    <main v-else class="mobile-page loading">
+        <span class="ui-skeleton" style="height: 4.5rem" />
+        <span class="ui-skeleton" style="height: 4.5rem" />
+    </main>
 </template>
 
 <style scoped>
-.contacts-page { display: grid; gap: 1.15rem; }
-.back-link { justify-self: start; border: 0; background: transparent; color: var(--arka-muted); font-size: .85rem; font-weight: 700; padding: .35rem 0; }
-.welcome { padding: 0 .25rem; }
-.welcome-copy { margin: .5rem 0 0; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.loading-row { display: flex; align-items: center; gap: .6rem; padding: 1rem .25rem; color: var(--arka-muted); font-size: .88rem; }
-.empty-copy { margin: 0; padding: .25rem; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.contact-row { padding: .9rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.contact-info { display: grid; gap: .15rem; min-width: 0; }
-.contact-info strong { font-size: .92rem; }
-.contact-info small { color: var(--arka-muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remove-button { flex: none; border: 0; background: transparent; color: var(--arka-danger); font-size: .78rem; font-weight: 700; padding: .4rem .2rem; }
-.add-button { margin-top: .2rem; }
-.sheet-backdrop { position: fixed; z-index: 100; inset: 0; display: flex; align-items: flex-end; background: rgba(0,0,0,.7); }
-.add-sheet { width: 100%; max-width: 560px; margin: 0 auto; padding: .6rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-radius: 1.5rem 1.5rem 0 0; display: grid; gap: .7rem; }
-.sheet-handle { width: 2.5rem; height: .25rem; margin: 0 auto .3rem; display: block; border-radius: 1rem; background: rgba(147,173,162,.3); }
-.add-sheet h2 { margin: 0; }
-.cancel-button { width: 100%; text-align: center; border: 0; background: transparent; color: var(--arka-muted); min-height: 2.5rem; }
-.loading-screen { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .75rem; color: var(--arka-muted); }
+.contacts { display: grid; gap: var(--sp-3); align-content: start; }
+.loading { display: grid; gap: var(--sp-3); }
+
+.head-action {
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+
+.explain {
+    padding: var(--sp-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-3);
+    border-radius: var(--r-xl);
+    background: var(--arka-card-strong);
+}
+.explain__icon {
+    width: 2.5rem;
+    height: 2.5rem;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-md);
+    background: var(--arka-danger-soft);
+    color: var(--arka-danger);
+}
+
+.warn {
+    margin: 0;
+    padding: .7rem .8rem;
+    display: flex;
+    align-items: flex-start;
+    gap: .4rem;
+    border-radius: var(--r-md);
+    background: var(--arka-warning-soft);
+    color: var(--arka-text);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+}
+.warn :deep(.app-icon) { margin-top: .1rem; color: var(--arka-warning); }
+
+.empty { padding: var(--sp-6) var(--sp-4); display: grid; justify-items: center; gap: var(--sp-2); text-align: center; }
+.empty__icon {
+    width: 3.25rem;
+    height: 3.25rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+.empty p { max-width: 22rem; margin-bottom: var(--sp-2); }
+
+.contact {
+    padding: var(--sp-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-xl);
+    background: var(--arka-card);
+    box-shadow: var(--sh-1);
+}
+.contact__copy { min-width: 0; display: grid; gap: .15rem; }
+.contact__copy strong { font-size: var(--fs-body); font-weight: 750; }
+.contact__copy small { color: var(--arka-muted); font-size: var(--fs-xs); }
+.contact__relation { color: var(--arka-primary) !important; font-weight: 700; }
+.contact__nomail { display: inline-flex; align-items: center; gap: .25rem; color: var(--arka-warning) !important; font-weight: 650; }
+
+.contact__remove {
+    width: 2.4rem;
+    height: 2.4rem;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--arka-faint);
+}
+.contact__remove:active { background: var(--arka-danger-soft); color: var(--arka-danger); }
+
+.form { display: grid; gap: var(--sp-3); padding-top: .2rem; }
+.field-hint { color: var(--arka-faint); font-size: var(--fs-xs); line-height: 1.4; }
+.confirm-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); align-items: center; }
 </style>

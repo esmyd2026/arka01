@@ -86,11 +86,6 @@ Route::middleware('guest')->group(function () {
         ->middleware('throttle:3,1,login-support.store')
         ->name('login-support.store');
 
-    // Iniciar sesión con Google (Socialite/OAuth) — alternativa al usuario y
-    // contraseña de siempre.
-    Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
-    Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
-
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');
 
@@ -111,6 +106,31 @@ Route::middleware('guest')->group(function () {
         ->middleware('throttle:6,1,password.store')
         ->name('password.store');
 });
+
+// Iniciar sesión con Google (Socialite/OAuth) — alternativa al usuario y
+// contraseña de siempre.
+//
+// Bug real reportado por el usuario ("cuando intento ingresar con el correo
+// Gmail me manda al navegador y automáticamente se conecta con Arka01 cuando
+// no debería ser; debería retornarme a la aplicación móvil"): estas dos rutas
+// vivían dentro del grupo 'guest' de arriba. El login con Google de la app
+// móvil se abre en Chrome Custom Tabs, que COMPARTE las cookies del Chrome del
+// teléfono — si esa persona alguna vez entró a arka01.com desde ese mismo
+// navegador, la cookie de sesión sigue ahí. Con 'guest' puesto, la primera
+// petición de la app (/auth/google/redirect?mobile=1) ni siquiera llegaba al
+// controlador: RedirectIfAuthenticated veía esa sesión web y respondía
+// redirigiendo a /dashboard. Resultado exacto del reporte: el navegador
+// muestra la web de Arka01 ya logueada, Google nunca se abre, y la app se
+// queda con el botón girando para siempre porque el esquema
+// `com.arka01.app://` jamás vuelve.
+//
+// Fuera del grupo, el flujo móvil entra siempre (no depende de qué cookies
+// tenga el navegador del teléfono) y el flujo web conserva exactamente el
+// mismo comportamiento de antes, pero decidido adentro del controlador, que
+// sí sabe distinguir un caso del otro (ver GoogleAuthController::redirect()
+// y ::callback()).
+Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
+Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
 
 // Bloqueo de cuenta desde el aviso de "si no fue usted" (pedido explícito
 // del usuario) — a propósito fuera del grupo "guest": tiene que funcionar

@@ -1,12 +1,26 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { fetchRideRequest, cancelRideRequest } from '../services/rides';
 import { getStoredUser } from '../services/auth';
 import { formatCurrency } from '../utils/currency';
 import MobileShell from '../components/MobileShell.vue';
 import MobileMap from '../components/MobileMap.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import AppAvatar from '../components/ui/AppAvatar.vue';
+import AppSheet from '../components/ui/AppSheet.vue';
+import MapSheet from '../components/ui/MapSheet.vue';
+import { notify, successFeedback } from '../services/feedback';
 
+// Esperando respuesta. La pantalla que más ansiedad genera de todo el flujo:
+// ya pediste y no sabes si alguien va a aceptar.
+//
+// Antes mostraba un mapa chico y tres tarjetas apiladas con el estado repetido
+// dos veces. Ahora el mapa va completo con un pulso sobre tu punto de recogida
+// —se ve que algo está pasando—, el estado se dice una sola vez y en grande, y
+// el tiempo que llevas esperando está a la vista para que la espera sea
+// medible en lugar de indefinida.
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const router = useRouter();
 
@@ -14,40 +28,55 @@ const rideRequest = ref(null);
 const loading = ref(true);
 const error = ref(null);
 const cancelling = ref(false);
-// Moneda del propio país del usuario logueado (pedido explícito del
-// usuario: "arka01 debe funcionar en cualquier país") — antes "$" fijo acá.
+const cancelOpen = ref(false);
+const waitedSeconds = ref(0);
+
+// Moneda del propio país del usuario logueado (pedido explícito del usuario:
+// "arka01 debe funcionar en cualquier país") — antes "$" fijo acá.
 const userCountry = ref(null);
 const money = (value) => formatCurrency(value, userCountry.value);
 
-// Sin WebSocket todavía del lado móvil (pendiente en el roadmap) — el
-// estado en vivo se resuelve con sondeo cada 3 segundos, igual que
-// RideController::syncRequests() sirve de respaldo del lado web cuando
-// Reverb se desconecta.
+// Sin WebSocket todavía del lado móvil (pendiente en el roadmap) — el estado en
+// vivo se resuelve con sondeo cada 3 segundos, igual que
+// RideController::syncRequests() sirve de respaldo del lado web cuando Reverb
+// se desconecta.
 let pollTimer = null;
+let clockTimer = null;
 
 const ACTIVE_STATUSES = ['pending', 'negotiating', 'waiting'];
 
-const STATUS_LABELS = {
-    pending: 'Esperando respuesta del conductor…',
-    negotiating: 'El conductor propuso otro precio.',
-    waiting: 'Todos tus conductores están ocupados — en lista de espera.',
-    accepted: '¡Aceptada! Tu conductor va en camino.',
-    cancelled: 'Solicitud cancelada.',
-    expired: 'Nadie respondió a tiempo.',
+const STATUS_COPY = {
+    pending: { title: 'Buscando conductor', copy: 'Avisamos a los conductores disponibles. Te confirmamos en cuanto alguien acepte.', tone: 'live' },
+    negotiating: { title: 'Te propusieron otro precio', copy: 'Un conductor contraofertó. Revisa el valor antes de seguir.', tone: 'warn' },
+    waiting: { title: 'En lista de espera', copy: 'Tus conductores están ocupados ahora. Seguimos intentando.', tone: 'warn' },
+    accepted: { title: '¡Carrera aceptada!', copy: 'Tu conductor va en camino.', tone: 'live' },
+    cancelled: { title: 'Solicitud cancelada', copy: 'No se envió a ningún conductor más.', tone: 'off' },
+    expired: { title: 'Nadie respondió a tiempo', copy: 'Puedes volver a pedirla; a veces hay más conductores unos minutos después.', tone: 'off' },
 };
+
+const status = computed(() => STATUS_COPY[rideRequest.value?.status] ?? {
+    title: rideRequest.value?.status ?? '', copy: '', tone: 'off',
+});
+const isSearching = computed(() => ACTIVE_STATUSES.includes(rideRequest.value?.status));
+
+const waitedLabel = computed(() => {
+    const minutes = Math.floor(waitedSeconds.value / 60);
+    const seconds = waitedSeconds.value % 60;
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+});
 
 async function load() {
     try {
         rideRequest.value = await fetchRideRequest(props.id);
-        // No se limpia error.value en éxito: el sondeo de fondo no debe
-        // taparle al usuario el mensaje de una acción recién fallada.
+        // No se limpia error.value en éxito: el sondeo de fondo no debe taparle
+        // al usuario el mensaje de una acción recién fallada.
 
-        // Aceptada de verdad: ya existe una Ride real, pasa a esa pantalla
-        // de seguimiento/acciones en vez de quedarse acá mostrando "en
-        // camino" sin nada más que hacer.
+        // Aceptada de verdad: ya existe una Ride real, así que pasa a la
+        // pantalla de seguimiento en vez de quedarse acá mostrando "en camino"
+        // sin nada más que hacer.
         if (rideRequest.value.status === 'accepted' && rideRequest.value.ride_id) {
+            successFeedback();
             router.replace({ name: 'active-ride', params: { id: rideRequest.value.ride_id } });
-            return;
         }
     } catch (e) {
         error.value = e.message;
@@ -58,7 +87,7 @@ async function load() {
 
 function schedulePoll() {
     clearTimeout(pollTimer);
-    if (rideRequest.value && ACTIVE_STATUSES.includes(rideRequest.value.status)) {
+    if (isSearching.value) {
         pollTimer = setTimeout(async () => {
             await load();
             schedulePoll();
@@ -70,17 +99,27 @@ onMounted(async () => {
     userCountry.value = (await getStoredUser())?.country ?? null;
     await load();
     schedulePoll();
+
+    clockTimer = window.setInterval(() => {
+        if (isSearching.value) waitedSeconds.value += 1;
+    }, 1000);
 });
 
-onBeforeUnmount(() => clearTimeout(pollTimer));
+onBeforeUnmount(() => {
+    clearTimeout(pollTimer);
+    clearInterval(clockTimer);
+});
 
 async function cancel() {
     cancelling.value = true;
     try {
         await cancelRideRequest(props.id);
+        cancelOpen.value = false;
+        notify.info('Cancelamos tu solicitud.');
         await load();
     } catch (e) {
         error.value = e.message;
+        notify.error(e.message);
     } finally {
         cancelling.value = false;
     }
@@ -88,67 +127,216 @@ async function cancel() {
 </script>
 
 <template>
-    <MobileShell role="cliente">
-    <main class="mobile-page request-status-page">
-        <header class="page-heading"><p class="mobile-eyebrow">Solicitud activa</p><h1 class="mobile-title">Buscando conductor</h1><p>Te avisaremos en cuanto alguien acepte.</p></header>
+    <MobileShell role="cliente" :title="status.title || 'Tu solicitud'" :back="{ name: 'home' }" flush hide-nav>
+        <div class="map-area">
+            <MobileMap
+                v-if="rideRequest"
+                :center="{ lat: rideRequest.origin_lat, lng: rideRequest.origin_lng }"
+                :destination="{ lat: rideRequest.destination_lat, lng: rideRequest.destination_lng }"
+                :zoom="14"
+                :pad-bottom="300"
+            />
+            <div v-else class="ui-skeleton map-skeleton" />
 
-        <p v-if="loading" class="hint">Cargando…</p>
-        <p v-else-if="error" class="error">{{ error }}</p>
+            <!-- Pulso sobre el punto de recogida: el equivalente visual a
+                 "estamos buscando", sin un spinner que no dice dónde. -->
+            <div v-if="isSearching" class="radar" aria-hidden="true">
+                <span /><span /><span />
+            </div>
+        </div>
 
-        <template v-else-if="rideRequest">
-            <section class="waiting-map mobile-card">
-                <MobileMap
-                    :center="{ lat: rideRequest.origin_lat, lng: rideRequest.origin_lng }"
-                    :destination="{ lat: rideRequest.destination_lat, lng: rideRequest.destination_lng }"
-                    :zoom="14"
-                />
-                <div class="searching-pill"><span class="mobile-spinner"></span>{{ STATUS_LABELS[rideRequest.status] ?? rideRequest.status }}</div>
-            </section>
-            <section class="status-card mobile-card" :class="rideRequest.status"><span class="status-icon"><svg viewBox="0 0 24 24"><path d="M5 16h14l-1.5-6a2 2 0 0 0-2-1.5h-7A2 2 0 0 0 6.5 10L5 16Zm2 0v2m10-2v2" /></svg></span><div><p class="mobile-eyebrow">Estado</p><strong>{{ STATUS_LABELS[rideRequest.status] ?? rideRequest.status }}</strong></div></section>
+        <MapSheet peek="16rem" :collapsible="false">
+            <div v-if="loading" class="loading">
+                <span class="ui-skeleton" style="height: 1.5rem; width: 11rem" />
+                <span class="ui-skeleton" style="height: 2.75rem; width: 100%" />
+                <span class="ui-skeleton" style="height: 3.25rem; width: 100%" />
+            </div>
 
-            <section class="details mobile-card">
-                <div class="destination"><span></span><p><small>Destino</small><strong>{{ rideRequest.destination_address || '—' }}</strong></p></div>
-                <div v-if="rideRequest.driver" class="detail-row"><span>Conductor</span><strong>{{ rideRequest.driver.name }}</strong></div>
-                <div class="detail-row"><span>Oferta</span><strong class="price">{{ money(rideRequest.current_offered_price) }}</strong></div>
-                <div v-if="rideRequest.distance_km" class="detail-row"><span>Distancia estimada</span><strong>{{ rideRequest.distance_km }} km</strong></div>
-            </section>
+            <template v-else-if="rideRequest">
+                <header class="status" :class="status.tone">
+                    <span class="status__dot" />
+                    <div class="status__text">
+                        <h1 class="ui-title">{{ status.title }}</h1>
+                        <p class="ui-dim">{{ status.copy }}</p>
+                    </div>
+                    <span v-if="isSearching" class="status__clock ui-num" :aria-label="`Esperando ${waitedLabel}`">
+                        {{ waitedLabel }}
+                    </span>
+                </header>
 
-            <button
-                v-if="['pending', 'negotiating', 'waiting'].includes(rideRequest.status)"
-                class="cancel-btn"
-                :disabled="cancelling"
-                @click="cancel"
-            >
-                {{ cancelling ? 'Cancelando…' : 'Cancelar solicitud' }}
-            </button>
+                <!-- Conductor que contraofertó: si hay alguien del otro lado,
+                     verlo cambia por completo la sensación de la espera. -->
+                <div v-if="rideRequest.driver" class="counterpart">
+                    <AppAvatar :name="rideRequest.driver.name" :size="40" />
+                    <div class="counterpart__copy">
+                        <small>Conductor</small>
+                        <strong class="ui-clamp-1">{{ rideRequest.driver.name }}</strong>
+                    </div>
+                </div>
 
-            <button
-                v-if="!['pending', 'negotiating', 'waiting'].includes(rideRequest.status)"
-                class="mobile-button"
-                @click="router.push({ name: 'request-ride' })"
-            >
-                Pedir otra carrera
-            </button>
-        </template>
-    </main>
+                <dl class="facts">
+                    <div>
+                        <dt>Destino</dt>
+                        <dd class="ui-clamp-2">{{ rideRequest.destination_address || '—' }}</dd>
+                    </div>
+                    <div>
+                        <dt>{{ rideRequest.status === 'negotiating' ? 'Precio propuesto' : 'Oferta' }}</dt>
+                        <dd class="facts__price ui-num">{{ money(rideRequest.current_offered_price) }}</dd>
+                    </div>
+                    <div v-if="rideRequest.distance_km">
+                        <dt>Distancia estimada</dt>
+                        <dd class="ui-num">{{ rideRequest.distance_km }} km</dd>
+                    </div>
+                </dl>
+
+                <p v-if="error" class="mobile-alert">{{ error }}</p>
+            </template>
+
+            <template #action>
+                <AppButton
+                    v-if="isSearching"
+                    variant="danger"
+                    size="lg"
+                    block
+                    icon="close"
+                    @click="cancelOpen = true"
+                >
+                    Cancelar solicitud
+                </AppButton>
+                <AppButton
+                    v-else-if="rideRequest"
+                    size="lg"
+                    block
+                    icon="car"
+                    :to="{ name: 'request-ride' }"
+                >
+                    Pedir otra carrera
+                </AppButton>
+            </template>
+        </MapSheet>
+
+        <!-- Cancelar pide confirmación: es irreversible y el botón vive justo
+             donde está el pulgar mientras se espera. -->
+        <AppSheet :open="cancelOpen" title="¿Cancelar la solicitud?" @close="cancelOpen = false">
+            <p class="ui-dim">
+                Dejamos de avisar a los conductores. Puedes volver a pedir la carrera cuando quieras.
+            </p>
+            <template #footer>
+                <div class="confirm-actions">
+                    <AppButton variant="ghost" @click="cancelOpen = false">No, seguir esperando</AppButton>
+                    <AppButton variant="danger" size="lg" block :loading="cancelling" @click="cancel">
+                        Sí, cancelar
+                    </AppButton>
+                </div>
+            </template>
+        </AppSheet>
     </MobileShell>
 </template>
 
 <style scoped>
-.request-status-page { display: grid; gap: 1rem; }.page-heading > p:last-child { margin: .5rem 0 0; color: var(--arka-muted); font-size: .82rem; }.hint { color: var(--arka-muted); }.error { color:var(--arka-danger); }.status-card { padding: 1rem; display: flex; align-items: center; gap: .8rem; border-color:color-mix(in srgb,var(--arka-primary) 30%,transparent);background:var(--arka-status-panel); }.status-card.cancelled, .status-card.expired { border-color:color-mix(in srgb,var(--arka-danger) 30%,transparent);background:color-mix(in srgb,var(--arka-danger) 8%,var(--arka-card)); }.status-icon { width: 2.7rem; height: 2.7rem; display: grid; place-items: center; border-radius: .9rem; background: var(--arka-primary); color:var(--arka-on-primary); }.status-icon svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.8; }.status-card > div { display: grid; gap: .25rem; }.status-card strong { font-size: .88rem; }.details { padding: 1rem; }.destination { padding-bottom: .9rem; display: flex; gap: .7rem; border-bottom: 1px solid var(--arka-border); }.destination > span { width: .72rem; height: .72rem; margin-top: .25rem; flex: 0 0 auto; border-radius: .15rem; background: var(--arka-danger); transform: rotate(45deg); }.destination p { margin: 0; display: grid; gap: .2rem; }.destination small, .detail-row span { color: var(--arka-muted); font-size: .68rem; }.destination strong { font-size: .8rem; line-height: 1.4; }.detail-row { min-height: 2.9rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--arka-border); }.detail-row:last-child { border: 0; }.detail-row strong { font-size: .82rem; }.detail-row .price { color: var(--arka-primary); font-size: 1.05rem; }
-.waiting-map{position:relative;height:45dvh;min-height:19rem;overflow:hidden}.searching-pill{position:absolute;left:.8rem;right:.8rem;bottom:.8rem;min-height:3rem;padding:.7rem .9rem;display:flex;align-items:center;gap:.65rem;border-radius:1rem;background:var(--arka-chrome);color:var(--arka-text);box-shadow:var(--arka-shadow);font-size:.76rem;font-weight:750}
-.cancel-btn {
-    width: 100%;
-    padding: 0.75rem;
-    min-height: 3rem;
-    border: 1px solid rgba(248,113,113,.35);
-    border-radius: .9rem;
-    background: rgba(248,113,113,.06);
-    color: var(--arka-danger);
-    font-size: 0.95rem;
-    margin-top: 1rem;
+.map-area { position: relative; flex: 1 1 auto; min-height: 0; }
+.map-skeleton { position: absolute; inset: 0; border-radius: 0; }
+
+/* Tres anillos que salen del centro, desfasados en el tiempo. */
+.radar {
+    position: absolute;
+    z-index: var(--z-map-ui);
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
 }
-.cancel-btn:disabled {
-    opacity: 0.6;
+
+.radar span {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 11rem;
+    height: 11rem;
+    margin: -5.5rem 0 0 -5.5rem;
+    border: 2px solid var(--arka-primary);
+    border-radius: 50%;
+    opacity: 0;
+    animation: radar 2.6s var(--ease-out) infinite;
 }
+
+.radar span:nth-child(2) { animation-delay: .85s; }
+.radar span:nth-child(3) { animation-delay: 1.7s; }
+
+@keyframes radar {
+    0% { transform: scale(.18); opacity: .55; }
+    70% { opacity: .12; }
+    100% { transform: scale(1); opacity: 0; }
+}
+
+.loading { display: grid; gap: var(--sp-3); padding-top: .2rem; }
+
+.status {
+    padding: .2rem 0 var(--sp-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--sp-3);
+}
+
+.status__dot {
+    width: .7rem;
+    height: .7rem;
+    margin-top: .5rem;
+    border-radius: 50%;
+    background: var(--arka-faint);
+}
+
+.status.live .status__dot { background: var(--arka-primary); animation: dot-pulse 1.8s var(--ease-in-out) infinite; }
+.status.warn .status__dot { background: var(--arka-warning); }
+.status.off .status__dot { background: var(--arka-faint); }
+
+@keyframes dot-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--arka-primary-ring); }
+    50% { box-shadow: 0 0 0 .4rem var(--arka-primary-ring); }
+}
+
+.status__text { min-width: 0; display: grid; gap: .2rem; }
+
+/* El cronómetro vuelve medible una espera que antes era indefinida. */
+.status__clock {
+    padding: .25rem .5rem;
+    border-radius: var(--r-sm);
+    background: var(--arka-surface);
+    color: var(--arka-muted);
+    font-size: var(--fs-sm);
+    font-weight: 750;
+}
+
+.counterpart {
+    padding: var(--sp-2);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-3);
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-md);
+    background: var(--arka-card-strong);
+}
+.counterpart__copy { min-width: 0; display: grid; }
+.counterpart__copy small { color: var(--arka-faint); font-size: var(--fs-micro); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.counterpart__copy strong { font-size: var(--fs-sm); }
+
+.facts { margin: var(--sp-3) 0 0; display: grid; gap: .1rem; }
+.facts > div {
+    min-height: 2.9rem;
+    padding: .55rem 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-4);
+    border-bottom: 1px solid var(--arka-border);
+}
+.facts > div:last-child { border-bottom: 0; }
+.facts dt { color: var(--arka-muted); font-size: var(--fs-sm); }
+.facts dd { margin: 0; font-size: var(--fs-sm); font-weight: 700; text-align: right; }
+.facts__price { color: var(--arka-primary); font-size: 1.1rem; }
+
+.confirm-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); align-items: center; }
 </style>

@@ -24,7 +24,7 @@ import { dismissIncomingRideRequest, pushIncomingRideRequest, reconcileIncomingR
 import { clientOnboardingSteps, driverOnboardingSteps } from '@/Utils/onboardingSteps';
 import { confirmDialog } from '@/Utils/confirmDialog';
 import { resetStartupSplash } from '@/Utils/startupSplash';
-import { ADMIN_NAV_GROUPS as adminNavGroups } from '@/Utils/adminNav';
+import { adminNavGroupsFor } from '@/Utils/adminNav';
 
 // Pedido explícito del usuario (documento formal de ajuste UX): en Inicio
 // del pasajero, el mapa debe llegar hasta arriba de la pantalla con la nav
@@ -91,9 +91,23 @@ const canShowQuickLink = (name) => hasRoute(name) && !disabledQuickLinks.value.i
 // sentido mostrarle "Mis Flotas" o "Pedir una carrera" solo porque técnicamente
 // no tiene flota ni perfil de conductor armado.
 const isAdmin = computed(() => usePage().props.auth.user.is_admin);
+// Accesos del panel en el menú rápido: un administrador los ve todos y la
+// coordinación de Delivery solo su vertical (ver adminNavGroupsFor).
+const adminNavGroups = computed(() => adminNavGroupsFor(usePage().props.auth));
+const showsAdminPanel = computed(() => adminNavGroups.value.length > 0);
 const showClientNav = computed(() => usePage().props.auth.isClient);
 const showDriverNav = computed(() => !isAdmin.value && usePage().props.auth.isDriver);
 const showCooperativeNav = computed(() => !isAdmin.value && usePage().props.auth.isCooperative);
+// Negocio (vertical Delivery) — mismo criterio que showCooperativeNav.
+const showBusinessNav = computed(() => !isAdmin.value && usePage().props.auth.isBusiness);
+// Cooperativa de motorizados (vertical Delivery, Fase 4) — mismo criterio
+// que showCooperativeNav/showBusinessNav.
+const showDeliveryCooperativeNav = computed(() => !isAdmin.value && usePage().props.auth.isDeliveryCooperativeOwner);
+// Motorizado (vertical Delivery) — a diferencia de los de arriba, NO es
+// exclusivo: un cliente o un conductor de pasajeros puede tener también
+// perfil de motorizado (decisión ya confirmada por el usuario), por eso no
+// depende de showClientNav/showDriverNav ni los reemplaza.
+const showCourierNav = computed(() => !isAdmin.value && usePage().props.auth.isCourier);
 const notificationSummary = computed(() => usePage().props.auth.notificationSummary ?? { total: 0, items: [] });
 const notificationCountLabel = computed(() => notificationSummary.value.total > 99 ? '99+' : String(notificationSummary.value.total));
 
@@ -585,6 +599,30 @@ onBeforeUnmount(() => {
                                 Cooperativa
                             </Link>
                             <Link
+                                v-if="hasRoute('business.profile.edit') && showBusinessNav"
+                                :href="route('business.profile.edit')"
+                                class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition"
+                                :class="route().current('business.*') ? 'bg-arka-primary/15 text-arka-primary-bright' : 'text-arka-text-muted hover:text-arka-text'"
+                            >
+                                Negocio
+                            </Link>
+                            <Link
+                                v-if="hasRoute('delivery-cooperative.profile.edit') && showDeliveryCooperativeNav"
+                                :href="route('delivery-cooperative.profile.edit')"
+                                class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition"
+                                :class="route().current('delivery-cooperative.*') ? 'bg-arka-primary/15 text-arka-primary-bright' : 'text-arka-text-muted hover:text-arka-text'"
+                            >
+                                Cooperativa de motorizados
+                            </Link>
+                            <Link
+                                v-if="hasRoute('courier.profile.edit') && showCourierNav"
+                                :href="route('courier.profile.edit')"
+                                class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition"
+                                :class="route().current('courier.*') ? 'bg-arka-primary/15 text-arka-primary-bright' : 'text-arka-text-muted hover:text-arka-text'"
+                            >
+                                Mensajero
+                            </Link>
+                            <Link
                                 v-if="hasRoute('fleet.index') && showClientNav"
                                 :href="route('fleet.index')"
                                 class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition"
@@ -892,7 +930,7 @@ onBeforeUnmount(() => {
                                          conductor, planes, directorio y contactos ya están en
                                          "Accesos rápidos" (FAB / grilla de puntos); repetirlos
                                          acá era la misma opción en dos menús distintos. -->
-                                    <DropdownLink :href="showCooperativeNav ? route('cooperative.profile.edit') : route('profile.edit')"> Mi perfil </DropdownLink>
+                                    <DropdownLink :href="showCooperativeNav ? route('cooperative.profile.edit') : (showBusinessNav ? route('business.profile.edit') : (showDeliveryCooperativeNav ? route('delivery-cooperative.profile.edit') : route('profile.edit')))"> Mi perfil </DropdownLink>
                                     <DropdownLink :href="route('profile.edit') + '#suscripcion'"> Ver mi suscripción </DropdownLink>
                                     <DropdownLink
                                         v-if="hasRoute('profiles.show')"
@@ -1142,7 +1180,7 @@ onBeforeUnmount(() => {
                 </Link>
 
                 <Link
-                    :href="showCooperativeNav ? route('cooperative.profile.edit') : route('profile.edit')"
+                    :href="showCooperativeNav ? route('cooperative.profile.edit') : (showBusinessNav ? route('business.profile.edit') : (showDeliveryCooperativeNav ? route('delivery-cooperative.profile.edit') : route('profile.edit')))"
                     class="relative flex-1 flex flex-col items-center justify-center gap-1 py-2 min-h-[44px]"
                     :class="route().current('profile.*') ? 'text-arka-primary' : 'text-arka-text-muted'"
                 >
@@ -1189,8 +1227,10 @@ onBeforeUnmount(() => {
              (misma agrupación que el dropdown de escritorio y las tarjetas
              del Inicio) en vez del contenido de siempre. -->
         <BottomSheet :show="showingQuickActions" @close="showingQuickActions = false">
-            <div v-if="isAdmin" class="p-4 pb-6">
-                <h3 class="text-center text-arka-text font-medium mb-4">Panel admin</h3>
+            <div v-if="showsAdminPanel" class="p-4 pb-6">
+                <h3 class="text-center text-arka-text font-medium mb-4">
+                    {{ isAdmin ? 'Panel admin' : 'Coordinación de Delivery' }}
+                </h3>
 
                 <!-- Pedido explícito del usuario: "que tenga su scroll claro
                      porque son muchos, pero divilo en secciones". -->

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\CooperativeDriverMembership;
 use App\Models\Country;
+use App\Services\Delivery\DeliveryStaffAccess;
 use App\Models\DriverProfile;
 use App\Models\FleetInvitation;
 use App\Models\RideRequest;
@@ -112,6 +113,27 @@ class HandleInertiaRequests extends Middleware
                 'isDriver' => $user?->isDriver() ?? false,
                 'isClient' => $user?->isClient() ?? false,
                 'isCooperative' => $user?->isCooperative() ?? false,
+                // Negocio (vertical Delivery) — cuenta organizacional
+                // exclusiva, mismo criterio que isCooperative.
+                'isBusiness' => $user?->isBusiness() ?? false,
+                // Cooperativa de motorizados (vertical Delivery, Fase 4) —
+                // cuenta organizacional exclusiva, mismo criterio que
+                // isBusiness/isCooperative.
+                'isDeliveryCooperativeOwner' => $user?->isDeliveryCooperativeOwner() ?? false,
+                // Motorizado (vertical Delivery) — CAPACIDAD compatible con
+                // cliente o conductor, decisión ya confirmada por el
+                // usuario (comparar con isBusiness/isCooperative, que sí
+                // son exclusivas).
+                'isCourier' => $user?->isCourier() ?? false,
+                // Coordinación de Delivery (pedido explícito del usuario):
+                // personal de Arka01 que entra al mismo panel administrativo
+                // pero solo a la vertical. El menú lateral se recorta con
+                // `deliveryStaffNavGroups` — sin eso vería enlaces que le
+                // devuelven 403 al tocarlos. La frontera real la decide
+                // App\Services\Delivery\DeliveryStaffAccess, que es también
+                // la que usa el middleware para dejarlo entrar.
+                'isDeliveryCoordinator' => $user?->isDeliveryCoordinator() ?? false,
+                'deliveryStaffNavGroups' => DeliveryStaffAccess::NAV_GROUPS,
                 'hasFleet' => $user ? $user->fleets()->exists() : false,
                 // Para la insignia compacta "★4.5" del propio usuario en el
                 // menú de cuenta (sección 3.6) — mismo criterio que el perfil

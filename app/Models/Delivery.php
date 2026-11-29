@@ -1,0 +1,224 @@
+<?php
+
+namespace App\Models;
+
+use App\Services\Haversine;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/**
+ * Entrega (vertical Delivery, Fase 5) — entidad central, calco conceptual
+ * de Ride/RideRequest combinados en una sola tabla. Ver
+ * create_deliveries_table para el porqué de cada columna.
+ *
+ * A diferencia de Ride/RideRequest (que no tienen una máquina de estados
+ * formal — ver el comentario en DeliveryLifecycle), acá SÍ se define
+ * explícitamente qué transición es válida desde cada estado, porque una
+ * entrega tiene más pasos encadenados y conviene que quede declarado en un
+ * solo lugar en vez de repetido a mano en cada método de servicio.
+ */
+class Delivery extends Model
+{
+    use HasFactory;
+
+    public const TRANSITIONS = [
+        'created' => ['searching_courier', 'cancelled'],
+        'searching_courier' => ['courier_assigned', 'cancelled'],
+        'courier_assigned' => ['to_pickup', 'cancelled'],
+        'to_pickup' => ['arrived_pickup', 'cancelled'],
+        'arrived_pickup' => ['picked_up', 'cancelled'],
+        'picked_up' => ['in_transit', 'delivery_failed'],
+        'in_transit' => ['arrived_destination', 'delivery_failed'],
+        'arrived_destination' => ['delivered', 'delivery_failed'],
+        'delivered' => [],
+        'cancelled' => [],
+        'delivery_failed' => [],
+    ];
+
+    /** Estados en los que todavía no se recogió el paquete — se puede cancelar. */
+    public const CANCELLABLE_STATUSES = ['created', 'searching_courier', 'courier_assigned', 'to_pickup', 'arrived_pickup'];
+
+    protected $fillable = [
+        'business_id',
+        'business_branch_id',
+        'created_by_user_id',
+        'delivery_fleet_id',
+        'delivery_cooperative_id',
+        'dispatch_pool',
+        'courier_user_id',
+        'offer_candidate_ids',
+        'current_offer_expires_at',
+        'origin_lat',
+        'origin_lng',
+        'origin_address',
+        'destination_lat',
+        'destination_lng',
+        'destination_address',
+        'recipient_name',
+        'recipient_phone',
+        'package_description',
+        'package_weight_kg',
+        'distance_km',
+        'rate_per_km_snapshot',
+        'price',
+        'status',
+        'assigned_at',
+        'to_pickup_at',
+        'arrived_pickup_at',
+        'picked_up_at',
+        'in_transit_at',
+        'arrived_destination_at',
+        'delivered_at',
+        'cancelled_at',
+        'cancelled_by',
+        'cancellation_reason',
+        'failed_at',
+        'failure_reason',
+        'proof_photo_path',
+        'proof_photo_mime',
+        'proof_photo_original_size',
+        'proof_photo_stored_size',
+        'proof_photo_uploaded_at',
+        'is_return',
+        'original_delivery_id',
+        'payment_method',
+    ];
+
+    protected $casts = [
+        'origin_lat' => 'decimal:7',
+        'origin_lng' => 'decimal:7',
+        'destination_lat' => 'decimal:7',
+        'destination_lng' => 'decimal:7',
+        'package_weight_kg' => 'decimal:2',
+        'distance_km' => 'decimal:2',
+        'rate_per_km_snapshot' => 'decimal:2',
+        'price' => 'decimal:2',
+        'offer_candidate_ids' => 'array',
+        'current_offer_expires_at' => 'datetime',
+        'assigned_at' => 'datetime',
+        'to_pickup_at' => 'datetime',
+        'arrived_pickup_at' => 'datetime',
+        'picked_up_at' => 'datetime',
+        'in_transit_at' => 'datetime',
+        'arrived_destination_at' => 'datetime',
+        'delivered_at' => 'datetime',
+        'cancelled_at' => 'datetime',
+        'failed_at' => 'datetime',
+        'proof_photo_uploaded_at' => 'datetime',
+        'proof_photo_original_size' => 'integer',
+        'proof_photo_stored_size' => 'integer',
+        'is_return' => 'boolean',
+    ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Delivery $delivery) {
+            $delivery->public_id ??= (string) Str::uuid();
+
+            if ($delivery->distance_km === null) {
+                $delivery->distance_km = Haversine::distanceKm(
+                    (float) $delivery->origin_lat,
+                    (float) $delivery->origin_lng,
+                    (float) $delivery->destination_lat,
+                    (float) $delivery->destination_lng,
+                );
+            }
+        });
+
+        // Mismo criterio que Ride::booted() con payment_proof_path: el
+        // archivo en disco no se borra solo con la fila, las cascadas de
+        // FK solo eliminan filas.
+        static::deleted(function (Delivery $delivery) {
+            if ($delivery->proof_photo_path) {
+                Storage::disk('local')->delete($delivery->proof_photo_path);
+            }
+        });
+    }
+
+    public function business(): BelongsTo
+    {
+        return $this->belongsTo(Business::class);
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(BusinessBranch::class, 'business_branch_id');
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    public function deliveryFleet(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryFleet::class);
+    }
+
+    public function deliveryCooperative(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryCooperative::class);
+    }
+
+    public function courier(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'courier_user_id');
+    }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(DeliveryEvent::class)->orderBy('created_at');
+    }
+
+    public function incidents(): HasMany
+    {
+        return $this->hasMany(DeliveryIncident::class);
+    }
+
+    /** Billetera de pagos Delivery — movimiento que esta entrega generó entre el motorizado y la plataforma, si lo hubo. */
+    public function courierWalletEntry(): HasOne
+    {
+        return $this->hasOne(CourierWalletEntry::class);
+    }
+
+    /** Billetera de pagos Delivery — movimiento que esta entrega generó entre el negocio y la plataforma, si lo hubo. */
+    public function businessWalletEntry(): HasOne
+    {
+        return $this->hasOne(BusinessWalletEntry::class);
+    }
+
+    /** Si esta entrega es una devolución, la original de la que viene. */
+    public function originalDelivery(): BelongsTo
+    {
+        return $this->belongsTo(Delivery::class, 'original_delivery_id');
+    }
+
+    /** Si a esta entrega ya se le pidió una devolución, cuál es. */
+    public function returnDelivery(): HasOne
+    {
+        return $this->hasOne(Delivery::class, 'original_delivery_id');
+    }
+
+    /** Solo se puede pedir una devolución una vez que la entrega terminó (bien o mal). */
+    public function canRequestReturn(): bool
+    {
+        return ! $this->is_return
+            && in_array($this->status, ['delivered', 'delivery_failed'], true)
+            && $this->returnDelivery === null;
+    }
+
+    public function canTransitionTo(string $status): bool
+    {
+        return in_array($status, self::TRANSITIONS[$this->status] ?? [], true);
+    }
+
+    public function isCancellable(): bool
+    {
+        return in_array($this->status, self::CANCELLABLE_STATUSES, true);
+    }
+}

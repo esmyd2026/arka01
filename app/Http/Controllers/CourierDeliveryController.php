@@ -1,0 +1,168 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Country;
+use App\Models\Delivery;
+use App\Models\DeliveryFleetMember;
+use App\Services\Delivery\DeliveryDispatchAdvancer;
+use App\Services\Delivery\DeliveryIncidentReporter;
+use App\Services\Delivery\DeliveryLifecycle;
+use App\Services\PrivateImageOptimizer;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Entregas del lado del motorizado (vertical Delivery, Fase 5/6) —
+ * reclamar una entrega abierta de cualquier flota a la que pertenezca,
+ * aceptar/rechazar una oferta automática que le tocó a él (ver
+ * DeliveryDispatchAdvancer), avanzar sus propios hitos, adjuntar evidencia
+ * fotográfica al entregar/fallar, y reportar un problema.
+ */
+class CourierDeliveryController extends Controller
+{
+    public function __construct(
+        private readonly DeliveryLifecycle $lifecycle,
+        private readonly PrivateImageOptimizer $imageOptimizer,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        $courierId = $request->user()->id;
+
+        $fleetIds = DeliveryFleetMember::query()
+            ->where('courier_user_id', $courierId)
+            ->whereNull('left_at')
+            ->where('requests_disabled', false)
+            ->pluck('delivery_fleet_id');
+
+        return Inertia::render('Courier/Deliveries/Index', [
+            'available' => Delivery::query()
+                ->whereIn('delivery_fleet_id', $fleetIds)
+                ->where('status', 'searching_courier')
+                // Sin oferta activa (reclamo manual, respaldo de la Fase 5)
+                // o con la oferta automática puesta a nombre de este
+                // motorizado (ver DeliveryDispatchAdvancer::offerTo()) — una
+                // entrega ofrecida a OTRO candidato no se le muestra.
+                ->where(fn ($query) => $query->whereNull('courier_user_id')->orWhere('courier_user_id', $courierId))
+                ->with('business', 'branch')
+                ->latest()
+                ->get(),
+            'assigned' => Delivery::query()
+                ->where('courier_user_id', $courierId)
+                ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+                ->with('business', 'branch')
+                ->latest()
+                ->get(),
+        ]);
+    }
+
+    public function show(Request $request, Delivery $delivery): Response
+    {
+        $this->assertVisible($request, $delivery);
+
+        $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry');
+        // Billetera de pagos Delivery: el select "¿cómo se cobró?" solo
+        // tiene sentido mostrarlo si el negocio está en modo pago
+        // periódico (ver DeliveryLifecycle::recordWalletEntries()).
+        $delivery->business_payout_enabled = $delivery->business?->hasPlatformPayout() ?? false;
+
+        return Inertia::render('Courier/Deliveries/Show', [
+            'delivery' => $delivery,
+            'country' => ($request->user()->country() ?? Country::default())->publicPayload(),
+        ]);
+    }
+
+    public function claim(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $courier = $request->user();
+        abort_unless($delivery->deliveryFleet && $delivery->deliveryFleet->isActiveMember($courier->id), 403);
+
+        $this->lifecycle->claim($delivery, $courier);
+
+        return redirect()->route('courier.deliveries.show', $delivery)->with('status', 'Entrega asignada.');
+    }
+
+    public function rejectOffer(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $courier = $request->user();
+        abort_unless($delivery->courier_user_id === $courier->id && $delivery->status === 'searching_courier', 403);
+
+        DeliveryDispatchAdvancer::advanceOrExpire($delivery->id, $courier->id, 'rejected');
+
+        return redirect()->route('courier.deliveries.index')->with('status', 'Oferta rechazada.');
+    }
+
+    public function advance(Request $request, Delivery $delivery, string $status): RedirectResponse
+    {
+        $this->assertOwned($request, $delivery);
+
+        // Foto de evidencia opcional (vertical Delivery, Fase 6) — solo
+        // tiene efecto cuando $status === 'delivered' (ver
+        // DeliveryLifecycle::advance()), nadie está obligado a adjuntarla.
+        // "¿Cómo se cobró?" (billetera de pagos Delivery) solo se exige
+        // cuando el negocio está en modo pago periódico — si paga directo,
+        // el dato no le sirve a nadie dentro de la plataforma.
+        $validated = $request->validate([
+            'proof_photo' => ['nullable', 'image', 'max:8192'],
+            'payment_method' => [
+                $status === 'delivered' && $delivery->business?->hasPlatformPayout() ? 'required' : 'nullable',
+                'in:efectivo,facturado',
+            ],
+        ]);
+        $proofPhoto = $request->hasFile('proof_photo')
+            ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)
+            : null;
+
+        $this->lifecycle->advance($delivery, $status, $request->user(), $proofPhoto, $validated['payment_method'] ?? null);
+
+        return back()->with('status', 'Entrega actualizada.');
+    }
+
+    public function fail(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $this->assertOwned($request, $delivery);
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'proof_photo' => ['nullable', 'image', 'max:8192'],
+        ]);
+        $proofPhoto = $request->hasFile('proof_photo')
+            ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)
+            : null;
+
+        $this->lifecycle->fail($delivery, $request->user(), $validated['reason'], $proofPhoto);
+
+        return back()->with('status', 'Entrega marcada como fallida.');
+    }
+
+    public function reportIncident(Request $request, Delivery $delivery, DeliveryIncidentReporter $reporter): RedirectResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'string', 'in:paquete_danado,direccion_incorrecta,destinatario_no_responde,otro'],
+            'description' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $reporter->report($delivery, $request->user(), $validated);
+
+        return back()->with('status', 'Problema reportado.');
+    }
+
+    private function assertOwned(Request $request, Delivery $delivery): void
+    {
+        abort_unless($delivery->courier_user_id === $request->user()->id, 403);
+    }
+
+    private function assertVisible(Request $request, Delivery $delivery): void
+    {
+        $courier = $request->user();
+
+        if ($delivery->courier_user_id === $courier->id) {
+            return;
+        }
+
+        abort_unless($delivery->deliveryFleet && $delivery->deliveryFleet->isActiveMember($courier->id), 403);
+    }
+}

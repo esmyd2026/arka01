@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Auth;
 
 use App\Actions\Auth\RegisterUser;
 use App\Http\Controllers\Controller;
+use App\Models\Business;
 use App\Models\Cooperative;
 use App\Models\Country;
+use App\Models\DeliveryCooperative;
 use App\Models\User;
 use App\Providers\RouteServiceProvider;
 use App\Rules\ValidPhoneNumberLocal;
@@ -66,7 +68,11 @@ class RegisteredUserController extends Controller
             // o no un DriverProfile de verdad) — 'conductor' solo se traduce en
             // `intends_to_drive` (bug reportado por el usuario, ver más abajo),
             // que es una señal de "le falta terminar", no el rol en sí.
-            'account_type' => ['required', 'string', Rule::in(['cliente', 'conductor', 'cooperativa'])],
+            // 'negocio' (vertical Delivery, documento de producto del
+            // usuario): mismo criterio que 'cooperativa' — cuenta
+            // organizacional exclusiva, completa su perfil y espera
+            // aprobación de un admin antes de poder operar.
+            'account_type' => ['required', 'string', Rule::in(['cliente', 'conductor', 'cooperativa', 'negocio', 'cooperativa_delivery'])],
             // El formulario nuevo solicita nombre y apellido por separado,
             // pero `name` se conserva temporalmente como entrada compatible
             // para clientes antiguos que todavía tengan assets en caché.
@@ -152,6 +158,30 @@ class RegisteredUserController extends Controller
 
             return redirect()->route('cooperative.profile.edit')
                 ->with('status', '¡Cuenta creada! Complete y envíe la documentación de la cooperativa para validación.');
+        }
+
+        if ($validated['account_type'] === 'negocio') {
+            Business::query()->create([
+                'user_id' => $user->id,
+                'name' => $user->full_name,
+                'phone' => $user->phone,
+                'email' => $user->email,
+            ]);
+
+            return redirect()->route('business.profile.edit')
+                ->with('status', '¡Cuenta creada! Complete los datos de su negocio para empezar a operar.');
+        }
+
+        if ($validated['account_type'] === 'cooperativa_delivery') {
+            DeliveryCooperative::query()->create([
+                'user_id' => $user->id,
+                'phone' => $user->phone,
+                'email' => $user->email,
+                'city_id' => $user->city_id,
+            ]);
+
+            return redirect()->route('delivery-cooperative.profile.edit')
+                ->with('status', '¡Cuenta creada! Complete los datos de su cooperativa para empezar a operar.');
         }
 
         // Pedido explícito del usuario ("que se una a su flota"): si vino del

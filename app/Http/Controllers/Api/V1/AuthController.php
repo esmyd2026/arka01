@@ -11,6 +11,7 @@ use App\Models\Country;
 use App\Models\User;
 use App\Rules\ValidPhoneNumberLocal;
 use App\Services\Auth\DriverOfflineOnLogout;
+use App\Services\Auth\MobileTokenIssuer;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
-use Laravel\Sanctum\NewAccessToken;
 
 /**
  * Login/logout de la app móvil (ROADMAP_APLICACION_MOVIL_CAPACITOR.md,
@@ -107,7 +107,7 @@ class AuthController extends Controller
         // registrado en `sessions`/`personal_access_tokens` exactamente igual.
         Auth::login($user);
 
-        $token = $this->issueToken($user, $data);
+        $token = MobileTokenIssuer::issue($user, $data);
 
         return response()->json([
             'token' => $token->plainTextToken,
@@ -159,7 +159,7 @@ class AuthController extends Controller
 
         RateLimiter::clear($this->throttleKey($request));
 
-        $token = $this->issueToken($user, $data);
+        $token = MobileTokenIssuer::issue($user, $data);
 
         return response()->json([
             'token' => $token->plainTextToken,
@@ -192,7 +192,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['code' => $e->getMessage()]);
         }
 
-        $token = $this->issueToken($user, $mobile);
+        $token = MobileTokenIssuer::issue($user, $mobile);
 
         return response()->json([
             'token' => $token->plainTextToken,
@@ -218,29 +218,6 @@ class AuthController extends Controller
         // JsonResource cuando es la respuesta de la ruta) y el objeto
         // "usuario" tiene la misma forma acá que dentro de login().
         return response()->json(new UserResource($request->user()));
-    }
-
-    /**
-     * @param  array{device_id: string, device_name?: ?string, platform: string, app_version?: ?string}  $data
-     */
-    private function issueToken(User $user, array $data): NewAccessToken
-    {
-        $token = $user->createToken(
-            // 'nullable' en las reglas de arriba: si no viene, la key ni
-            // existe en $data (así valida Laravel un campo ausente y
-            // nullable) — de ahí el ?? antes del ?:, no alcanza con uno solo.
-            ($data['device_name'] ?? null) ?: $data['platform'],
-            ['*'],
-            now()->addDays((int) config('mobile.token_ttl_days')),
-        );
-
-        $token->accessToken->forceFill([
-            'device_id' => $data['device_id'],
-            'platform' => $data['platform'],
-            'app_version' => $data['app_version'] ?? null,
-        ])->save();
-
-        return $token;
     }
 
     private function ensureIsNotRateLimited(Request $request): void

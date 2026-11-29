@@ -1,18 +1,36 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { fetchCooperativeInvitations, respondCooperativeInvitation } from '../services/cooperatives';
 import { getStoredUser } from '../services/auth';
 import MobileShell from '../components/MobileShell.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import AppAvatar from '../components/ui/AppAvatar.vue';
+import { notify, successFeedback } from '../services/feedback';
 
+// Cooperativas del conductor: invitaciones por responder y vínculos activos.
+//
+// Antes todo iba en una sola lista donde el estado era una etiqueta de color en
+// la esquina: una invitación pendiente (que requiere decidir) se veía casi igual
+// que una afiliación activa. Ahora las pendientes van arriba, en su propio
+// bloque y con las dos acciones a la vista.
 const router = useRouter();
+
 const user = ref(null);
 const loading = ref(true);
 const error = ref(null);
 const memberships = ref([]);
 const workingId = ref(null);
 
-const statusLabel = { pending: 'Pendiente', accepted: 'Activo', suspended: 'Suspendido' };
+const STATUS_META = {
+    pending: { label: 'Pendiente', tone: 'ui-pill--warn' },
+    accepted: { label: 'Afiliado', tone: '' },
+    suspended: { label: 'Suspendido', tone: 'ui-pill--danger' },
+};
+
+const pending = computed(() => memberships.value.filter((item) => item.status === 'pending'));
+const active = computed(() => memberships.value.filter((item) => item.status !== 'pending'));
 
 async function load() {
     loading.value = true;
@@ -39,9 +57,12 @@ async function respond(membership, decision) {
     error.value = null;
     try {
         await respondCooperativeInvitation(membership.id, decision);
+        if (decision === 'accept') successFeedback();
+        notify.success(decision === 'accept' ? 'Te afiliaste a la cooperativa.' : 'Invitación rechazada.');
         await load();
     } catch (e) {
         error.value = e.message || 'No se pudo responder la invitación.';
+        notify.error(error.value);
     } finally {
         workingId.value = null;
     }
@@ -49,60 +70,136 @@ async function respond(membership, decision) {
 </script>
 
 <template>
-    <MobileShell v-if="user" :role="user.role" :user-name="user.name">
-        <main class="mobile-page invitations-page">
-            <button class="back-link" @click="router.back()">‹ Volver</button>
+    <MobileShell
+        v-if="user"
+        :role="user.role"
+        :user-name="user.name"
+        title="Cooperativas"
+        :subtitle="pending.length ? `${pending.length} invitación(es) por responder` : 'Tus vínculos con cooperativas'"
+        back
+    >
+        <main class="mobile-page coops">
+            <div v-if="loading" class="loading">
+                <span class="ui-skeleton" style="height: 6rem" />
+                <span class="ui-skeleton" style="height: 6rem" />
+            </div>
 
-            <section class="welcome">
-                <p class="mobile-eyebrow">Cooperativas</p>
-                <h1 class="mobile-title">Invitaciones</h1>
-                <p class="welcome-copy">Cooperativas que te invitaron a unirte, o donde ya estás afiliado.</p>
+            <p v-else-if="error" class="mobile-alert">{{ error }}</p>
+
+            <section v-else-if="!memberships.length" class="empty">
+                <span class="empty__icon"><AppIcon name="building" :size="26" /></span>
+                <h2 class="ui-section-title">Sin cooperativas</h2>
+                <p class="ui-dim">
+                    No tienes invitaciones ni afiliaciones. Cuando una cooperativa te invite, la vas a ver acá para
+                    aceptar o rechazar.
+                </p>
             </section>
 
-            <div v-if="loading" class="loading-row"><span class="mobile-spinner"></span><span>Cargando…</span></div>
-            <p v-else-if="error" class="mobile-alert">{{ error }}</p>
-            <p v-else-if="!memberships.length" class="empty-copy">No tienes invitaciones ni vínculos con cooperativas.</p>
+            <template v-else>
+                <!-- Pendientes: lo único que pide una decisión. -->
+                <section v-if="pending.length" class="group">
+                    <h2 class="ui-label">Te invitaron a unirte</h2>
+                    <article v-for="membership in pending" :key="membership.id" class="coop coop--pending">
+                        <header class="coop__head">
+                            <AppAvatar
+                                :name="membership.cooperative?.name || 'Cooperativa'"
+                                :photo="membership.cooperative?.logo_url || ''"
+                                :size="44"
+                            />
+                            <div class="coop__copy">
+                                <strong class="ui-clamp-1">{{ membership.cooperative?.name }}</strong>
+                                <small class="ui-clamp-1">{{ membership.cooperative?.city?.name || 'Sin ciudad registrada' }}</small>
+                            </div>
+                        </header>
+                        <div class="coop__actions">
+                            <AppButton
+                                size="sm"
+                                icon="check"
+                                :loading="workingId === membership.id"
+                                @click="respond(membership, 'accept')"
+                            >
+                                Aceptar
+                            </AppButton>
+                            <AppButton
+                                variant="ghost"
+                                size="sm"
+                                :loading="workingId === membership.id"
+                                @click="respond(membership, 'reject')"
+                            >
+                                Rechazar
+                            </AppButton>
+                        </div>
+                    </article>
+                </section>
 
-            <article v-for="membership in memberships" :key="membership.id" class="membership-card mobile-card">
-                <img v-if="membership.cooperative?.logo_url" :src="membership.cooperative.logo_url" alt="" class="coop-logo" />
-                <div v-else class="coop-logo coop-logo--placeholder">{{ membership.cooperative?.name?.[0] }}</div>
-
-                <div class="membership-info">
-                    <strong>{{ membership.cooperative?.name }}</strong>
-                    <small>{{ membership.cooperative?.city?.name || 'Sin ciudad registrada' }}</small>
-                    <span class="status-chip" :class="membership.status">{{ statusLabel[membership.status] || membership.status }}</span>
-                </div>
-
-                <div v-if="membership.status === 'pending'" class="actions">
-                    <button class="mini-button accept" :disabled="workingId === membership.id" @click="respond(membership, 'accept')">Aceptar</button>
-                    <button class="mini-button reject" :disabled="workingId === membership.id" @click="respond(membership, 'reject')">Rechazar</button>
-                </div>
-            </article>
+                <!-- Afiliaciones actuales -->
+                <section v-if="active.length" class="group">
+                    <h2 class="ui-label">Mis cooperativas</h2>
+                    <article v-for="membership in active" :key="membership.id" class="coop">
+                        <AppAvatar
+                            :name="membership.cooperative?.name || 'Cooperativa'"
+                            :photo="membership.cooperative?.logo_url || ''"
+                            :size="44"
+                        />
+                        <div class="coop__copy">
+                            <strong class="ui-clamp-1">{{ membership.cooperative?.name }}</strong>
+                            <small class="ui-clamp-1">{{ membership.cooperative?.city?.name || 'Sin ciudad registrada' }}</small>
+                        </div>
+                        <span class="ui-pill" :class="STATUS_META[membership.status]?.tone">
+                            {{ STATUS_META[membership.status]?.label || membership.status }}
+                        </span>
+                    </article>
+                </section>
+            </template>
         </main>
     </MobileShell>
 
-    <main v-else-if="loading" class="loading-screen"><span class="mobile-spinner"></span><p>Cargando…</p></main>
+    <main v-else class="mobile-page loading">
+        <span class="ui-skeleton" style="height: 6rem" />
+        <span class="ui-skeleton" style="height: 6rem" />
+    </main>
 </template>
 
 <style scoped>
-.invitations-page { display: grid; gap: 1.15rem; }
-.back-link { justify-self: start; border: 0; background: transparent; color: var(--arka-muted); font-size: .85rem; font-weight: 700; padding: .35rem 0; }
-.welcome { padding: 0 .25rem; }
-.welcome-copy { margin: .5rem 0 0; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.loading-row { display: flex; align-items: center; gap: .6rem; padding: 1rem .25rem; color: var(--arka-muted); font-size: .88rem; }
-.empty-copy { margin: 0; padding: .25rem; color: var(--arka-muted); font-size: .85rem; }
-.membership-card { padding: .9rem 1rem; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .8rem; }
-.coop-logo { width: 2.8rem; height: 2.8rem; border-radius: .8rem; object-fit: cover; }
-.coop-logo--placeholder { display: grid; place-items: center; background: var(--arka-primary-soft); color: var(--arka-primary); font-weight: 800; }
-.membership-info { display: grid; gap: .18rem; min-width: 0; }
-.membership-info strong { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.membership-info small { color: var(--arka-muted); font-size: .72rem; }
-.status-chip { justify-self: start; margin-top: .15rem; padding: .12rem .5rem; border-radius: 999px; font-size: .65rem; font-weight: 800; text-transform: uppercase; background: rgba(147,173,162,.15); color: var(--arka-muted); }
-.status-chip.accepted { background: var(--arka-primary-soft); color: var(--arka-primary); }
-.status-chip.pending { background: rgba(251,191,36,.14); color: var(--arka-warning); }
-.actions { display: grid; gap: .4rem; }
-.mini-button { min-height: 2.1rem; padding: 0 .7rem; border-radius: .6rem; font-size: .72rem; font-weight: 700; border: 1px solid transparent; }
-.mini-button.accept { background: var(--arka-primary); color: #062016; }
-.mini-button.reject { background: transparent; border-color: var(--arka-danger); color: var(--arka-danger); }
-.loading-screen { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .75rem; color: var(--arka-muted); }
+.coops { display: grid; gap: var(--sp-4); align-content: start; }
+.loading { display: grid; gap: var(--sp-3); }
+
+.empty { padding: var(--sp-6) var(--sp-4); display: grid; justify-items: center; gap: var(--sp-2); text-align: center; }
+.empty__icon {
+    width: 3.25rem;
+    height: 3.25rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+.empty p { max-width: 22rem; }
+
+.group { display: grid; gap: var(--sp-2); }
+
+.coop {
+    padding: var(--sp-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-xl);
+    background: var(--arka-card);
+    box-shadow: var(--sh-1);
+}
+
+/* Pendiente: ocupa dos filas (datos + acciones) y lleva el borde de marca. */
+.coop--pending {
+    grid-template-columns: 1fr;
+    gap: var(--sp-3);
+    border: 1.5px solid var(--arka-primary-ring);
+    background: var(--arka-status-panel);
+}
+.coop__head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
+.coop__copy { min-width: 0; display: grid; gap: .1rem; }
+.coop__copy strong { font-size: var(--fs-body); font-weight: 750; }
+.coop__copy small { color: var(--arka-muted); font-size: var(--fs-xs); }
+.coop__actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
 </style>

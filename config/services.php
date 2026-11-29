@@ -71,4 +71,15 @@ return [
         'app_secret' => env('WHATSAPP_APP_SECRET'),
     ],
 
+    // SMS de respaldo para el login por código (pedido explícito del
+    // usuario: "usaremos sms... alguna gratuita para comenzar y probar").
+    // Cuenta trial de Twilio: twilio.com, alcanza para probar sin pagar.
+    // Ver App\Services\SmsConfig (jerarquía: panel admin primero, esto
+    // como respaldo) y App\Services\SmsVerificationSender.
+    'twilio' => [
+        'account_sid' => env('TWILIO_ACCOUNT_SID'),
+        'auth_token' => env('TWILIO_AUTH_TOKEN'),
+        'from_number' => env('TWILIO_FROM_NUMBER'),
+    ],
+
 ];

@@ -7,8 +7,14 @@ android {
         applicationId "com.arka01.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Subidos junto con el arreglo del login (sacar las rutas de Google
+        // del middleware 'guest' + retorno del deep link escuchado en la raíz
+        // de la app). El APK anterior seguía en 1.0 desde septiembre; sin
+        // mover esto no hay forma de distinguir un build del otro en el
+        // teléfono. Tiene que quedar igual que APP_VERSION en
+        // resources/js-mobile/version.js.
+        versionCode 2
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

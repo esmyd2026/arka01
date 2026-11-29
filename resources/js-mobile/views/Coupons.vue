@@ -1,11 +1,18 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { Browser } from '@capacitor/browser';
 import { fetchCoupons } from '../services/coupons';
 import { getStoredUser } from '../services/auth';
 import MobileShell from '../components/MobileShell.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
 
-const router = useRouter();
+// Cupones y beneficios de aliados.
+//
+// Cambios: el enlace del cupón abre en el navegador del sistema (antes era un
+// <a target="_blank"> que dentro de la app de Capacitor no siempre abre nada), y
+// cada cupón avisa cuándo se vence con días restantes en vez de solo la fecha —
+// "vence en 3 días" mueve más que "vence el 14 de nov".
 const user = ref(null);
 const loading = ref(true);
 const error = ref(null);
@@ -13,6 +20,27 @@ const coupons = ref([]);
 
 function formatExpiry(dateString) {
     return new Date(dateString).toLocaleDateString('es-EC', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** Días que faltan para el vencimiento; negativo si ya pasó. */
+function daysLeft(dateString) {
+    const diff = new Date(dateString).getTime() - Date.now();
+    return Math.ceil(diff / 86400000);
+}
+
+function expiryMeta(dateString) {
+    const days = daysLeft(dateString);
+    if (days < 0) return { label: 'Vencido', tone: 'ui-pill--muted' };
+    if (days === 0) return { label: 'Vence hoy', tone: 'ui-pill--danger' };
+    if (days <= 3) return { label: `Vence en ${days} día${days === 1 ? '' : 's'}`, tone: 'ui-pill--danger' };
+    if (days <= 14) return { label: `Vence en ${days} días`, tone: 'ui-pill--warn' };
+    return { label: `Hasta el ${formatExpiry(dateString)}`, tone: 'ui-pill--muted' };
+}
+
+function openCoupon(url) {
+    // Browser de Capacitor en vez de target="_blank": dentro del WebView de la
+    // app, un enlace nuevo no abre ventana y el toque quedaba sin efecto.
+    Browser.open({ url });
 }
 
 onMounted(async () => {
@@ -28,50 +56,103 @@ onMounted(async () => {
 </script>
 
 <template>
-    <MobileShell v-if="user" :role="user.role" :user-name="user.name">
-        <main class="mobile-page coupons-page">
-            <button class="back-link" @click="router.back()">‹ Volver</button>
+    <MobileShell
+        v-if="user"
+        :role="user.role"
+        :user-name="user.name"
+        title="Cupones"
+        :subtitle="`Beneficios para ${user.role === 'conductor' ? 'conductores' : 'clientes'} de Arka01`"
+        back
+    >
+        <main class="mobile-page coupons">
+            <div v-if="loading" class="loading">
+                <span class="ui-skeleton" style="height: 11rem" />
+                <span class="ui-skeleton" style="height: 11rem" />
+            </div>
 
-            <section class="welcome">
-                <p class="mobile-eyebrow">Beneficios</p>
-                <h1 class="mobile-title">Cupones y aliados</h1>
-                <p class="welcome-copy">Promociones exclusivas para {{ user.role === 'conductor' ? 'conductores' : 'clientes' }} de Arka01.</p>
+            <p v-else-if="error" class="mobile-alert">{{ error }}</p>
+
+            <section v-else-if="!coupons.length" class="empty">
+                <span class="empty__icon"><AppIcon name="ticket" :size="26" /></span>
+                <h2 class="ui-section-title">Todavía no hay cupones</h2>
+                <p class="ui-dim">
+                    Cuando haya promociones de aliados disponibles para ti, las vas a encontrar acá.
+                </p>
             </section>
 
-            <div v-if="loading" class="loading-row"><span class="mobile-spinner"></span><span>Cargando…</span></div>
-            <p v-else-if="error" class="mobile-alert">{{ error }}</p>
-            <p v-else-if="!coupons.length" class="empty-copy">Todavía no hay cupones activos para vos. Vuelve pronto.</p>
+            <article v-for="coupon in coupons" :key="coupon.id" class="coupon">
+                <img v-if="coupon.image_url" :src="coupon.image_url" :alt="coupon.title" class="coupon__image" loading="lazy">
 
-            <article v-for="coupon in coupons" :key="coupon.id" class="coupon-card mobile-card">
-                <img v-if="coupon.image_url" :src="coupon.image_url" :alt="coupon.title" class="coupon-image" />
-                <div class="coupon-body">
-                    <h2>{{ coupon.title }}</h2>
-                    <p v-if="coupon.description">{{ coupon.description }}</p>
-                    <p v-if="coupon.expires_at" class="coupon-expiry">Vence el {{ formatExpiry(coupon.expires_at) }}</p>
-                    <a v-if="coupon.button_url" class="mobile-button coupon-button" :href="coupon.button_url" target="_blank" rel="noopener">
-                        {{ coupon.button_label || 'Ver más' }}
-                    </a>
+                <div class="coupon__body">
+                    <div class="coupon__head">
+                        <h2 class="ui-section-title">{{ coupon.title }}</h2>
+                        <span v-if="coupon.expires_at" class="ui-pill" :class="expiryMeta(coupon.expires_at).tone">
+                            {{ expiryMeta(coupon.expires_at).label }}
+                        </span>
+                    </div>
+
+                    <p v-if="coupon.description" class="ui-dim">{{ coupon.description }}</p>
+
+                    <!-- El código, cuando el cupón trae uno, en un recuadro que
+                         se distingue del resto del texto. -->
+                    <p v-if="coupon.code" class="coupon__code ui-num">{{ coupon.code }}</p>
+
+                    <AppButton
+                        v-if="coupon.button_url"
+                        block
+                        icon-right="arrow-right"
+                        @click="openCoupon(coupon.button_url)"
+                    >
+                        {{ coupon.button_label || 'Ver el beneficio' }}
+                    </AppButton>
                 </div>
             </article>
         </main>
     </MobileShell>
 
-    <main v-else-if="loading" class="loading-screen"><span class="mobile-spinner"></span><p>Cargando…</p></main>
+    <main v-else class="mobile-page loading">
+        <span class="ui-skeleton" style="height: 11rem" />
+    </main>
 </template>
 
 <style scoped>
-.coupons-page { display: grid; gap: 1.15rem; }
-.back-link { justify-self: start; border: 0; background: transparent; color: var(--arka-muted); font-size: .85rem; font-weight: 700; padding: .35rem 0; }
-.welcome { padding: 0 .25rem; }
-.welcome-copy { margin: .5rem 0 0; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.loading-row { display: flex; align-items: center; gap: .6rem; padding: 1rem .25rem; color: var(--arka-muted); font-size: .88rem; }
-.empty-copy { margin: 0; padding: .25rem; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.coupon-card { padding: 0; overflow: hidden; display: grid; gap: 0; }
-.coupon-image { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
-.coupon-body { padding: 1rem 1.1rem 1.15rem; display: grid; gap: .4rem; }
-.coupon-body h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }
-.coupon-body p { margin: 0; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.coupon-expiry { font-size: .72rem; text-transform: uppercase; color: var(--arka-primary); font-weight: 700; }
-.coupon-button { margin-top: .5rem; text-align: center; text-decoration: none; }
-.loading-screen { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .75rem; color: var(--arka-muted); }
+.coupons { display: grid; gap: var(--sp-3); align-content: start; }
+.loading { display: grid; gap: var(--sp-3); }
+
+.empty { padding: var(--sp-8) var(--sp-4); display: grid; justify-items: center; gap: var(--sp-2); text-align: center; }
+.empty__icon {
+    width: 3.25rem;
+    height: 3.25rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+.empty p { max-width: 21rem; }
+
+.coupon {
+    overflow: hidden;
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-xl);
+    background: var(--arka-card);
+    box-shadow: var(--sh-2);
+}
+
+.coupon__image { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--arka-surface); }
+.coupon__body { padding: var(--sp-3); display: grid; gap: var(--sp-2); }
+.coupon__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+
+.coupon__code {
+    margin: 0;
+    padding: .6rem;
+    border: 1px dashed var(--arka-primary-ring);
+    border-radius: var(--r-md);
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+    font-size: var(--fs-section);
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-align: center;
+}
 </style>

@@ -57,6 +57,15 @@ class DashboardController extends Controller
         if ($user->isCooperative()) {
             return redirect()->route('cooperative.dashboard');
         }
+
+        // Coordinación de Delivery (pedido explícito del usuario): es personal
+        // de Arka01, no opera como pasajero, así que el inicio del panel es su
+        // tablero de entregas y no el Dashboard de carreras — que para esta
+        // cuenta estaría vacío. Un admin NO entra acá: él sigue viendo el
+        // Dashboard normal, con el panel a un toque.
+        if ($user->isDeliveryCoordinator() && ! $user->isAdmin()) {
+            return redirect()->route('admin.deliveries.index');
+        }
         $userId = $user->id;
 
         $driverStats = null;

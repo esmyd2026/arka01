@@ -25,6 +25,8 @@ import Support from './views/Support.vue';
 import ExpressRoutes from './views/ExpressRoutes.vue';
 import RideHistory from './views/RideHistory.vue';
 import DriverClients from './views/DriverClients.vue';
+import CourierDeliveries from './views/CourierDeliveries.vue';
+import CourierDelivery from './views/CourierDelivery.vue';
 
 const router = createRouter({
     history: createWebHistory(),
@@ -39,6 +41,8 @@ const router = createRouter({
         { path: '/conductor', name: 'driver-status', component: DriverStatus, meta: { requiresAuth: true } },
         { path: '/carreras-entrantes', name: 'incoming-rides', component: IncomingRides, meta: { requiresAuth: true } },
         { path: '/mis-clientes', name: 'driver-clients', component: DriverClients, meta: { requiresAuth: true } },
+        { path: '/entregas', name: 'courier-deliveries', component: CourierDeliveries, meta: { requiresAuth: true } },
+        { path: '/entregas/:id', name: 'courier-delivery', component: CourierDelivery, meta: { requiresAuth: true }, props: true },
         { path: '/carrera-activa/:id', name: 'active-ride', component: ActiveRide, meta: { requiresAuth: true }, props: true },
         { path: '/mi-plan', name: 'plan', component: Plan, meta: { requiresAuth: true } },
         { path: '/contactos-de-confianza', name: 'trusted-contacts', component: TrustedContacts, meta: { requiresAuth: true } },

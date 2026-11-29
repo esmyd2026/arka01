@@ -1,0 +1,106 @@
+<?php
+
+namespace Tests\Unit\Delivery;
+
+use App\Models\Business;
+use App\Models\DeliveryPricingSetting;
+use App\Models\User;
+use App\Services\Delivery\DeliveryPricingResolver;
+use App\Services\Delivery\DeliveryQuoteCalculator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * Cotizador de una entrega (vertical Delivery, Fase 7) — mismo criterio de
+ * test aislado que tests\Unit\PriceCalculatorTest, pero sobre
+ * DeliveryQuoteCalculator::calculate() directamente (sin pasar por HTTP).
+ */
+class DeliveryQuoteCalculatorTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function approvedBusiness(): Business
+    {
+        $business = Business::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Farmacia Central']);
+        $business->forceFill(['status' => 'approved'])->save();
+
+        return $business->fresh();
+    }
+
+    public function test_it_uses_the_platform_rate_for_the_business_country_by_default(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0.5, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
+
+        // -0.1807,-78.4678 a -0.2100,-78.5000 ≈ 4.84 km (Haversine).
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+
+        $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
+        $this->assertEqualsWithDelta(4.84 * 1.0 + 0.5, $quote['base_price'], 0.05);
+        $this->assertSame(0.0, $quote['night_surcharge']);
+        $this->assertSame(0.0, $quote['risk_surcharge']);
+    }
+
+    public function test_the_minimum_fare_applies_when_the_computed_price_is_lower(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 0.1, 'base_fee' => 0, 'minimum_fare' => 10, 'night_surcharge_percent' => 0]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.1810, -78.4680);
+
+        $this->assertSame(10.0, $quote['base_price']);
+    }
+
+    public function test_the_night_surcharge_applies_only_within_the_configured_window(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update([
+            'rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0,
+            'night_surcharge_percent' => 50, 'night_starts_at' => 20, 'night_ends_at' => 6,
+        ]);
+
+        $atNight = \Carbon\Carbon::create(2026, 1, 1, 22, 0);
+        $quoteNight = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, $atNight);
+        $this->assertTrue($quoteNight['is_night']);
+        $this->assertGreaterThan(0, $quoteNight['night_surcharge']);
+
+        $atDay = \Carbon\Carbon::create(2026, 1, 1, 12, 0);
+        $quoteDay = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, $atDay);
+        $this->assertFalse($quoteDay['is_night']);
+        $this->assertSame(0.0, $quoteDay['night_surcharge']);
+    }
+
+    public function test_a_business_specific_rate_overrides_the_country_default(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0]);
+
+        DeliveryPricingSetting::query()->create([
+            'business_id' => $business->id,
+            'rate_per_km' => 0.05,
+            'minimum_fare' => 0,
+            'base_fee' => 0,
+            'night_surcharge_percent' => 0,
+        ]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.1810, -78.4680);
+
+        $this->assertSame(0.05, $quote['rate_per_km']);
+    }
+
+    public function test_total_price_is_rounded_up_to_a_dime_never_down(): void
+    {
+        $business = $this->approvedBusiness();
+        // Mismo criterio que PriceCalculator::roundUpToDime() (pedido
+        // explícito del usuario: "redondear siempre hacia arriba, nunca
+        // hacia abajo") — tarifa elegida a propósito para que el precio
+        // base caiga entre dos decenas de centavo.
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.6538, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+
+        $this->assertNotEquals(0, fmod(round($quote['base_price'] * 100), 10), 'el precio base debería tener centavos que no sean ya una decena exacta, para que la prueba sea significativa');
+        $this->assertSame(\App\Services\PriceCalculator::roundUpToDime($quote['base_price']), $quote['total_price']);
+        $this->assertGreaterThanOrEqual($quote['base_price'], $quote['total_price']);
+    }
+}

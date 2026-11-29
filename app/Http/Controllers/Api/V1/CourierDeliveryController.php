@@ -1,0 +1,159 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\Api\V1\DeliveryResource;
+use App\Models\Delivery;
+use App\Models\DeliveryFleetMember;
+use App\Services\Delivery\DeliveryDispatchAdvancer;
+use App\Services\Delivery\DeliveryIncidentReporter;
+use App\Services\Delivery\DeliveryLifecycle;
+use App\Services\PrivateImageOptimizer;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Entregas del lado del motorizado para la app Flutter (vertical Delivery)
+ * — mismos métodos y mismas reglas que App\Http\Controllers\CourierDeliveryController
+ * (web), solo que devuelve JSON en vez de Inertia. Reusa exactamente los
+ * mismos servicios (DeliveryLifecycle, DeliveryDispatchAdvancer,
+ * DeliveryIncidentReporter, PrivateImageOptimizer) — ninguna regla de
+ * negocio se duplica entre web y móvil.
+ *
+ * Sin tiempo real (WebSockets/Reverb) a propósito: Delivery nunca usó
+ * broadcasting, ni siquiera el tracking público (que ya usa polling) — la
+ * app detecta ofertas nuevas sondeando index() periódicamente.
+ */
+class CourierDeliveryController extends Controller
+{
+    public function __construct(
+        private readonly DeliveryLifecycle $lifecycle,
+        private readonly PrivateImageOptimizer $imageOptimizer,
+    ) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $courierId = $request->user()->id;
+
+        $fleetIds = DeliveryFleetMember::query()
+            ->where('courier_user_id', $courierId)
+            ->whereNull('left_at')
+            ->where('requests_disabled', false)
+            ->pluck('delivery_fleet_id');
+
+        $available = Delivery::query()
+            ->whereIn('delivery_fleet_id', $fleetIds)
+            ->where('status', 'searching_courier')
+            ->where(fn ($query) => $query->whereNull('courier_user_id')->orWhere('courier_user_id', $courierId))
+            ->with('business', 'branch')
+            ->latest()
+            ->get();
+
+        $assigned = Delivery::query()
+            ->where('courier_user_id', $courierId)
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->with('business', 'branch')
+            ->latest()
+            ->get();
+
+        return response()->json([
+            'available' => DeliveryResource::collection($available),
+            'assigned' => DeliveryResource::collection($assigned),
+        ]);
+    }
+
+    public function show(Request $request, Delivery $delivery): JsonResponse
+    {
+        $this->assertVisible($request, $delivery);
+
+        $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry');
+
+        return response()->json(['delivery' => new DeliveryResource($delivery)]);
+    }
+
+    public function claim(Request $request, Delivery $delivery): JsonResponse
+    {
+        $courier = $request->user();
+        abort_unless($delivery->deliveryFleet && $delivery->deliveryFleet->isActiveMember($courier->id), 403);
+
+        $this->lifecycle->claim($delivery, $courier);
+
+        return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch']))]);
+    }
+
+    public function rejectOffer(Request $request, Delivery $delivery): JsonResponse
+    {
+        $courier = $request->user();
+        abort_unless($delivery->courier_user_id === $courier->id && $delivery->status === 'searching_courier', 403);
+
+        DeliveryDispatchAdvancer::advanceOrExpire($delivery->id, $courier->id, 'rejected');
+
+        return response()->json(['message' => 'Oferta rechazada.']);
+    }
+
+    public function advance(Request $request, Delivery $delivery, string $status): JsonResponse
+    {
+        $this->assertOwned($request, $delivery);
+
+        $validated = $request->validate([
+            'proof_photo' => ['nullable', 'image', 'max:8192'],
+            'payment_method' => [
+                $status === 'delivered' && $delivery->business?->hasPlatformPayout() ? 'required' : 'nullable',
+                'in:efectivo,facturado',
+            ],
+        ]);
+        $proofPhoto = $request->hasFile('proof_photo')
+            ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)
+            : null;
+
+        $this->lifecycle->advance($delivery, $status, $request->user(), $proofPhoto, $validated['payment_method'] ?? null);
+
+        return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch', 'courierWalletEntry']))]);
+    }
+
+    public function fail(Request $request, Delivery $delivery): JsonResponse
+    {
+        $this->assertOwned($request, $delivery);
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'proof_photo' => ['nullable', 'image', 'max:8192'],
+        ]);
+        $proofPhoto = $request->hasFile('proof_photo')
+            ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)
+            : null;
+
+        $this->lifecycle->fail($delivery, $request->user(), $validated['reason'], $proofPhoto);
+
+        return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch']))]);
+    }
+
+    public function reportIncident(Request $request, Delivery $delivery, DeliveryIncidentReporter $reporter): JsonResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'string', 'in:paquete_danado,direccion_incorrecta,destinatario_no_responde,otro'],
+            'description' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $reporter->report($delivery, $request->user(), $validated);
+
+        return response()->json(['message' => 'Problema reportado.']);
+    }
+
+    private function assertOwned(Request $request, Delivery $delivery): void
+    {
+        abort_unless($delivery->courier_user_id === $request->user()->id, 403);
+    }
+
+    private function assertVisible(Request $request, Delivery $delivery): void
+    {
+        $courier = $request->user();
+
+        if ($delivery->courier_user_id === $courier->id) {
+            return;
+        }
+
+        abort_unless($delivery->deliveryFleet && $delivery->deliveryFleet->isActiveMember($courier->id), 403);
+    }
+}

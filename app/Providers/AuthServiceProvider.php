@@ -2,9 +2,15 @@
 
 namespace App\Providers;
 
+use App\Models\DeliveryCooperativeMembership;
+use App\Models\DeliveryFleet;
+use App\Models\DeliveryFleetInvitation;
 use App\Models\ExpressRoute;
 use App\Models\Fleet;
 use App\Models\FleetInvitation;
+use App\Policies\DeliveryCooperativeMembershipPolicy;
+use App\Policies\DeliveryFleetInvitationPolicy;
+use App\Policies\DeliveryFleetPolicy;
 use App\Policies\ExpressRoutePolicy;
 use App\Policies\FleetInvitationPolicy;
 use App\Policies\FleetPolicy;
@@ -22,6 +28,9 @@ class AuthServiceProvider extends ServiceProvider
         Fleet::class => FleetPolicy::class,
         FleetInvitation::class => FleetInvitationPolicy::class,
         ExpressRoute::class => ExpressRoutePolicy::class,
+        DeliveryFleet::class => DeliveryFleetPolicy::class,
+        DeliveryFleetInvitation::class => DeliveryFleetInvitationPolicy::class,
+        DeliveryCooperativeMembership::class => DeliveryCooperativeMembershipPolicy::class,
     ];
 
     /**

@@ -151,6 +151,13 @@ async function installAppNow() {
 
 const isDriver = computed(() => usePage().props.auth.isDriver);
 const isAdmin = computed(() => usePage().props.auth.user.is_admin);
+// Vertical Delivery — Negocio/Cooperativa son cuentas organizacionales
+// exclusivas (no pueden activar motorizado); ser motorizado es una
+// capacidad aparte, compatible con cliente o conductor.
+const isBusiness = computed(() => usePage().props.auth.isBusiness);
+const isCooperativeAccount = computed(() => usePage().props.auth.isCooperative);
+const isCourier = computed(() => usePage().props.auth.isCourier);
+const isDeliveryCooperativeOwner = computed(() => usePage().props.auth.isDeliveryCooperativeOwner);
 
 function trustScoreStyle(score) {
     return { '--profile-trust-score': `${Math.max(0, Math.min(100, score)) * 3.6}deg` };
@@ -407,6 +414,13 @@ async function switchToClient() {
                             Pasarme a conductor
                         </Link>
                         <SecondaryButton v-if="!isAdmin && isDriver" @click="switchToClient">Pasarme a cliente</SecondaryButton>
+                        <Link
+                            v-if="!isAdmin && !isBusiness && !isCooperativeAccount && !isCourier && !isDeliveryCooperativeOwner"
+                            :href="route('courier.profile.edit')"
+                            class="inline-flex items-center px-4 py-2 bg-arka-card border border-arka-text-muted/30 rounded-arka font-semibold text-xs text-arka-text uppercase tracking-widest shadow-sm hover:bg-arka-base focus:outline-none focus:ring-2 focus:ring-arka-primary focus:ring-offset-2 focus:ring-offset-arka-base transition ease-in-out duration-150"
+                        >
+                            Activar perfil de mensajero
+                        </Link>
                     </div>
                 </div>
 

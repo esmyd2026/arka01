@@ -1,7 +1,7 @@
 <script setup>
 import AdminNavIcon from '@/Components/AdminNavIcon.vue';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { ADMIN_NAV_GROUPS } from '@/Utils/adminNav';
+import { adminNavGroupsFor } from '@/Utils/adminNav';
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
@@ -25,7 +25,10 @@ function attentionFor(item) {
     return item.attention === 'drivers' ? driverAttentionCount.value : 0;
 }
 
-const currentGroup = computed(() => ADMIN_NAV_GROUPS.find(groupIsActive));
+// Menú recortado según quién mira: un coordinador de Delivery solo ve su
+// vertical (ver adminNavGroupsFor y DeliveryStaffAccess en el backend).
+const navGroups = computed(() => adminNavGroupsFor(usePage().props.auth));
+const currentGroup = computed(() => navGroups.value.find(groupIsActive));
 const currentItem = computed(() => currentGroup.value?.items.find((item) => route().current(item.match)));
 </script>
 
@@ -71,7 +74,7 @@ const currentItem = computed(() => currentGroup.value?.items.find((item) => rout
                         </span>
                     </Link>
 
-                    <details v-for="group in ADMIN_NAV_GROUPS" :key="group.key" :open="groupIsActive(group)" class="group border-t border-arka-border py-1 first:border-0">
+                    <details v-for="group in navGroups" :key="group.key" :open="groupIsActive(group)" class="group border-t border-arka-border py-1 first:border-0">
                         <summary class="flex cursor-pointer list-none items-start gap-2 rounded-lg px-2 py-2.5 hover:bg-arka-base">
                             <span class="mt-0.5 h-4 w-4 shrink-0 text-arka-text-muted"><AdminNavIcon :icon="group.icon" /></span>
                             <div class="min-w-0 flex-1">
@@ -135,7 +138,7 @@ const currentItem = computed(() => currentGroup.value?.items.find((item) => rout
                             </svg>
                         </summary>
                         <div class="max-h-[65vh] space-y-3 overflow-y-auto border-t border-arka-border p-2">
-                            <section v-for="group in ADMIN_NAV_GROUPS" :key="group.key">
+                            <section v-for="group in navGroups" :key="group.key">
                                 <div class="flex items-center gap-2 px-2 pb-1 pt-1">
                                     <span class="h-4 w-4 shrink-0 text-arka-text-muted"><AdminNavIcon :icon="group.icon" /></span>
                                     <div class="min-w-0">

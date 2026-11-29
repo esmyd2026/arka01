@@ -1,0 +1,194 @@
+<script setup>
+import { ref } from 'vue';
+import { useForm, Head, Link } from '@inertiajs/vue3';
+import axios from 'axios';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import DangerButton from '@/Components/DangerButton.vue';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
+import SecondaryButton from '@/Components/SecondaryButton.vue';
+import TextInput from '@/Components/TextInput.vue';
+import InputLabel from '@/Components/InputLabel.vue';
+import { confirmDialog } from '@/Utils/confirmDialog';
+import { formatCurrency } from '@/Utils/currency';
+
+const props = defineProps({
+    delivery: { type: Object, required: true },
+    country: { type: Object, required: true },
+});
+
+const INCIDENT_TYPE_LABEL = {
+    paquete_danado: 'Paquete dañado',
+    direccion_incorrecta: 'Dirección incorrecta',
+    destinatario_no_responde: 'Destinatario no responde',
+    otro: 'Otro',
+};
+
+const STATUS_LABEL = {
+    created: 'Creada',
+    searching_courier: 'Buscando motorizado',
+    courier_assigned: 'Motorizado asignado',
+    to_pickup: 'En camino a recoger',
+    arrived_pickup: 'Llegó a recoger',
+    picked_up: 'Paquete recogido',
+    in_transit: 'En camino al destino',
+    arrived_destination: 'Llegó al destino',
+    delivered: 'Entregada',
+    cancelled: 'Cancelada',
+    delivery_failed: 'Entrega fallida',
+};
+
+const CANCELLABLE = ['created', 'searching_courier', 'courier_assigned', 'to_pickup', 'arrived_pickup'];
+
+const cancelling = ref(false);
+const cancelForm = useForm({ reason: '' });
+
+async function submitCancel() {
+    if (! (await confirmDialog('¿Cancelar esta entrega?', { danger: true }))) return;
+    cancelForm.post(route('business.deliveries.cancel', props.delivery.id), {
+        onSuccess: () => (cancelling.value = false),
+    });
+}
+
+// Seguimiento en vivo compartible (vertical Delivery, Fase 9) — enlace de
+// solo lectura, sin cuenta, para pasarle al destinatario.
+const copyingLink = ref(false);
+const linkCopied = ref(false);
+
+async function copyTrackingLink() {
+    copyingLink.value = true;
+    linkCopied.value = false;
+    try {
+        const { data } = await axios.get(route('business.deliveries.tracking-link', props.delivery.id));
+        await navigator.clipboard.writeText(data.url);
+        linkCopied.value = true;
+    } finally {
+        copyingLink.value = false;
+    }
+}
+
+// Incidencias (vertical Delivery, Fase 6) — reportar un problema, visible
+// para el admin ante una disputa.
+const reportingIncident = ref(false);
+const incidentForm = useForm({ type: 'otro', description: '' });
+
+function submitIncident() {
+    incidentForm.post(route('business.deliveries.incidents.store', props.delivery.id), {
+        onSuccess: () => {
+            reportingIncident.value = false;
+            incidentForm.reset();
+        },
+    });
+}
+
+// Devolución (vertical Delivery, Fase 6) — una entrega nueva con
+// origen/destino invertidos, ver DeliveryLifecycle::createReturn().
+const returnForm = useForm({ reason: '' });
+
+async function requestReturn() {
+    if (! (await confirmDialog('¿Pedir la devolución de esta entrega al negocio?'))) return;
+    returnForm.post(route('business.deliveries.request-return', props.delivery.id));
+}
+</script>
+
+<template>
+    <Head :title="`Entrega a ${delivery.recipient_name}`" />
+
+    <AuthenticatedLayout>
+        <template #header>
+            <div>
+                <Link :href="route('business.deliveries.index')" class="text-sm text-arka-primary hover:text-arka-primary-bright">
+                    &larr; Entregas
+                </Link>
+                <h2 class="font-semibold text-xl text-arka-text leading-tight">{{ delivery.recipient_name }}</h2>
+            </div>
+        </template>
+
+        <div class="py-12">
+            <div class="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                <div class="p-4 rounded-arka bg-arka-primary/10">
+                    <p class="text-sm font-medium text-arka-primary">Estado: {{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
+                    <p v-if="delivery.cancellation_reason" class="mt-1 text-xs text-arka-text-muted">Motivo: {{ delivery.cancellation_reason }}</p>
+                    <p v-if="delivery.failure_reason" class="mt-1 text-xs text-arka-danger">Motivo del fallo: {{ delivery.failure_reason }}</p>
+                </div>
+
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">
+                    <p><span class="text-arka-text-muted">Origen:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
+                    <p><span class="text-arka-text-muted">Destino:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
+                    <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
+                    <p v-if="delivery.package_description"><span class="text-arka-text-muted">Paquete:</span> <span class="text-arka-text">{{ delivery.package_description }}</span></p>
+                    <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
+                    <p v-if="delivery.price != null"><span class="text-arka-text-muted">Precio:</span> <span class="text-arka-text">{{ formatCurrency(delivery.price, country) }}</span></p>
+                    <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span></p>
+                    <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
+                    <p v-if="delivery.courier"><span class="text-arka-text-muted">Motorizado:</span> <span class="text-arka-text">{{ delivery.courier.full_name }}</span></p>
+                    <p v-if="delivery.is_return"><span class="text-arka-warning">Esta es una devolución</span> de la entrega original.</p>
+                    <p v-if="delivery.return_delivery">
+                        <Link :href="route('business.deliveries.show', delivery.return_delivery.id)" class="text-arka-primary">
+                            Ver la devolución de esta entrega &rarr;
+                        </Link>
+                    </p>
+                    <div class="pt-2 flex flex-wrap gap-2">
+                        <SecondaryButton type="button" :disabled="copyingLink" @click="copyTrackingLink">
+                            {{ linkCopied ? 'Enlace copiado' : 'Copiar enlace de seguimiento' }}
+                        </SecondaryButton>
+                        <PrimaryButton v-if="delivery.can_request_return" type="button" @click="requestReturn">
+                            Pedir devolución
+                        </PrimaryButton>
+                    </div>
+                </div>
+
+                <div v-if="delivery.proof_photo_path" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">Foto de evidencia</h3>
+                    <img :src="route('business.deliveries.proof-photo', delivery.id)" alt="Evidencia de la entrega" class="max-w-full rounded-arka" />
+                </div>
+
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">Historial</h3>
+                    <ul class="space-y-2 text-sm">
+                        <li v-for="event in delivery.events" :key="event.id" class="flex justify-between">
+                            <span class="text-arka-text">{{ STATUS_LABEL[event.event] ?? event.event }}</span>
+                            <span class="text-arka-text-muted">{{ new Date(event.created_at).toLocaleString('es-EC') }}</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <div v-if="CANCELLABLE.includes(delivery.status)" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <TextInput v-model="cancelForm.reason" class="block w-full" placeholder="Motivo de cancelación (opcional)" />
+                    <DangerButton class="mt-3" @click="submitCancel">Cancelar entrega</DangerButton>
+                </div>
+
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-lg font-medium text-arka-text">Problemas reportados</h3>
+                        <SecondaryButton v-if="!reportingIncident" type="button" @click="reportingIncident = true">Reportar un problema</SecondaryButton>
+                    </div>
+
+                    <form v-if="reportingIncident" @submit.prevent="submitIncident" class="mt-4 space-y-3">
+                        <div>
+                            <InputLabel value="Tipo de problema" />
+                            <select v-model="incidentForm.type" class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
+                                <option v-for="(label, key) in INCIDENT_TYPE_LABEL" :key="key" :value="key">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <InputLabel value="Descripción" />
+                            <TextInput class="mt-1 block w-full" v-model="incidentForm.description" required />
+                        </div>
+                        <div class="flex gap-2">
+                            <PrimaryButton :disabled="incidentForm.processing">Reportar</PrimaryButton>
+                            <SecondaryButton type="button" @click="reportingIncident = false">Cancelar</SecondaryButton>
+                        </div>
+                    </form>
+
+                    <ul class="mt-4 space-y-2 text-sm">
+                        <li v-for="incident in delivery.incidents" :key="incident.id">
+                            <p class="text-arka-text">{{ INCIDENT_TYPE_LABEL[incident.type] ?? incident.type }} — {{ incident.description }}</p>
+                            <p class="text-xs text-arka-text-muted">{{ incident.reported_by?.name }} · {{ new Date(incident.created_at).toLocaleString('es-EC') }}</p>
+                        </li>
+                    </ul>
+                    <p v-if="!delivery.incidents?.length" class="mt-2 text-sm text-arka-text-muted">Sin problemas reportados.</p>
+                </div>
+            </div>
+        </div>
+    </AuthenticatedLayout>
+</template>

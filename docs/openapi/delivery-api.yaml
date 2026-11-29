@@ -1,0 +1,383 @@
+openapi: 3.0.3
+info:
+  title: Arka01 Delivery — API externa para negocios
+  description: >
+    API para que un negocio externo (ERP, e-commerce, sistema propio) cree y
+    siga entregas sin pasar por el panel web de Arka01. Autenticación por
+    API-key propia del negocio (no es la misma API que usa la app móvil de
+    pasajeros, que usa tokens Sanctum de usuario).
+
+    Un negocio obtiene su API-key desde su panel (`/negocio/api-keys`) y
+    puede configurar webhooks salientes (`/negocio/webhooks`) para recibir
+    un aviso cada vez que una de sus entregas cambia de estado, en vez de
+    tener que consultar la API a cada rato.
+  version: "1.0.0"
+servers:
+  - url: https://{host}/api/external/v1
+    variables:
+      host:
+        default: tu-dominio-arka01.com
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /deliveries:
+    get:
+      summary: Listar las entregas del negocio autenticado
+      operationId: listDeliveries
+      tags: [Entregas]
+      responses:
+        "200":
+          description: Página de entregas, solo las del negocio autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Delivery"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      summary: Crear una entrega
+      operationId: createDelivery
+      tags: [Entregas]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDeliveryRequest"
+      responses:
+        "201":
+          description: Entrega creada — queda en `searching_courier`, visible de inmediato para los motorizados de la flota del negocio.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delivery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: El negocio todavía no está aprobado para operar, o el origen/destino cae en una zona que bloquea entregas.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /deliveries/{public_id}:
+    parameters:
+      - $ref: "#/components/parameters/DeliveryPublicId"
+    get:
+      summary: Consultar una entrega puntual
+      operationId: getDelivery
+      tags: [Entregas]
+      responses:
+        "200":
+          description: Detalle de la entrega, incluyendo su historial de eventos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryWithEvents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No existe, o no pertenece al negocio autenticado (se devuelve 404 en ambos casos, nunca 403, para no confirmar la existencia de IDs ajenos).
+
+  /deliveries/{public_id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/DeliveryPublicId"
+    post:
+      summary: Cancelar una entrega
+      operationId: cancelDelivery
+      tags: [Entregas]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Entrega cancelada. Solo es posible antes de que el motorizado recoja el paquete.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delivery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No existe, o no pertenece al negocio autenticado.
+        "422":
+          description: La entrega ya no se puede cancelar (ya fue recogida, o ya terminó).
+
+  /quotes:
+    post:
+      summary: Cotizar una entrega sin crearla
+      operationId: createQuote
+      tags: [Cotizaciones]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateQuoteRequest"
+      responses:
+        "201":
+          description: Cotización con el desglose de precio. Válida por 30 minutos, no se convierte automáticamente en una entrega.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: El negocio todavía no está aprobado, o el origen/destino cae en una zona que bloquea entregas.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: >
+        API-key generada desde `/negocio/api-keys`. Se muestra en texto
+        plano una sola vez, al crearla — guárdela ahí mismo, no se puede
+        recuperar después.
+
+  parameters:
+    DeliveryPublicId:
+      name: public_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Identificador público de la entrega (devuelto como `public_id` al crearla).
+
+  responses:
+    Unauthorized:
+      description: Falta el header `X-Api-Key`, la key no existe, o fue revocada.
+    ValidationError:
+      description: Datos de la solicitud inválidos.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+    TooManyRequests:
+      description: Más de 60 solicitudes por minuto para este negocio — reintente más adelante.
+
+  schemas:
+    CreateDeliveryRequest:
+      type: object
+      required: [destination_lat, destination_lng, recipient_name]
+      properties:
+        business_branch_id:
+          type: integer
+          nullable: true
+          description: Si se da, el origen se toma de esa sucursal del negocio y se ignoran `origin_lat`/`origin_lng`.
+        origin_lat:
+          type: number
+          format: float
+          description: Requerido si no se da `business_branch_id`.
+        origin_lng:
+          type: number
+          format: float
+        origin_address:
+          type: string
+          nullable: true
+        destination_lat:
+          type: number
+          format: float
+        destination_lng:
+          type: number
+          format: float
+        destination_address:
+          type: string
+          nullable: true
+        recipient_name:
+          type: string
+          maxLength: 150
+        recipient_phone:
+          type: string
+          nullable: true
+        package_description:
+          type: string
+          nullable: true
+        package_weight_kg:
+          type: number
+          format: float
+          nullable: true
+
+    CreateQuoteRequest:
+      type: object
+      required: [destination_lat, destination_lng]
+      properties:
+        business_branch_id:
+          type: integer
+          nullable: true
+        origin_lat:
+          type: number
+          format: float
+        origin_lng:
+          type: number
+          format: float
+        origin_address:
+          type: string
+          nullable: true
+        destination_lat:
+          type: number
+          format: float
+        destination_lng:
+          type: number
+          format: float
+        destination_address:
+          type: string
+          nullable: true
+
+    Delivery:
+      type: object
+      properties:
+        public_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/DeliveryStatus"
+        origin_address:
+          type: string
+          nullable: true
+        destination_address:
+          type: string
+          nullable: true
+        recipient_name:
+          type: string
+        distance_km:
+          type: number
+        price:
+          type: number
+          nullable: true
+        courier:
+          type: object
+          nullable: true
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+        created_at:
+          type: string
+          format: date-time
+
+    DeliveryWithEvents:
+      allOf:
+        - $ref: "#/components/schemas/Delivery"
+        - type: object
+          properties:
+            events:
+              type: array
+              items:
+                type: object
+                properties:
+                  event:
+                    type: string
+                  created_at:
+                    type: string
+                    format: date-time
+
+    DeliveryStatus:
+      type: string
+      enum:
+        - created
+        - searching_courier
+        - courier_assigned
+        - to_pickup
+        - arrived_pickup
+        - picked_up
+        - in_transit
+        - arrived_destination
+        - delivered
+        - cancelled
+        - delivery_failed
+
+    Quote:
+      type: object
+      properties:
+        distance_km:
+          type: number
+        rate_per_km:
+          type: number
+        base_price:
+          type: number
+        night_surcharge:
+          type: number
+        risk_surcharge:
+          type: number
+        total_price:
+          type: number
+        is_night:
+          type: boolean
+
+    PaginationMeta:
+      type: object
+      properties:
+        current_page:
+          type: integer
+        last_page:
+          type: integer
+        total:
+          type: integer
+
+tags:
+  - name: Entregas
+    description: Crear y seguir entregas.
+  - name: Cotizaciones
+    description: Preview de precio sin crear la entrega.
+
+x-webhooks:
+  description: >
+    Webhooks salientes (configurados en `/negocio/webhooks`) — Arka01 envía
+    un POST a la URL configurada cada vez que una entrega cambia de estado.
+    No es un endpoint que el negocio llame, es lo que Arka01 llama en el
+    sistema del negocio; se documenta acá porque es parte del mismo
+    contrato de integración.
+  request:
+    headers:
+      X-Webhook-Signature: "sha256=<hmac-sha256 del body crudo con el secret del endpoint>"
+      X-Webhook-Event: "<uno de los valores de DeliveryStatus>"
+    body:
+      event: "delivered"
+      delivery:
+        public_id: "uuid"
+        status: "delivered"
+        recipient_name: "Juan Pérez"
+        courier_assigned: true
+      occurred_at: "2026-10-06T14:00:00+00:00"
+  verification: >
+    Recalcule `hash_hmac('sha256', $rawBody, $suSecret)` y compárelo con el
+    header X-Webhook-Signature (sin el prefijo `sha256=`) usando una
+    comparación de tiempo constante — nunca `===` directo sobre el string.
+  retries: >
+    3 intentos con backoff creciente (10s, 60s, 5min) si su endpoint no
+    responde 2xx. Si se agotan, el intento queda registrado — revíselo
+    desde `/negocio/webhooks` — y no se vuelve a reintentar
+    automáticamente.

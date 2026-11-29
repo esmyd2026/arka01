@@ -49,7 +49,7 @@ function countryFor(countryCode) {
 // con ?tipo=cliente — ya declaró la intención en ese botón, no hace falta
 // volver a preguntarle el tipo de cuenta en el primer paso.
 const preselectedAccountType = new URLSearchParams(window.location.search).get('tipo');
-const validPreselection = ['cliente', 'conductor', 'cooperativa'].includes(preselectedAccountType) ? preselectedAccountType : '';
+const validPreselection = ['cliente', 'conductor', 'cooperativa', 'negocio', 'cooperativa_delivery'].includes(preselectedAccountType) ? preselectedAccountType : '';
 
 // Trazabilidad de referidos (pedido explícito del usuario): quién compartió
 // el enlace que trajo a esta cuenta nueva — viaja oculto en el formulario,
@@ -212,6 +212,8 @@ const accountTypeLabel = computed(() => ({
     cliente: 'pasajero',
     conductor: 'conductor',
     cooperativa: 'cooperativa',
+    negocio: 'negocio',
+    cooperativa_delivery: 'cooperativa',
 }[form.account_type] || 'continuar'));
 const encouragement = computed(() => {
     if (isLastStep.value) return '¡Ya casi terminamos! Un último paso.';
@@ -418,6 +420,34 @@ const submit = () => {
                         <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V8l7-4 7 4v13M9 12h6m-6 4h6"/></svg></span>
                         <span class="register-account-copy"><strong>Cooperativa</strong><small>Registra tu cooperativa y administra tus conductores.</small></span>
                         <span v-if="form.account_type === 'cooperativa'" class="register-account-check">✓</span>
+                        <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
+                    </button>
+
+                    <!-- Negocio (vertical Delivery, documento de producto del
+                         usuario): mismo criterio visual que Cooperativa. -->
+                    <button
+                        type="button"
+                        class="register-account-option p-4 rounded-arka border-2 text-start transition"
+                        :class="form.account_type === 'negocio' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="form.account_type = 'negocio'"
+                    >
+                        <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9.5 12 4l9 5.5M5 10v10h14V10M9 20v-6h6v6"/></svg></span>
+                        <span class="register-account-copy"><strong>Negocio</strong><small>Gestiona entregas con motorizados de confianza.</small></span>
+                        <span v-if="form.account_type === 'negocio'" class="register-account-check">✓</span>
+                        <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
+                    </button>
+
+                    <!-- Cooperativa de motorizados (vertical Delivery, Fase
+                         4): mismo criterio visual que Cooperativa. -->
+                    <button
+                        type="button"
+                        class="register-account-option p-4 rounded-arka border-2 text-start transition"
+                        :class="form.account_type === 'cooperativa_delivery' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="form.account_type = 'cooperativa_delivery'"
+                    >
+                        <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13h14l-1.5-5h-11L5 13Zm0 0v6h14v-6M8 19v2m8-2v2M8 9V7a4 4 0 0 1 8 0v2"/></svg></span>
+                        <span class="register-account-copy"><strong>Cooperativa de motorizados</strong><small>Registra tu cooperativa y administra tus couriers.</small></span>
+                        <span v-if="form.account_type === 'cooperativa_delivery'" class="register-account-check">✓</span>
                         <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
                     </button>
                 </div>

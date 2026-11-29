@@ -1,17 +1,35 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { computed, onBeforeUnmount, ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { fetchCooperatives, attachCooperative, detachCooperative } from '../services/cooperatives';
 import { getStoredUser } from '../services/auth';
 import MobileShell from '../components/MobileShell.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import AppAvatar from '../components/ui/AppAvatar.vue';
+import { notify, successFeedback } from '../services/feedback';
 
+// Cooperativas: directorio para guardar las que quieras poder elegir al pedir
+// una carrera.
+//
+// Dos cambios: la búsqueda ya no necesita tocar un botón "Buscar" (busca
+// mientras se escribe, como el resto de la app), y las cooperativas guardadas
+// se muestran primero y marcadas — antes se mezclaban con el resto del
+// directorio y había que leer el texto del botón para saber si una ya estaba
+// agregada.
 const router = useRouter();
+
 const user = ref(null);
 const loading = ref(true);
 const error = ref(null);
 const cooperatives = ref([]);
 const search = ref('');
 const workingId = ref(null);
+
+let debounceTimer = null;
+
+const attached = computed(() => cooperatives.value.filter((item) => item.is_attached));
+const rest = computed(() => cooperatives.value.filter((item) => !item.is_attached));
 
 async function load() {
     loading.value = true;
@@ -25,6 +43,13 @@ async function load() {
     }
 }
 
+// Busca sola mientras se escribe, con el mismo debounce de 300ms que el resto
+// de los buscadores de la app.
+function onSearchInput() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(load, 300);
+}
+
 onMounted(async () => {
     user.value = await getStoredUser();
     if (user.value?.role === 'conductor') {
@@ -34,6 +59,8 @@ onMounted(async () => {
     await load();
 });
 
+onBeforeUnmount(() => clearTimeout(debounceTimer));
+
 async function toggle(cooperative) {
     workingId.value = cooperative.id;
     error.value = null;
@@ -41,12 +68,16 @@ async function toggle(cooperative) {
         if (cooperative.is_attached) {
             await detachCooperative(cooperative.id);
             cooperative.is_attached = false;
+            notify.info(`${cooperative.name} ya no está en tus cooperativas.`);
         } else {
             await attachCooperative(cooperative.id);
             cooperative.is_attached = true;
+            successFeedback();
+            notify.success(`${cooperative.name} agregada. Ya puedes elegirla al pedir.`);
         }
     } catch (e) {
         error.value = e.message || 'No se pudo actualizar la cooperativa.';
+        notify.error(error.value);
     } finally {
         workingId.value = null;
     }
@@ -54,70 +85,160 @@ async function toggle(cooperative) {
 </script>
 
 <template>
-    <MobileShell v-if="user" :role="user.role" :user-name="user.name">
-        <main class="mobile-page coop-page">
-            <button class="back-link" @click="router.back()">‹ Volver</button>
+    <MobileShell
+        v-if="user"
+        :role="user.role"
+        :user-name="user.name"
+        title="Cooperativas"
+        :subtitle="attached.length ? `${attached.length} guardada(s)` : 'Guarda las que quieras poder elegir'"
+        back
+    >
+        <main class="mobile-page coops">
+            <div class="search">
+                <AppIcon name="search" :size="18" />
+                <input
+                    v-model="search"
+                    type="text"
+                    placeholder="Buscar por nombre o ciudad"
+                    autocomplete="off"
+                    @input="onSearchInput"
+                >
+                <span v-if="loading" class="mobile-spinner" />
+            </div>
 
-            <section class="welcome">
-                <p class="mobile-eyebrow">Red de confianza</p>
-                <h1 class="mobile-title">Cooperativas</h1>
-                <p class="welcome-copy">Guarda las cooperativas que quieras poder elegir al pedir una carrera.</p>
+            <p v-if="error" class="mobile-alert">{{ error }}</p>
+
+            <div v-if="loading && !cooperatives.length" class="loading">
+                <span class="ui-skeleton" style="height: 5rem" />
+                <span class="ui-skeleton" style="height: 5rem" />
+            </div>
+
+            <section v-else-if="!cooperatives.length" class="empty">
+                <span class="empty__icon"><AppIcon name="building" :size="26" /></span>
+                <h2 class="ui-section-title">Sin resultados</h2>
+                <p class="ui-dim">
+                    {{ search ? 'Ninguna cooperativa coincide con esa búsqueda.' : 'Todavía no hay cooperativas publicadas en tu zona.' }}
+                </p>
             </section>
 
-            <form class="search-row" @submit.prevent="load">
-                <input v-model="search" class="mobile-input" placeholder="Buscar por nombre o ciudad" />
-                <button class="mobile-button search-button" type="submit">Buscar</button>
-            </form>
+            <template v-else>
+                <!-- Guardadas primero: son las que aparecen al pedir una carrera. -->
+                <section v-if="attached.length" class="group">
+                    <h2 class="ui-label">Tus cooperativas</h2>
+                    <article v-for="coop in attached" :key="coop.id" class="coop coop--on">
+                        <AppAvatar :name="coop.name" :photo="coop.logo_url || ''" :size="44" />
+                        <div class="coop__copy">
+                            <strong class="ui-clamp-1">{{ coop.name }}</strong>
+                            <small class="ui-clamp-1">
+                                {{ coop.city || 'Sin ciudad registrada' }}
+                                <template v-if="coop.coverage"> · {{ coop.coverage }}</template>
+                            </small>
+                            <small class="coop__meta">
+                                <span v-if="coop.average_rating" class="coop__rating">
+                                    <AppIcon name="star" :size="11" filled /> {{ coop.average_rating }}
+                                    ({{ coop.review_count }})
+                                </span>
+                                <span class="ui-num">{{ coop.driver_count }} conductores</span>
+                            </small>
+                        </div>
+                        <AppButton
+                            variant="ghost"
+                            size="sm"
+                            :loading="workingId === coop.id"
+                            @click="toggle(coop)"
+                        >
+                            Quitar
+                        </AppButton>
+                    </article>
+                </section>
 
-            <div v-if="loading" class="loading-row"><span class="mobile-spinner"></span><span>Cargando…</span></div>
-            <p v-else-if="error" class="mobile-alert">{{ error }}</p>
-            <p v-else-if="!cooperatives.length" class="empty-copy">No se encontraron cooperativas.</p>
-
-            <article v-for="coop in cooperatives" :key="coop.id" class="coop-card mobile-card">
-                <img v-if="coop.logo_url" :src="coop.logo_url" alt="" class="coop-logo" />
-                <div v-else class="coop-logo coop-logo--placeholder">{{ coop.name?.[0] }}</div>
-
-                <div class="coop-info">
-                    <strong>{{ coop.name }}</strong>
-                    <small>{{ coop.city || 'Sin ciudad registrada' }}<span v-if="coop.coverage"> · {{ coop.coverage }}</span></small>
-                    <small class="coop-meta">
-                        <span v-if="coop.average_rating">★ {{ coop.average_rating }} ({{ coop.review_count }})</span>
-                        <span>{{ coop.driver_count }} conductores</span>
-                    </small>
-                </div>
-
-                <button
-                    class="attach-button"
-                    :class="{ 'is-attached': coop.is_attached }"
-                    :disabled="workingId === coop.id"
-                    @click="toggle(coop)"
-                >
-                    {{ workingId === coop.id ? '…' : coop.is_attached ? 'Quitar' : 'Agregar' }}
-                </button>
-            </article>
+                <section v-if="rest.length" class="group">
+                    <h2 v-if="attached.length" class="ui-label">Otras cooperativas</h2>
+                    <article v-for="coop in rest" :key="coop.id" class="coop">
+                        <AppAvatar :name="coop.name" :photo="coop.logo_url || ''" :size="44" />
+                        <div class="coop__copy">
+                            <strong class="ui-clamp-1">{{ coop.name }}</strong>
+                            <small class="ui-clamp-1">
+                                {{ coop.city || 'Sin ciudad registrada' }}
+                                <template v-if="coop.coverage"> · {{ coop.coverage }}</template>
+                            </small>
+                            <small class="coop__meta">
+                                <span v-if="coop.average_rating" class="coop__rating">
+                                    <AppIcon name="star" :size="11" filled /> {{ coop.average_rating }}
+                                    ({{ coop.review_count }})
+                                </span>
+                                <span class="ui-num">{{ coop.driver_count }} conductores</span>
+                            </small>
+                        </div>
+                        <AppButton
+                            size="sm"
+                            icon="plus"
+                            :loading="workingId === coop.id"
+                            @click="toggle(coop)"
+                        >
+                            Agregar
+                        </AppButton>
+                    </article>
+                </section>
+            </template>
         </main>
     </MobileShell>
 
-    <main v-else-if="loading" class="loading-screen"><span class="mobile-spinner"></span><p>Cargando…</p></main>
+    <main v-else class="mobile-page loading">
+        <span class="ui-skeleton" style="height: 5rem" />
+        <span class="ui-skeleton" style="height: 5rem" />
+    </main>
 </template>
 
 <style scoped>
-.coop-page { display: grid; gap: 1.15rem; }
-.back-link { justify-self: start; border: 0; background: transparent; color: var(--arka-muted); font-size: .85rem; font-weight: 700; padding: .35rem 0; }
-.welcome { padding: 0 .25rem; }
-.welcome-copy { margin: .5rem 0 0; color: var(--arka-muted); font-size: .85rem; line-height: 1.5; }
-.search-row { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
-.search-button { width: auto; padding: 0 1.1rem; }
-.loading-row { display: flex; align-items: center; gap: .6rem; padding: 1rem .25rem; color: var(--arka-muted); font-size: .88rem; }
-.empty-copy { margin: 0; padding: .25rem; color: var(--arka-muted); font-size: .85rem; }
-.coop-card { padding: .9rem 1rem; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .8rem; }
-.coop-logo { width: 2.8rem; height: 2.8rem; border-radius: .8rem; object-fit: cover; }
-.coop-logo--placeholder { display: grid; place-items: center; background: var(--arka-primary-soft); color: var(--arka-primary); font-weight: 800; }
-.coop-info { display: grid; gap: .18rem; min-width: 0; }
-.coop-info strong { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.coop-info small { color: var(--arka-muted); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.coop-meta { display: flex; gap: .5rem; }
-.attach-button { flex: none; min-height: 2.3rem; padding: 0 .8rem; border: 1px solid var(--arka-primary); border-radius: .7rem; background: transparent; color: var(--arka-primary); font-size: .76rem; font-weight: 700; }
-.attach-button.is-attached { background: var(--arka-primary-soft); }
-.loading-screen { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .75rem; color: var(--arka-muted); }
+.coops { display: grid; gap: var(--sp-4); align-content: start; }
+.loading { display: grid; gap: var(--sp-3); }
+
+.search {
+    min-height: 3.25rem;
+    padding: 0 .85rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-2);
+    border: 1px solid var(--arka-border-strong);
+    border-radius: var(--r-md);
+    background: var(--arka-field);
+    color: var(--arka-faint);
+}
+.search input { min-width: 0; border: 0; background: transparent; outline: none; color: var(--arka-text); font-size: var(--fs-body); }
+
+.empty { padding: var(--sp-6) var(--sp-4); display: grid; justify-items: center; gap: var(--sp-2); text-align: center; }
+.empty__icon {
+    width: 3.25rem;
+    height: 3.25rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+}
+.empty p { max-width: 21rem; }
+
+.group { display: grid; gap: var(--sp-2); }
+
+.coop {
+    padding: var(--sp-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-3);
+    border: 1px solid var(--arka-border);
+    border-radius: var(--r-xl);
+    background: var(--arka-card);
+    box-shadow: var(--sh-1);
+}
+/* Guardada: borde y fondo de marca, para distinguirla sin leer el botón. */
+.coop--on { border-color: var(--arka-primary-ring); background: var(--arka-status-panel); }
+
+.coop__copy { min-width: 0; display: grid; gap: .15rem; }
+.coop__copy strong { font-size: var(--fs-body); font-weight: 750; }
+.coop__copy small { color: var(--arka-muted); font-size: var(--fs-xs); }
+.coop__meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .7rem; }
+.coop__rating { display: inline-flex; align-items: center; gap: .15rem; color: var(--arka-warning); font-weight: 700; }
 </style>

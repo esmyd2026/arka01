@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AdBannerController;
+use App\Http\Controllers\Admin\BusinessController as AdminBusinessController;
 use App\Http\Controllers\Admin\ChatbotIntentController;
 use App\Http\Controllers\Admin\ChatbotSettingController;
 use App\Http\Controllers\Admin\ChatbotUnrecognizedController;
@@ -8,6 +9,12 @@ use App\Http\Controllers\Admin\ClientController as AdminClientController;
 use App\Http\Controllers\Admin\CooperativeController as AdminCooperativeController;
 use App\Http\Controllers\Admin\CountriesController;
 use App\Http\Controllers\Admin\CouponController as AdminCouponController;
+use App\Http\Controllers\Admin\CourierController as AdminCourierController;
+use App\Http\Controllers\Admin\DeliveryController as AdminDeliveryController;
+use App\Http\Controllers\Admin\DeliveryWalletController as AdminDeliveryWalletController;
+use App\Http\Controllers\Admin\DeliveryCooperativeController as AdminDeliveryCooperativeController;
+use App\Http\Controllers\Admin\DeliveryPricingController;
+use App\Http\Controllers\Admin\DeliveryZoneController;
 use App\Http\Controllers\Admin\DriverController as AdminDriverController;
 use App\Http\Controllers\Admin\DriverTierController;
 use App\Http\Controllers\Admin\DriverVerificationController;
@@ -34,7 +41,15 @@ use App\Http\Controllers\Admin\SystemEventController;
 use App\Http\Controllers\Admin\UserLocationsController;
 use App\Http\Controllers\Admin\UserProfileController as AdminUserProfileController;
 use App\Http\Controllers\Admin\WhatsAppInboxController;
+use App\Http\Controllers\Admin\LoginCodeSettingController;
 use App\Http\Controllers\Admin\WhatsAppSettingController;
+use App\Http\Controllers\BusinessApiKeyController;
+use App\Http\Controllers\BusinessWalletController;
+use App\Http\Controllers\CourierWalletController;
+use App\Http\Controllers\BusinessBranchController;
+use App\Http\Controllers\BusinessDeliveryFleetController;
+use App\Http\Controllers\BusinessProfileController;
+use App\Http\Controllers\BusinessWebhookController;
 use App\Http\Controllers\CooperativeBankAccountController;
 use App\Http\Controllers\CooperativeClientController;
 use App\Http\Controllers\CooperativeDashboardController;
@@ -44,7 +59,16 @@ use App\Http\Controllers\CooperativeProfileController;
 use App\Http\Controllers\CooperativeRideAssignmentController;
 use App\Http\Controllers\CooperativeWalletController;
 use App\Http\Controllers\CouponController;
+use App\Http\Controllers\CourierCooperativeController;
+use App\Http\Controllers\CourierDeliveryController;
+use App\Http\Controllers\CourierFleetController;
+use App\Http\Controllers\CourierLocationController;
+use App\Http\Controllers\CourierProfileController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\DeliveryCooperativeCourierController;
+use App\Http\Controllers\DeliveryCooperativeProfileController;
+use App\Http\Controllers\DeliveryQuoteController;
 use App\Http\Controllers\DriverBankAccountController;
 use App\Http\Controllers\DriverDirectoryController;
 use App\Http\Controllers\DriverInvitationController;
@@ -65,6 +89,7 @@ use App\Http\Controllers\MyPlanController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PlatformFeedbackController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicDeliveryTrackingController;
 use App\Http\Controllers\PublicProfileController;
 use App\Http\Controllers\PublicRideTrackingController;
 use App\Http\Controllers\PushSubscriptionController;
@@ -260,6 +285,135 @@ Route::middleware('auth')->group(function () {
         Route::post('/cooperativa/perfil/logo', [CooperativeProfileController::class, 'updateLogo'])->name('cooperative.profile.logo.update');
     });
 
+    // Perfil de la cuenta Negocio (vertical Delivery, documento de producto
+    // del usuario) — mismo criterio que el bloque de arriba: el perfil
+    // siempre queda accesible, aunque el negocio todavía no esté aprobado,
+    // para que pueda completarlo.
+    Route::middleware('business')->group(function () {
+        Route::get('/negocio/perfil', [BusinessProfileController::class, 'edit'])->name('business.profile.edit');
+        Route::post('/negocio/perfil', [BusinessProfileController::class, 'update'])->name('business.profile.update');
+
+        // Sucursales: sí exigen negocio aprobado — son ya "operar", no
+        // completar el perfil (ver EnsureBusinessIsApproved).
+        Route::middleware('business_approved')->group(function () {
+            Route::post('/negocio/sucursales', [BusinessBranchController::class, 'store'])->name('business.branches.store');
+            Route::patch('/negocio/sucursales/{branch}', [BusinessBranchController::class, 'update'])->name('business.branches.update');
+            Route::delete('/negocio/sucursales/{branch}', [BusinessBranchController::class, 'destroy'])->name('business.branches.destroy');
+
+            // Flota de confianza del negocio (vertical Delivery) — mismo
+            // criterio que sucursales: exige negocio aprobado porque ya es
+            // "operar" (invitar/recibir motorizados), no completar el perfil.
+            Route::get('/negocio/flota', [BusinessDeliveryFleetController::class, 'index'])->name('business.fleet.index');
+            Route::post('/negocio/flota/invitar', [BusinessDeliveryFleetController::class, 'invite'])->name('business.fleet.invite');
+            Route::delete('/negocio/flota/miembros/{member}', [BusinessDeliveryFleetController::class, 'removeMember'])->name('business.fleet.members.remove');
+            Route::delete('/negocio/flota/invitaciones/{invitation}', [BusinessDeliveryFleetController::class, 'cancelInvitation'])->name('business.fleet.invitations.cancel');
+            Route::post('/negocio/flota/solicitudes/{invitation}/aceptar', [BusinessDeliveryFleetController::class, 'acceptJoinRequest'])->name('business.fleet.requests.accept');
+            Route::post('/negocio/flota/solicitudes/{invitation}/rechazar', [BusinessDeliveryFleetController::class, 'rejectJoinRequest'])->name('business.fleet.requests.reject');
+            // Billetera de pagos Delivery — tarifa de pago a motorizados.
+            Route::patch('/negocio/flota/tarifa-pago', [BusinessDeliveryFleetController::class, 'updatePayRate'])->name('business.fleet.pay-rate');
+
+            // Entregas (vertical Delivery, Fase 5) — crear y seguir, sin
+            // motor de despacho automático todavía (Fase 6): el motorizado
+            // se autoasigna desde su panel (CourierDeliveryController::claim()).
+            Route::get('/negocio/entregas', [DeliveryController::class, 'index'])->name('business.deliveries.index');
+            Route::post('/negocio/entregas', [DeliveryController::class, 'store'])->name('business.deliveries.store');
+            // Cotizador (vertical Delivery, Fase 7) — preview de precio sin
+            // crear la entrega todavía, ver DeliveryQuoteController.
+            Route::post('/negocio/entregas/cotizar', [DeliveryQuoteController::class, 'store'])->name('business.deliveries.quote');
+            // Seguimiento en vivo compartible (vertical Delivery, Fase 9) —
+            // calco de rides.tracking-link.
+            Route::get('/negocio/entregas/{delivery}/seguimiento', [DeliveryController::class, 'trackingLink'])->name('business.deliveries.tracking-link');
+            Route::get('/negocio/entregas/{delivery}', [DeliveryController::class, 'show'])->name('business.deliveries.show');
+            Route::post('/negocio/entregas/{delivery}/cancelar', [DeliveryController::class, 'cancel'])->name('business.deliveries.cancel');
+            // Incidencias, evidencia y devoluciones (vertical Delivery, Fase 6).
+            Route::post('/negocio/entregas/{delivery}/incidencias', [DeliveryController::class, 'reportIncident'])->name('business.deliveries.incidents.store');
+            Route::get('/negocio/entregas/{delivery}/foto-evidencia', [DeliveryController::class, 'proofPhoto'])->name('business.deliveries.proof-photo');
+            Route::post('/negocio/entregas/{delivery}/devolucion', [DeliveryController::class, 'requestReturn'])->name('business.deliveries.request-return');
+
+            // Billetera de pagos Delivery (vertical Delivery) — cuánto le
+            // debe el negocio a la plataforma por el pago periódico, ver
+            // Business::hasPlatformPayout().
+            Route::get('/negocio/billetera', [BusinessWalletController::class, 'index'])->name('business.wallet');
+
+            // API externa + webhooks salientes (vertical Delivery) — el
+            // negocio gestiona sus propias API-keys y destinos de webhook
+            // desde su panel. Exige negocio aprobado porque ya es "operar".
+            Route::get('/negocio/api-keys', [BusinessApiKeyController::class, 'index'])->name('business.api-keys.index');
+            Route::post('/negocio/api-keys', [BusinessApiKeyController::class, 'store'])->name('business.api-keys.store');
+            Route::delete('/negocio/api-keys/{apiKey}', [BusinessApiKeyController::class, 'revoke'])->name('business.api-keys.revoke');
+
+            Route::get('/negocio/webhooks', [BusinessWebhookController::class, 'index'])->name('business.webhooks.index');
+            Route::post('/negocio/webhooks', [BusinessWebhookController::class, 'store'])->name('business.webhooks.store');
+            Route::patch('/negocio/webhooks/{endpoint}', [BusinessWebhookController::class, 'toggle'])->name('business.webhooks.toggle');
+            Route::delete('/negocio/webhooks/{endpoint}', [BusinessWebhookController::class, 'destroy'])->name('business.webhooks.destroy');
+        });
+    });
+
+    // Perfil de la cuenta Cooperativa de motorizados (vertical Delivery,
+    // Fase 4) — mismo criterio que Negocio: el perfil siempre queda
+    // accesible, aunque todavía no esté aprobada.
+    Route::middleware('delivery_cooperative')->group(function () {
+        Route::get('/cooperativa-delivery/perfil', [DeliveryCooperativeProfileController::class, 'edit'])->name('delivery-cooperative.profile.edit');
+        Route::post('/cooperativa-delivery/perfil', [DeliveryCooperativeProfileController::class, 'update'])->name('delivery-cooperative.profile.update');
+
+        // Vincular couriers: sí exige cooperativa aprobada — ya es "operar".
+        Route::middleware('delivery_cooperative_approved')->group(function () {
+            Route::get('/cooperativa-delivery/motorizados', [DeliveryCooperativeCourierController::class, 'index'])->name('delivery-cooperative.couriers.index');
+            Route::post('/cooperativa-delivery/motorizados/invitar', [DeliveryCooperativeCourierController::class, 'invite'])->name('delivery-cooperative.couriers.invite');
+            Route::post('/cooperativa-delivery/motorizados/{membership}/aceptar', [DeliveryCooperativeCourierController::class, 'acceptJoinRequest'])->name('delivery-cooperative.couriers.accept');
+            Route::post('/cooperativa-delivery/motorizados/{membership}/rechazar', [DeliveryCooperativeCourierController::class, 'rejectJoinRequest'])->name('delivery-cooperative.couriers.reject');
+            Route::delete('/cooperativa-delivery/motorizados/{membership}/invitacion', [DeliveryCooperativeCourierController::class, 'cancelInvitation'])->name('delivery-cooperative.couriers.cancel');
+            Route::post('/cooperativa-delivery/motorizados/{membership}/suspender', [DeliveryCooperativeCourierController::class, 'suspend'])->name('delivery-cooperative.couriers.suspend');
+            Route::post('/cooperativa-delivery/motorizados/{membership}/reactivar', [DeliveryCooperativeCourierController::class, 'reactivate'])->name('delivery-cooperative.couriers.reactivate');
+            Route::delete('/cooperativa-delivery/motorizados/{membership}', [DeliveryCooperativeCourierController::class, 'remove'])->name('delivery-cooperative.couriers.remove');
+        });
+    });
+
+    // Perfil de motorizado (vertical Delivery) — decisión ya confirmada por
+    // el usuario: es una capacidad compatible con cliente o conductor, así
+    // que NO va detrás del middleware `cooperative`/`business` — cualquier
+    // cuenta no organizacional puede activarlo.
+    Route::get('/motorizado/perfil', [CourierProfileController::class, 'edit'])->name('courier.profile.edit');
+    Route::post('/motorizado/perfil', [CourierProfileController::class, 'update'])->name('courier.profile.update');
+    Route::post('/motorizado/perfil/pausar', [CourierProfileController::class, 'deactivate'])->name('courier.profile.deactivate');
+    Route::post('/motorizado/perfil/reactivar', [CourierProfileController::class, 'reactivate'])->name('courier.profile.reactivate');
+
+    // Flotas de delivery del lado del motorizado — sin middleware
+    // `business`/`cooperative`, mismo criterio de "capacidad compatible"
+    // que el perfil de courier.
+    Route::get('/motorizado/flotas', [CourierFleetController::class, 'index'])->name('courier.fleets.index');
+    Route::post('/motorizado/flotas/pedir', [CourierFleetController::class, 'requestToJoin'])->name('courier.fleets.request-to-join');
+    Route::post('/motorizado/flotas/invitaciones/{invitation}/aceptar', [CourierFleetController::class, 'accept'])->name('courier.fleets.invitations.accept');
+    Route::post('/motorizado/flotas/invitaciones/{invitation}/rechazar', [CourierFleetController::class, 'reject'])->name('courier.fleets.invitations.reject');
+    Route::post('/motorizado/flotas/miembros/{member}/salir', [CourierFleetController::class, 'leave'])->name('courier.fleets.members.leave');
+    Route::post('/motorizado/flotas/miembros/{member}/pausar-solicitudes', [CourierFleetController::class, 'toggleRequests'])->name('courier.fleets.members.toggle-requests');
+
+    // Cooperativas de motorizados del lado del courier (vertical Delivery,
+    // Fase 4) — mismo criterio de "capacidad compatible" que las flotas.
+    Route::get('/motorizado/cooperativas', [CourierCooperativeController::class, 'index'])->name('courier.cooperatives.index');
+    Route::post('/motorizado/cooperativas/pedir', [CourierCooperativeController::class, 'requestToJoin'])->name('courier.cooperatives.request-to-join');
+    Route::post('/motorizado/cooperativas/{membership}/aceptar', [CourierCooperativeController::class, 'accept'])->name('courier.cooperatives.accept');
+    Route::post('/motorizado/cooperativas/{membership}/rechazar', [CourierCooperativeController::class, 'reject'])->name('courier.cooperatives.reject');
+    Route::post('/motorizado/cooperativas/{membership}/salir', [CourierCooperativeController::class, 'leave'])->name('courier.cooperatives.leave');
+
+    // Entregas del lado del motorizado (vertical Delivery, Fase 5) —
+    // reclamar una disponible de cualquier flota propia, y avanzar sus
+    // propios hitos. {status} queda acotado a los pasos válidos de avance
+    // simple (cancelar/fallar tienen su propia ruta, porque piden motivo).
+    Route::get('/motorizado/entregas', [CourierDeliveryController::class, 'index'])->name('courier.deliveries.index');
+    Route::get('/motorizado/entregas/{delivery}', [CourierDeliveryController::class, 'show'])->name('courier.deliveries.show');
+    Route::post('/motorizado/entregas/{delivery}/reclamar', [CourierDeliveryController::class, 'claim'])->name('courier.deliveries.claim');
+    Route::post('/motorizado/entregas/{delivery}/rechazar-oferta', [CourierDeliveryController::class, 'rejectOffer'])->name('courier.deliveries.reject-offer');
+    Route::post('/motorizado/entregas/{delivery}/avanzar/{status}', [CourierDeliveryController::class, 'advance'])
+        ->whereIn('status', ['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'])
+        ->name('courier.deliveries.advance');
+    Route::post('/motorizado/entregas/{delivery}/fallar', [CourierDeliveryController::class, 'fail'])->name('courier.deliveries.fail');
+    Route::post('/motorizado/entregas/{delivery}/incidencias', [CourierDeliveryController::class, 'reportIncident'])->name('courier.deliveries.incidents.store');
+
+    // Billetera de pagos Delivery — cuánto le debe la plataforma a este
+    // motorizado (o cuánto debe él), ver DeliveryLifecycle::recordWalletEntries().
+    Route::get('/motorizado/billetera', [CourierWalletController::class, 'index'])->name('courier.wallet');
+
     // Pedido explícito del usuario: revirtió la decisión anterior de
     // bloquear TODO el panel hasta la aprobación de un admin ("no le
     // bloquees las pestañas para que pueda ver todo... y su perfil sí
@@ -409,6 +563,9 @@ Route::middleware('auth')->group(function () {
     // sin dejar la puerta abierta a inundarla (pedido explícito del usuario:
     // rendimiento/seguridad de cara a producción).
     Route::post('/driver/location', [DriverLocationController::class, 'update'])->middleware('throttle:20,1,driver.location.update')->name('driver.location.update');
+
+    // Mismo criterio de throttle que el ping del conductor de pasajeros.
+    Route::post('/motorizado/ubicacion', [CourierLocationController::class, 'update'])->middleware('throttle:20,1,courier.location.update')->name('courier.location.update');
 
     // Resto de la negociación de precio de una solicitud (sección 3.5 y 5).
     Route::post('/solicitudes/{rideRequest}/aceptar', [RideRequestController::class, 'accept'])->name('ride-requests.accept');
@@ -595,6 +752,38 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::patch('/cooperativas/{cooperative}/publica', [AdminCooperativeController::class, 'updatePublicVisibility'])->name('cooperatives.public-visibility');
     Route::patch('/cooperativas/{cooperative}/anticaptura', [AdminCooperativeController::class, 'updateAntiCapture'])->name('cooperatives.anti-capture');
     Route::post('/cooperativas/documentos/{document}/revisar', [AdminCooperativeController::class, 'reviewDocument'])->name('cooperative-documents.review');
+
+    // Negocios (vertical Delivery, documento de producto del usuario) —
+    // mismo criterio de aprobación que las cooperativas de transporte.
+    Route::get('/negocios', [AdminBusinessController::class, 'index'])->name('businesses.index');
+    Route::get('/negocios/{business}', [AdminBusinessController::class, 'show'])->name('businesses.show');
+    Route::post('/negocios/{business}/aprobar', [AdminBusinessController::class, 'approve'])->name('businesses.approve');
+    Route::post('/negocios/{business}/rechazar', [AdminBusinessController::class, 'reject'])->name('businesses.reject');
+    Route::post('/negocios/{business}/suspender', [AdminBusinessController::class, 'suspend'])->name('businesses.suspend');
+    Route::post('/negocios/{business}/reactivar', [AdminBusinessController::class, 'reactivate'])->name('businesses.reactivate');
+    Route::delete('/negocios/{business}', [AdminBusinessController::class, 'destroy'])->name('businesses.destroy');
+    // Billetera de pagos Delivery — gate manual del "fiado" (la plataforma
+    // le paga al motorizado, el negocio liquida periódicamente con ella).
+    Route::post('/negocios/{business}/pago-periodico/activar', [AdminBusinessController::class, 'enablePayout'])->name('businesses.payout.enable');
+    Route::post('/negocios/{business}/pago-periodico/desactivar', [AdminBusinessController::class, 'disablePayout'])->name('businesses.payout.disable');
+
+    // Motorizados (vertical Delivery) — cola de verificación, mismo
+    // criterio que la de conductores de pasajeros.
+    Route::get('/motorizados', [AdminCourierController::class, 'index'])->name('couriers.index');
+    Route::post('/motorizados/{courierProfile}/aprobar', [AdminCourierController::class, 'approve'])->name('couriers.approve');
+    Route::post('/motorizados/{courierProfile}/rechazar', [AdminCourierController::class, 'reject'])->name('couriers.reject');
+    Route::post('/motorizados/{courierProfile}/suspender', [AdminCourierController::class, 'suspend'])->name('couriers.suspend');
+    Route::post('/motorizados/{courierProfile}/reactivar', [AdminCourierController::class, 'reactivate'])->name('couriers.reactivate');
+
+    // Cooperativas de motorizados (vertical Delivery, Fase 4) — mismo
+    // criterio de aprobación que Negocios.
+    Route::get('/cooperativas-delivery', [AdminDeliveryCooperativeController::class, 'index'])->name('delivery-cooperatives.index');
+    Route::get('/cooperativas-delivery/{cooperative}', [AdminDeliveryCooperativeController::class, 'show'])->name('delivery-cooperatives.show');
+    Route::post('/cooperativas-delivery/{cooperative}/aprobar', [AdminDeliveryCooperativeController::class, 'approve'])->name('delivery-cooperatives.approve');
+    Route::post('/cooperativas-delivery/{cooperative}/rechazar', [AdminDeliveryCooperativeController::class, 'reject'])->name('delivery-cooperatives.reject');
+    Route::post('/cooperativas-delivery/{cooperative}/suspender', [AdminDeliveryCooperativeController::class, 'suspend'])->name('delivery-cooperatives.suspend');
+    Route::post('/cooperativas-delivery/{cooperative}/reactivar', [AdminDeliveryCooperativeController::class, 'reactivate'])->name('delivery-cooperatives.reactivate');
+    Route::delete('/cooperativas-delivery/{cooperative}', [AdminDeliveryCooperativeController::class, 'destroy'])->name('delivery-cooperatives.destroy');
     // Perfil completo de un usuario (pedido explícito del usuario): toda la
     // información relevante de un conductor o cliente en una sola pantalla,
     // sin tener que navegar entre suscripciones/verificaciones/flotas.
@@ -706,6 +895,31 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/tarifas', [PricingSettingController::class, 'index'])->name('pricing.index');
     Route::get('/tarifas/{country}', [PricingSettingController::class, 'edit'])->name('pricing.edit');
     Route::patch('/tarifas/{country}', [PricingSettingController::class, 'update'])->name('pricing.update');
+
+    // Tarifas de delivery por país (vertical Delivery, Fase 7) — mismo
+    // criterio que /tarifas, tabla propia (delivery_pricing_settings).
+    Route::get('/tarifas-delivery', [DeliveryPricingController::class, 'index'])->name('delivery-pricing.index');
+    Route::get('/tarifas-delivery/{country}', [DeliveryPricingController::class, 'edit'])->name('delivery-pricing.edit');
+    Route::patch('/tarifas-delivery/{country}', [DeliveryPricingController::class, 'update'])->name('delivery-pricing.update');
+
+    // Zonas de riesgo (vertical Delivery, Fase 8) — bloqueo duro o recargo
+    // por punto de recogida/destino, ver DeliveryZoneResolver.
+    Route::get('/zonas-delivery', [DeliveryZoneController::class, 'index'])->name('delivery-zones.index');
+    Route::post('/zonas-delivery', [DeliveryZoneController::class, 'store'])->name('delivery-zones.store');
+    Route::patch('/zonas-delivery/{zone}', [DeliveryZoneController::class, 'update'])->name('delivery-zones.update');
+    Route::delete('/zonas-delivery/{zone}', [DeliveryZoneController::class, 'destroy'])->name('delivery-zones.destroy');
+
+    // Monitoreo operativo de entregas (vertical Delivery, Fase 9) — solo
+    // lectura, mismo criterio que Admin\RideController pero sin borrar.
+    Route::get('/entregas', [AdminDeliveryController::class, 'index'])->name('deliveries.index');
+    Route::get('/entregas/{delivery}', [AdminDeliveryController::class, 'show'])->name('deliveries.show');
+
+    // Billetera de pagos Delivery — overview de toda la plataforma y
+    // acciones de liquidación manual (transferencia real ocurrida fuera
+    // del sistema, acá solo se deja la traza).
+    Route::get('/billeteras-delivery', [AdminDeliveryWalletController::class, 'index'])->name('delivery-wallets.index');
+    Route::post('/billeteras-delivery/motorizados/{courier}/liquidar', [AdminDeliveryWalletController::class, 'settleCourier'])->name('delivery-wallets.settle-courier');
+    Route::post('/billeteras-delivery/negocios/{business}/liquidar', [AdminDeliveryWalletController::class, 'settleBusiness'])->name('delivery-wallets.settle-business');
 
     // Configuración del sitio público (pedido explícito del usuario: subir
     // la imagen de fondo del hero de Welcome.vue desde acá, en vez de
@@ -858,6 +1072,12 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/integraciones/whatsapp', [WhatsAppSettingController::class, 'edit'])->name('integrations.whatsapp.edit');
     Route::patch('/integraciones/whatsapp', [WhatsAppSettingController::class, 'update'])->name('integrations.whatsapp.update');
 
+    // Configuración → Integraciones → Login por código (pedido explícito
+    // del usuario): qué canales (WhatsApp/SMS/email) están habilitados
+    // para el código de login sin contraseña y en qué orden se intentan.
+    Route::get('/integraciones/login-por-codigo', [LoginCodeSettingController::class, 'edit'])->name('integrations.login-code.edit');
+    Route::patch('/integraciones/login-por-codigo', [LoginCodeSettingController::class, 'update'])->name('integrations.login-code.update');
+
     // Monitoreo (roadmap de mejoras, sección 9): errores/eventos críticos
     // sin tener que entrar a storage/logs.
     Route::get('/monitoreo', [SystemEventController::class, 'index'])->name('monitoring.index');
@@ -869,6 +1089,9 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 Route::middleware('signed')->group(function () {
     Route::get('/seguimiento/{ride:public_id}', [PublicRideTrackingController::class, 'show'])->name('public.rides.track');
     Route::get('/seguimiento/{ride:public_id}/estado', [PublicRideTrackingController::class, 'status'])->name('public.rides.track.status');
+    // Mismo criterio para entregas (vertical Delivery, Fase 9).
+    Route::get('/entregas/seguir/{delivery:public_id}', [PublicDeliveryTrackingController::class, 'show'])->name('public.deliveries.track');
+    Route::get('/entregas/seguir/{delivery:public_id}/estado', [PublicDeliveryTrackingController::class, 'status'])->name('public.deliveries.track.status');
 });
 
 // "Referí a tu conductor" (pedido explícito del usuario): landing pública,

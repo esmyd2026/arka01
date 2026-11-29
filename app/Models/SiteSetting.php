@@ -48,6 +48,10 @@ class SiteSetting extends Model
         // extensas") — global, no por país, mismo criterio que el de
         // arriba. Ver App\Models\DriverProfile::isWithinRangeOf().
         'max_ride_request_distance_km',
+        // Mismo concepto para la vertical Delivery, columna PROPIA (el
+        // usuario pidió explícitamente no compartir el tope con pasajeros)
+        // — ver App\Models\CourierProfile::isWithinRangeOf().
+        'max_delivery_request_distance_km',
     ];
 
     protected $casts = [

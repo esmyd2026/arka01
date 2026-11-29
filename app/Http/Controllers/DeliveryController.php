@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Country;
+use App\Models\Delivery;
+use App\Services\Delivery\DeliveryIncidentReporter;
+use App\Services\Delivery\DeliveryLifecycle;
+use App\Services\Delivery\DeliveryQuoteCalculator;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+/**
+ * Entregas del lado del negocio (vertical Delivery, Fase 5/7) — crear y
+ * seguir, asignación todavía manual (el motorizado se autoasigna, ver
+ * CourierDeliveryController::claim()). El precio se calcula con
+ * DeliveryQuoteCalculator al confirmar — ver DeliveryQuoteController para
+ * el preview aparte, sin crear la entrega todavía.
+ */
+class DeliveryController extends Controller
+{
+    public function __construct(private readonly DeliveryLifecycle $lifecycle) {}
+
+    public function index(Request $request): Response
+    {
+        $business = $request->user()->business()->firstOrFail();
+
+        $deliveries = $business->deliveries()
+            ->with('courier', 'branch')
+            ->latest()
+            ->paginate(20);
+
+        return Inertia::render('Business/Deliveries/Index', [
+            'deliveries' => $deliveries,
+            'branches' => $business->activeBranches()->get(['id', 'name', 'address', 'lat', 'lng']),
+            // Moneda del negocio (pedido explícito del usuario: "arka01 debe
+            // funcionar en cualquier país") — mismo criterio que
+            // Admin\UserProfileController::show(), nunca "$" a mano.
+            'country' => ($business->user->country() ?? Country::default())->publicPayload(),
+        ]);
+    }
+
+    public function show(Request $request, Delivery $delivery): Response
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        $delivery->load('courier.courierProfile', 'branch', 'events.causedBy', 'incidents.reportedBy', 'returnDelivery', 'businessWalletEntry');
+        $delivery->can_request_return = $delivery->canRequestReturn();
+
+        return Inertia::render('Business/Deliveries/Show', [
+            'delivery' => $delivery,
+            'country' => ($business->user->country() ?? Country::default())->publicPayload(),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($business->isApproved(), 403, 'El negocio debe estar aprobado para crear entregas.');
+
+        $validated = $request->validate([
+            'business_branch_id' => ['nullable', 'integer', Rule::exists('business_branches', 'id')->where('business_id', $business->id)],
+            'origin_lat' => ['required_without:business_branch_id', 'numeric', 'between:-90,90'],
+            'origin_lng' => ['required_without:business_branch_id', 'numeric', 'between:-180,180'],
+            'origin_address' => ['nullable', 'string', 'max:255'],
+            'destination_lat' => ['required', 'numeric', 'between:-90,90'],
+            'destination_lng' => ['required', 'numeric', 'between:-180,180'],
+            'destination_address' => ['nullable', 'string', 'max:255'],
+            'recipient_name' => ['required', 'string', 'max:150'],
+            'recipient_phone' => ['nullable', 'string', 'max:30'],
+            'package_description' => ['nullable', 'string', 'max:255'],
+            'package_weight_kg' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $fleet = $business->primaryDeliveryFleet();
+
+        if ($validated['business_branch_id'] ?? null) {
+            $branch = $business->branches()->findOrFail($validated['business_branch_id']);
+            $validated['origin_lat'] = $branch->lat;
+            $validated['origin_lng'] = $branch->lng;
+            $validated['origin_address'] = $branch->address;
+        }
+
+        $quote = DeliveryQuoteCalculator::calculate(
+            $business, (float) $validated['origin_lat'], (float) $validated['origin_lng'],
+            (float) $validated['destination_lat'], (float) $validated['destination_lng'],
+        );
+
+        $delivery = $this->lifecycle->create([
+            ...$validated,
+            'business_id' => $business->id,
+            'delivery_fleet_id' => $fleet->id,
+            'distance_km' => $quote['distance_km'],
+            'rate_per_km_snapshot' => $quote['rate_per_km'],
+            'price' => $quote['total_price'],
+        ], $request->user());
+
+        return redirect()->route('business.deliveries.show', $delivery)->with('status', 'Entrega creada — ya está disponible para los motorizados de su flota.');
+    }
+
+    public function cancel(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+
+        $this->lifecycle->cancel($delivery, $request->user(), 'business', $validated['reason'] ?? null);
+
+        return back()->with('status', 'Entrega cancelada.');
+    }
+
+    /**
+     * Enlace de seguimiento en vivo compartible (vertical Delivery, Fase 9)
+     * — calco de RideController::trackingLink(). Solo el negocio dueño de
+     * la entrega puede generarlo.
+     */
+    public function trackingLink(Request $request, Delivery $delivery): JsonResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        $url = URL::temporarySignedRoute('public.deliveries.track', now()->addHours(24), ['delivery' => $delivery->public_id]);
+
+        return response()->json(['url' => $url]);
+    }
+
+    public function reportIncident(Request $request, Delivery $delivery, DeliveryIncidentReporter $reporter): RedirectResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'string', 'in:paquete_danado,direccion_incorrecta,destinatario_no_responde,otro'],
+            'description' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $reporter->report($delivery, $request->user(), $validated);
+
+        return back()->with('status', 'Problema reportado.');
+    }
+
+    /**
+     * Foto de evidencia (vertical Delivery, Fase 6) — mismo criterio que
+     * RidePaymentController::proof(): nunca una URL pública directa, se
+     * sirve a través de una ruta protegida que verifica dueño.
+     */
+    public function proofPhoto(Request $request, Delivery $delivery): StreamedResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+        abort_if(blank($delivery->proof_photo_path), 404);
+
+        return Storage::disk('local')->response($delivery->proof_photo_path);
+    }
+
+    /**
+     * Devolución (vertical Delivery, Fase 6) — una Delivery nueva con
+     * origen/destino invertidos, ver DeliveryLifecycle::createReturn().
+     */
+    public function requestReturn(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+
+        $return = $this->lifecycle->createReturn($delivery, $request->user(), $validated['reason'] ?? null);
+
+        return redirect()->route('business.deliveries.show', $return)->with('status', 'Devolución creada — ya está disponible para los motorizados de su flota.');
+    }
+}

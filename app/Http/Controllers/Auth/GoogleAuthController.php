@@ -32,6 +32,14 @@ class GoogleAuthController extends Controller
     public function redirect(Request $request): RedirectResponse
     {
         if (! $request->boolean('mobile')) {
+            // Lo que antes hacía el middleware 'guest' sobre esta ruta (ver
+            // routes/auth.php): quien ya está logueado en ESTE navegador no
+            // tiene nada que hacer acá. Ahora se decide adentro, porque esa
+            // misma regla aplicada a ciegas rompía el login de la app móvil.
+            if (Auth::check()) {
+                return redirect()->intended(route('dashboard', absolute: false));
+            }
+
             return Socialite::driver('google')->redirect();
         }
 
@@ -63,15 +71,33 @@ class GoogleAuthController extends Controller
         // servidor entre la ida y la vuelta. `stateless()` evita que
         // Socialite intente además comparar este `state` contra la sesión
         // (que Chrome Custom Tabs puede devolver con una cookie distinta).
+        // `prompt=select_account`: el Chrome del teléfono suele tener una
+        // sola cuenta de Google ya elegida, así que Google saltaba el paso de
+        // elegir y entraba con esa sin preguntar — parte de lo que el usuario
+        // describió como "automáticamente se conecta". En una app de
+        // conductores, con cuentas de trabajo y personales en el mismo
+        // teléfono, elegir con cuál se entra tiene que ser siempre explícito.
         return Socialite::driver('google')
             ->stateless()
-            ->with(['state' => encrypt(['mobile' => $mobile])])
+            ->with([
+                'state' => encrypt(['mobile' => $mobile]),
+                'prompt' => 'select_account',
+            ])
             ->redirect();
     }
 
     public function callback(Request $request): RedirectResponse|View
     {
         $mobileFromState = $this->decodeMobileState($request->string('state')->toString());
+
+        // La otra mitad de lo que hacía el middleware 'guest' (ver
+        // routes/auth.php). Solo para el flujo web: una vuelta de la app
+        // móvil tiene que seguir de largo aunque el navegador del teléfono
+        // traiga una sesión web abierta — es justamente el caso que estaba
+        // roto.
+        if (! is_array($mobileFromState) && Auth::check()) {
+            return redirect()->intended(route('dashboard', absolute: false));
+        }
 
         try {
             $googleProvider = Socialite::driver('google');

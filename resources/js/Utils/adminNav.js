@@ -88,13 +88,33 @@ export const ADMIN_NAV_GROUPS = [
         ],
     },
     {
+        // Vertical Delivery (documento de producto del usuario) — grupo
+        // propio, separado de "Conductores"/"Cooperativas" a propósito: son
+        // verticales distintas (pasajeros vs. última milla), no se mezclan
+        // ni visualmente ni en los datos.
+        key: 'delivery',
+        label: 'Delivery',
+        description: 'Negocios, motorizados y entregas',
+        icon: 'building',
+        items: [
+            { route: 'admin.businesses.index', match: 'admin.businesses.*', label: 'Negocios' },
+            { route: 'admin.couriers.index', match: 'admin.couriers.*', label: 'Motorizados' },
+            { route: 'admin.delivery-cooperatives.index', match: 'admin.delivery-cooperatives.*', label: 'Cooperativas de motorizados' },
+            { route: 'admin.deliveries.index', match: 'admin.deliveries.*', label: 'Entregas' },
+            { route: 'admin.delivery-pricing.index', match: 'admin.delivery-pricing.*', label: 'Tarifas de delivery' },
+            { route: 'admin.delivery-zones.index', match: 'admin.delivery-zones.*', label: 'Zonas de riesgo' },
+            { route: 'admin.delivery-wallets.index', match: 'admin.delivery-wallets.*', label: 'Billeteras de pago' },
+        ],
+    },
+    {
         key: 'sistema',
         label: 'Sistema',
         description: 'Configuración, reglas e integraciones',
         icon: 'gear',
         items: [
             { route: 'admin.system.index', match: 'admin.system.*', label: 'Configuración general' },
-            { route: 'admin.integrations.whatsapp.edit', match: 'admin.integrations.*', label: 'Integración de WhatsApp' },
+            { route: 'admin.integrations.whatsapp.edit', match: 'admin.integrations.whatsapp.*', label: 'Integración de WhatsApp' },
+            { route: 'admin.integrations.login-code.edit', match: 'admin.integrations.login-code.*', label: 'Login por código' },
             { route: 'admin.locations.index', match: 'admin.locations.*', label: 'Zonas y cobertura' },
             { route: 'admin.countries.index', match: 'admin.countries.*', label: 'Países' },
             { route: 'admin.rating-reasons.index', match: 'admin.rating-reasons.*', label: 'Reglas de calificación' },
@@ -111,3 +131,29 @@ export const ADMIN_NAV_GROUPS = [
         ],
     },
 ];
+
+/**
+ * Grupos del menú que corresponden a quien está mirando.
+ *
+ * Un administrador ve todo. La coordinación de Delivery (pedido explícito del
+ * usuario) entra al mismo panel pero solo a su vertical, así que acá se recorta
+ * el menú: sin esto vería enlaces del resto del panel que le devuelven 403 al
+ * tocarlos.
+ *
+ * Los grupos permitidos no se escriben en el front: llegan desde el backend en
+ * `auth.deliveryStaffNavGroups`, que sale de la misma clase PHP
+ * (App\Services\Delivery\DeliveryStaffAccess) que usa el middleware para
+ * autorizar. Así la frontera no puede quedar desalineada entre los dos lados.
+ *
+ * @param {{ user?: object, isDeliveryCoordinator?: boolean, deliveryStaffNavGroups?: string[] }} auth
+ */
+export function adminNavGroupsFor(auth) {
+    if (auth?.user?.is_admin) return ADMIN_NAV_GROUPS;
+
+    if (auth?.isDeliveryCoordinator) {
+        const allowed = auth.deliveryStaffNavGroups ?? [];
+        return ADMIN_NAV_GROUPS.filter((group) => allowed.includes(group.key));
+    }
+
+    return [];
+}

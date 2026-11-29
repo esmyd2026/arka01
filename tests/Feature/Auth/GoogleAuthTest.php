@@ -263,6 +263,101 @@ class GoogleAuthTest extends TestCase
     }
 
     /**
+     * Bug real reportado por el usuario: "cuando intento ingresar con el
+     * correo Gmail me manda al navegador y automáticamente se conecta con
+     * Arka01 cuando no debería ser; debería retornarme a la aplicación
+     * móvil".
+     *
+     * Causa: estas rutas vivían dentro del grupo 'guest' (routes/auth.php).
+     * El login con Google de la app se abre en Chrome Custom Tabs, que
+     * comparte las cookies del Chrome del teléfono — si esa persona ya había
+     * entrado a arka01.com desde ese navegador, RedirectIfAuthenticated
+     * respondía la primera petición de la app redirigiendo a /dashboard, sin
+     * llegar nunca al controlador. El navegador mostraba la web logueada,
+     * Google jamás se abría, y la app quedaba girando porque el esquema
+     * `com.arka01.app://` no volvía nunca.
+     */
+    public function test_mobile_google_redirect_ignores_a_web_session_already_open_in_the_browser(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $response = $this->get(route('auth.google.redirect', [
+            'mobile' => 1,
+            'device_id' => 'pixel-con-sesion-web',
+            'platform' => 'android',
+        ]));
+
+        $location = $response->headers->get('Location');
+
+        $this->assertStringContainsString('accounts.google.com', (string) $location);
+        $this->assertStringNotContainsString('/dashboard', (string) $location);
+    }
+
+    /**
+     * La otra mitad del mismo bug: aunque la ida llegue bien, la VUELTA de
+     * Google también pasaba por el middleware 'guest' y terminaba en
+     * /dashboard adentro del navegador en vez de devolverle el control a la
+     * app.
+     */
+    public function test_mobile_google_callback_ignores_a_web_session_already_open_in_the_browser(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $redirect = $this->get(route('auth.google.redirect', [
+            'mobile' => 1,
+            'device_id' => 'pixel-con-sesion-web',
+            'platform' => 'android',
+        ]));
+        parse_str(parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $googleQuery);
+
+        $this->fakeGoogleUser('google-sesion-web', 'con-sesion-web@example.com', 'Con Sesión Web');
+
+        $callback = $this->get(route('auth.google.callback', ['state' => $googleQuery['state']]));
+
+        $callback->assertOk();
+        $this->assertStringStartsWith('com.arka01.app://auth/google?code=', $this->extractMobileReturnUrl($callback));
+    }
+
+    /**
+     * El flujo móvil manda `prompt=select_account` a propósito: el Chrome del
+     * teléfono suele tener una cuenta de Google ya elegida y, sin esto,
+     * Google entraba con esa sin preguntar. En un teléfono con la cuenta
+     * personal y la de trabajo, con cuál se entra tiene que ser explícito.
+     */
+    public function test_mobile_google_redirect_always_asks_which_account_to_use(): void
+    {
+        $redirect = $this->get(route('auth.google.redirect', [
+            'mobile' => 1,
+            'device_id' => 'pixel-select-account',
+            'platform' => 'android',
+        ]));
+
+        parse_str(parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $googleQuery);
+
+        $this->assertSame('select_account', $googleQuery['prompt'] ?? null);
+    }
+
+    /**
+     * Sacar estas rutas del grupo 'guest' no puede cambiar lo que ve la web:
+     * quien ya está logueado en ESTE navegador sigue yendo a su panel en vez
+     * de volver a pasar por Google. Ahora lo decide el controlador, que sí
+     * distingue un login de la app de uno del sitio.
+     */
+    public function test_web_google_redirect_still_sends_an_already_logged_in_visitor_to_the_dashboard(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('auth.google.redirect'))->assertRedirect(route('dashboard'));
+    }
+
+    public function test_web_google_callback_still_sends_an_already_logged_in_visitor_to_the_dashboard(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('auth.google.callback'))->assertRedirect(route('dashboard'));
+    }
+
+    /**
      * Regresión directa del bug reportado: el mecanismo viejo dependía de
      * que un valor guardado en caché durante redirect() todavía estuviera
      * ahí al volver de Google — un cache:clear, un redeploy, o más de un

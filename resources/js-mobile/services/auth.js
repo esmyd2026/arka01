@@ -131,7 +131,7 @@ export async function deleteAccount(password) {
         await clearSession();
         return null;
     } catch (e) {
-        return 'No se pudo conectar con el servidor. Probá de nuevo.';
+        return 'No se pudo conectar con el servidor. Prueba de nuevo.';
     }
 }
 
@@ -184,4 +184,90 @@ export async function fetchCurrentUser() {
     const user = await response.json();
     await Preferences.set({ key: USER_KEY, value: JSON.stringify(user) });
     return user;
+}
+
+// --- Entrada por teléfono y código -----------------------------------------
+// Un solo flujo para entrar y para crear cuenta (Api\V1\PhoneLoginController):
+// si el teléfono todavía no tiene cuenta, el servidor crea una de pasajero
+// antes de mandar el código. La app ya tenía estos endpoints disponibles pero
+// seguía pidiendo correo y contraseña, que es el paso donde más gente
+// abandona: hay que inventar y recordar una contraseña para pedir un viaje.
+
+export async function sendLoginCode(login) {
+    let response;
+    try {
+        response = await fetch(`${API_BASE_URL}/api/v1/auth/phone/send-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ login }),
+        });
+    } catch {
+        throw new Error('No se pudo conectar con el servidor.');
+    }
+
+    const data = await response.json().catch(() => ({}));
+
+    if (response.status === 429) {
+        throw new Error('Pediste varios códigos muy seguido. Espera un momento antes de volver a intentar.');
+    }
+    if (!response.ok) {
+        throw new Error(data.errors?.login?.[0] || data.message || 'No se pudo enviar el código.');
+    }
+
+    // `debug_code` solo llega con APP_DEBUG=true en el servidor, para poder
+    // probar el flujo sin el proveedor de WhatsApp conectado. En producción
+    // viene vacío y la pantalla simplemente no lo muestra.
+    return { message: data.message, debugCode: data.debug_code ?? null };
+}
+
+export async function loginWithCode(login, code) {
+    const deviceId = await getDeviceId();
+
+    let response;
+    try {
+        response = await fetch(`${API_BASE_URL}/api/v1/auth/phone/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ login, code, device_id: deviceId, platform: 'android' }),
+        });
+    } catch {
+        throw new Error('No se pudo conectar con el servidor.');
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(data.errors?.code?.[0] || data.message || 'Ese código no es válido o ya venció.');
+    }
+
+    return saveSession(data);
+}
+
+// Único dato que el flujo por código no pide de entrada: el nombre. Se pregunta
+// recién después de entrar, cuando ya hay sesión — así la persona nunca llena
+// un formulario antes de saber si la app le sirve.
+export async function completeProfileName(firstName, lastName) {
+    const token = await getToken();
+
+    let response;
+    try {
+        response = await fetch(`${API_BASE_URL}/api/v1/auth/phone/complete-profile`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ first_name: firstName, last_name: lastName || null }),
+        });
+    } catch {
+        throw new Error('No se pudo conectar con el servidor.');
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(data.errors?.first_name?.[0] || data.message || 'No se pudo guardar tu nombre.');
+    }
+
+    await Preferences.set({ key: USER_KEY, value: JSON.stringify(data.user) });
+    return data.user;
 }

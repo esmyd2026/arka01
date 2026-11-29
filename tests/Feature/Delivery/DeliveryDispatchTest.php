@@ -1,0 +1,231 @@
+<?php
+
+namespace Tests\Feature\Delivery;
+
+use App\Jobs\ExpireDeliveryOffer;
+use App\Models\Business;
+use App\Models\CourierProfile;
+use App\Models\Delivery;
+use App\Models\DeliveryFleetInvitation;
+use App\Models\DeliveryFleetMember;
+use App\Models\User;
+use App\Services\Delivery\DeliveryDispatchAdvancer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+/**
+ * Motor de despacho automático de una entrega (vertical Delivery, Fase 6) —
+ * calco recortado de tests\Feature\Ride\SequentialDispatchTest: se le
+ * ofrece la entrega a un candidato por vez, el más cercano primero, con 30
+ * segundos para responder antes de pasar al siguiente.
+ *
+ * `Queue::fake()` es obligatorio en casi todos estos tests — sin eso,
+ * App\Jobs\ExpireDeliveryOffer corre de una bajo QUEUE_CONNECTION=sync
+ * (ver phpunit.xml) y la cascada completa (ofrece → vence → ofrece al
+ * siguiente → vence...) se ejecuta entera dentro del mismo request, antes
+ * de que el test pueda observar el paso intermedio.
+ */
+class DeliveryDispatchTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function approvedBusiness(): Business
+    {
+        $business = Business::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Farmacia Central']);
+        $business->forceFill(['status' => 'approved'])->save();
+
+        return $business->fresh();
+    }
+
+    private function courierInFleetAt(Business $business, float $lat, float $lng, array $overrides = []): CourierProfile
+    {
+        $courier = CourierProfile::factory()->create([
+            'current_lat' => $lat,
+            'current_lng' => $lng,
+            ...$overrides,
+        ]);
+        $fleet = $business->primaryDeliveryFleet();
+
+        $invitation = DeliveryFleetInvitation::query()->create([
+            'delivery_fleet_id' => $fleet->id,
+            'courier_user_id' => $courier->user_id,
+            'invited_by' => $business->user_id,
+            'initiated_by' => 'business',
+            'status' => 'pending',
+        ]);
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id,
+            'courier_user_id' => $courier->user_id,
+            'added_by' => $business->user_id,
+            'joined_at' => now(),
+        ]);
+        $invitation->update(['status' => 'accepted', 'responded_at' => now()]);
+
+        return $courier;
+    }
+
+    private function deliveryPayload(): array
+    {
+        return [
+            'origin_lat' => -0.1807,
+            'origin_lng' => -78.4678,
+            'origin_address' => 'Av. Amazonas',
+            'destination_lat' => -0.2100,
+            'destination_lng' => -78.5000,
+            'destination_address' => 'Calle Falsa 123',
+            'recipient_name' => 'Juan Pérez',
+            'recipient_phone' => '0991234567',
+        ];
+    }
+
+    public function test_creating_a_delivery_offers_it_to_the_closest_eligible_courier_first(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $near = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $far = $this->courierInFleetAt($business, -0.3500, -78.5500);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame($near->user_id, $delivery->courier_user_id);
+        $this->assertSame([$far->user_id], $delivery->offer_candidate_ids);
+        $this->assertNotNull($delivery->current_offer_expires_at);
+        $this->assertSame('searching_courier', $delivery->status);
+
+        Queue::assertPushed(ExpireDeliveryOffer::class, fn (ExpireDeliveryOffer $job) => $job->deliveryId === $delivery->id
+            && $job->expectedCurrentCourierId === $near->user_id);
+    }
+
+    public function test_rejecting_an_offer_advances_to_the_next_candidate(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $near = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $far = $this->courierInFleetAt($business, -0.3500, -78.5500);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $this->actingAs($near->user)
+            ->post(route('courier.deliveries.reject-offer', $delivery))
+            ->assertRedirect(route('courier.deliveries.index'));
+
+        $delivery->refresh();
+        $this->assertSame($far->user_id, $delivery->courier_user_id);
+        $this->assertNull($delivery->offer_candidate_ids);
+        $this->assertDatabaseHas('delivery_events', ['delivery_id' => $delivery->id, 'event' => 'offer_advanced']);
+    }
+
+    public function test_rejecting_the_last_candidate_leaves_the_delivery_open(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $onlyCourier = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame($onlyCourier->user_id, $delivery->courier_user_id);
+
+        $this->actingAs($onlyCourier->user)->post(route('courier.deliveries.reject-offer', $delivery))->assertRedirect();
+
+        $delivery->refresh();
+        $this->assertNull($delivery->courier_user_id);
+        $this->assertSame('searching_courier', $delivery->status);
+        $this->assertDatabaseHas('delivery_events', ['delivery_id' => $delivery->id, 'event' => 'offer_exhausted']);
+    }
+
+    public function test_a_simulated_timeout_advances_the_offer_like_a_rejection(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $near = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $far = $this->courierInFleetAt($business, -0.3500, -78.5500);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        DeliveryDispatchAdvancer::advanceOrExpire($delivery->id, $near->user_id, 'timeout');
+
+        $delivery->refresh();
+        $this->assertSame($far->user_id, $delivery->courier_user_id);
+    }
+
+    public function test_a_stale_expiry_check_does_nothing_if_the_offer_already_moved_on(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $near = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $this->courierInFleetAt($business, -0.3500, -78.5500);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        // El motorizado ya aceptó la oferta antes de que corriera el job de
+        // vencimiento retrasado — mismo chequeo de carrera que ya tiene
+        // RideDispatchAdvancer (expectedCurrentDriverId).
+        $this->actingAs($near->user)->post(route('courier.deliveries.claim', $delivery));
+
+        DeliveryDispatchAdvancer::advanceOrExpire($delivery->id, $near->user_id, 'timeout');
+
+        $delivery->refresh();
+        $this->assertSame('courier_assigned', $delivery->status);
+        $this->assertSame($near->user_id, $delivery->courier_user_id);
+    }
+
+    public function test_with_no_eligible_couriers_the_delivery_stays_open_for_manual_claim(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertNull($delivery->courier_user_id);
+        $this->assertSame('searching_courier', $delivery->status);
+        Queue::assertNotPushed(ExpireDeliveryOffer::class);
+    }
+
+    public function test_a_courier_out_of_range_is_not_offered_automatically(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $farCourier = $this->courierInFleetAt($business, -40.0, -70.0, ['max_request_distance_km' => 5]);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertNull($delivery->courier_user_id);
+
+        // Fuera de rango para el motor automático, pero sigue pudiendo
+        // reclamarla a mano (la Fase 5 sigue siendo el respaldo).
+        $this->actingAs($farCourier->user)->post(route('courier.deliveries.claim', $delivery))->assertRedirect();
+    }
+
+    public function test_a_courier_from_a_different_country_is_never_offered(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $business->user->update(['phone' => '+593991234567']);
+
+        $foreignCourier = CourierProfile::factory()->create(['current_lat' => -0.1810, 'current_lng' => -78.4680]);
+        $foreignCourier->user->update(['phone' => '+56991234567']);
+        $fleet = $business->primaryDeliveryFleet();
+        DeliveryFleetInvitation::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $foreignCourier->user_id,
+            'invited_by' => $business->user_id, 'initiated_by' => 'business', 'status' => 'accepted', 'responded_at' => now(),
+        ]);
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $foreignCourier->user_id,
+            'added_by' => $business->user_id, 'joined_at' => now(),
+        ]);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertNull($delivery->courier_user_id);
+    }
+}

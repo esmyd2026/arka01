@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\External\DeliveryController as ExternalDeliveryController;
+use App\Http\Controllers\Api\External\DeliveryQuoteController as ExternalDeliveryQuoteController;
 use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CityController;
@@ -7,6 +9,9 @@ use App\Http\Controllers\Api\V1\ConfigController;
 use App\Http\Controllers\Api\V1\CooperativeController;
 use App\Http\Controllers\Api\V1\CooperativeDriverInvitationController;
 use App\Http\Controllers\Api\V1\CouponController;
+use App\Http\Controllers\Api\V1\CourierController;
+use App\Http\Controllers\Api\V1\CourierDeliveryController;
+use App\Http\Controllers\Api\V1\CourierWalletController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DriverBankAccountController;
 use App\Http\Controllers\Api\V1\DriverController;
@@ -20,6 +25,7 @@ use App\Http\Controllers\Api\V1\ExpressRouteController;
 use App\Http\Controllers\Api\V1\FleetController;
 use App\Http\Controllers\Api\V1\FleetInvitationController;
 use App\Http\Controllers\Api\V1\OnboardingController;
+use App\Http\Controllers\Api\V1\PhoneLoginController;
 use App\Http\Controllers\Api\V1\PlanController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\PublicProfileController;
@@ -73,12 +79,26 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         ->middleware('throttle:10,1,api.auth.google.exchange')
         ->name('auth.google.exchange');
 
+    // Login por teléfono + código (pedido explícito del usuario: "que el
+    // inicio de sesión sea con solo el número de teléfono") — mismo
+    // throttle restrictivo en sendCode que ya usa la web
+    // (phone-login.request) para no dejar mandar códigos sin límite.
+    Route::post('/auth/phone/send-code', [PhoneLoginController::class, 'sendCode'])
+        ->middleware('throttle:3,1,api.auth.phone.send-code')
+        ->name('auth.phone.send-code');
+
+    Route::post('/auth/phone/login', [PhoneLoginController::class, 'login'])
+        ->middleware('throttle:10,1,api.auth.phone.login')
+        ->name('auth.phone.login');
+
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::get('/auth/me', [AuthController::class, 'me'])->name('auth.me');
         Route::delete('/account', [AccountController::class, 'destroy'])->name('account.destroy');
         Route::put('/device/push-token', [DeviceController::class, 'updatePushToken'])->name('device.push-token');
         Route::post('/profile', [ProfileController::class, 'update'])->name('profile.update');
+        Route::post('/auth/phone/complete-profile', [PhoneLoginController::class, 'completeProfile'])
+            ->name('auth.phone.complete-profile');
         Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password.update');
         Route::get('/profile/search-referrer', [ProfileController::class, 'searchReferrer'])->name('profile.search-referrer');
         Route::post('/profile/referrer', [ProfileController::class, 'setReferrer'])->name('profile.set-referrer');
@@ -146,6 +166,35 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         // que sirve tal cual también bajo Sanctum sin duplicar una línea.
         Route::get('/driver/{user}/license-photo', [DriverProfileController::class, 'licensePhoto'])->name('driver-profile.mobile.license-photo');
         Route::get('/driver/{user}/documents/{type}', [DriverProfileController::class, 'document'])->name('driver-profile.mobile.document');
+
+        // Motorizados (vertical Delivery) — app Flutter de motorizados.
+        // Ser motorizado es una capacidad, no un rol excluyente: el mismo
+        // usuario logueado (cliente o conductor) activa este perfil acá,
+        // nunca en el registro. Sin tiempo real (WebSockets/Reverb) a
+        // propósito — Delivery nunca usó broadcasting, la app sondea
+        // /courier/deliveries para detectar ofertas nuevas.
+        Route::get('/courier/status', [CourierController::class, 'status'])->name('courier.status');
+        Route::put('/courier/location', [CourierController::class, 'updateLocation'])
+            ->middleware('throttle:20,1,api.courier.location')
+            ->name('courier.location');
+        Route::get('/courier/profile', [CourierController::class, 'profile'])->name('courier.profile.show');
+        Route::post('/courier/profile', [CourierController::class, 'updateProfile'])
+            ->middleware('throttle:10,1,api.courier.profile.update')
+            ->name('courier.profile.update');
+        Route::post('/courier/profile/deactivate', [CourierController::class, 'deactivate'])->name('courier.profile.deactivate');
+        Route::post('/courier/profile/reactivate', [CourierController::class, 'reactivate'])->name('courier.profile.reactivate');
+
+        Route::get('/courier/deliveries', [CourierDeliveryController::class, 'index'])->name('courier.deliveries.index');
+        Route::get('/courier/deliveries/{delivery}', [CourierDeliveryController::class, 'show'])->name('courier.deliveries.show');
+        Route::post('/courier/deliveries/{delivery}/claim', [CourierDeliveryController::class, 'claim'])->name('courier.deliveries.claim');
+        Route::post('/courier/deliveries/{delivery}/reject-offer', [CourierDeliveryController::class, 'rejectOffer'])->name('courier.deliveries.reject-offer');
+        Route::post('/courier/deliveries/{delivery}/advance/{status}', [CourierDeliveryController::class, 'advance'])
+            ->whereIn('status', ['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'])
+            ->name('courier.deliveries.advance');
+        Route::post('/courier/deliveries/{delivery}/fail', [CourierDeliveryController::class, 'fail'])->name('courier.deliveries.fail');
+        Route::post('/courier/deliveries/{delivery}/incidents', [CourierDeliveryController::class, 'reportIncident'])->name('courier.deliveries.incidents.store');
+
+        Route::get('/courier/wallet', [CourierWalletController::class, 'index'])->name('courier.wallet');
 
         // Directorio de conductores (sección 3.4) — a diferencia del perfil
         // público puntual, este sí se deja atrás de un token (listar a
@@ -298,6 +347,20 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     // (routes/web.php: profiles.show vive fuera de cualquier grupo `auth`),
     // cualquiera con el enlace puede verlo, incluso sin cuenta.
     Route::get('/profiles/{user:public_id}', [PublicProfileController::class, 'show'])->name('profiles.show');
+});
+
+// API externa de Delivery (vertical Delivery, negocios B2B) — separada de
+// /api/v1 arriba (esa es para la app móvil de pasajeros, usuarios con
+// sesión Sanctum): acá quien llama es un negocio externo autenticado con
+// su propia API-key (header X-Api-Key, ver EnsureValidBusinessApiKey), sin
+// cuenta de app ni sesión. Ver docs/openapi/delivery-api.yaml para el
+// contrato completo.
+Route::prefix('external/v1')->name('api.external.')->middleware(['business_api_key', 'throttle:business-api'])->group(function () {
+    Route::get('/deliveries', [ExternalDeliveryController::class, 'index'])->name('deliveries.index');
+    Route::post('/deliveries', [ExternalDeliveryController::class, 'store'])->name('deliveries.store');
+    Route::get('/deliveries/{delivery:public_id}', [ExternalDeliveryController::class, 'show'])->name('deliveries.show');
+    Route::post('/deliveries/{delivery:public_id}/cancel', [ExternalDeliveryController::class, 'cancel'])->name('deliveries.cancel');
+    Route::post('/quotes', [ExternalDeliveryQuoteController::class, 'store'])->name('quotes.store');
 });
 
 // Webhook entrante de WhatsApp Cloud API (pedido explícito del usuario): sin
