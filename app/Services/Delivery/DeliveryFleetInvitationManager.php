@@ -7,6 +7,7 @@ use App\Models\DeliveryFleet;
 use App\Models\DeliveryFleetInvitation;
 use App\Models\DeliveryFleetMember;
 use App\Models\User;
+use App\Notifications\DeliveryFleetInvitationPushNotification;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -16,7 +17,6 @@ use Illuminate\Validation\ValidationException;
  * versión no tiene plan de cupos, auto-aceptación, anti-captura de
  * cooperativa ni "recomendar mi flota" (simplificación explícita del plan
  * — ninguna de esas reglas de pasajeros aplica a Delivery en esta ronda).
- * Sin notificación push todavía (se puede sumar después sin romper nada).
  */
 class DeliveryFleetInvitationManager
 {
@@ -37,7 +37,7 @@ class DeliveryFleetInvitationManager
             throw ValidationException::withMessages(['courier_user_id' => 'Ya hay una invitación pendiente entre estas dos cuentas.']);
         }
 
-        return DeliveryFleetInvitation::query()->create([
+        $invitation = DeliveryFleetInvitation::query()->create([
             'delivery_fleet_id' => $fleet->id,
             'courier_user_id' => $courierUserId,
             'invited_by' => $invitedByUserId,
@@ -45,6 +45,18 @@ class DeliveryFleetInvitationManager
             'message' => $message,
             'status' => 'pending',
         ]);
+
+        // A quién le toca responder es quien se entera — el motorizado si
+        // invitó el negocio, o el dueño de la flota si fue el motorizado
+        // quien pidió unirse (pedido explícito del usuario: antes esta
+        // invitación se creaba sin avisarle a nadie).
+        $recipient = $invitation->initiatedByCourier()
+            ? $fleet->business->user
+            : User::find($courierUserId);
+
+        $recipient?->notify(new DeliveryFleetInvitationPushNotification($invitation));
+
+        return $invitation;
     }
 
     /**

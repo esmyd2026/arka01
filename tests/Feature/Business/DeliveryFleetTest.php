@@ -8,7 +8,9 @@ use App\Models\DeliveryFleet;
 use App\Models\DeliveryFleetInvitation;
 use App\Models\DeliveryFleetMember;
 use App\Models\User;
+use App\Notifications\DeliveryFleetInvitationPushNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
@@ -51,6 +53,30 @@ class DeliveryFleetTest extends TestCase
             'initiated_by' => 'business',
             'status' => 'pending',
         ]);
+    }
+
+    public function test_inviting_a_courier_notifies_them(): void
+    {
+        Notification::fake();
+
+        $business = $this->approvedBusiness();
+        $courier = $this->courier();
+
+        $this->actingAs($business->user)->post(route('business.fleet.invite'), ['invite_code' => $courier->invite_code]);
+
+        Notification::assertSentTo($courier->user, DeliveryFleetInvitationPushNotification::class);
+    }
+
+    public function test_a_courier_requesting_to_join_notifies_the_business(): void
+    {
+        Notification::fake();
+
+        $business = $this->approvedBusiness();
+        $courier = $this->courier();
+
+        $this->actingAs($courier->user)->post(route('courier.fleets.request-to-join'), ['business_id' => $business->id]);
+
+        Notification::assertSentTo($business->user, DeliveryFleetInvitationPushNotification::class);
     }
 
     public function test_inviting_an_unknown_invite_code_fails_validation(): void
