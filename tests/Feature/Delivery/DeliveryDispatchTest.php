@@ -185,7 +185,80 @@ class DeliveryDispatchTest extends TestCase
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
         $this->assertNull($delivery->courier_user_id);
         $this->assertSame('searching_courier', $delivery->status);
+        // Pedido explícito del usuario ("que no deje de buscar... que diga
+        // no conseguimos"): queda marcado para que la pantalla del negocio
+        // ofrezca ampliar la búsqueda, en vez de quedar en silencio.
+        $this->assertNotNull($delivery->fresh()->pool_exhausted_at);
         Queue::assertNotPushed(ExpireDeliveryOffer::class);
+    }
+
+    public function test_rejecting_the_last_candidate_marks_the_pool_as_exhausted(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $onlyCourier = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $this->actingAs($onlyCourier->user)->post(route('courier.deliveries.reject-offer', $delivery))->assertRedirect();
+
+        $this->assertNotNull($delivery->fresh()->pool_exhausted_at);
+    }
+
+    public function test_business_can_expand_search_to_public_pool_after_fleet_is_exhausted(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertNull($delivery->courier_user_id);
+        $this->assertNotNull($delivery->pool_exhausted_at);
+
+        // Motorizado aprobado, mismo país, SIN pertenecer a la flota del
+        // negocio — solo "Buscar en motorizados públicos" debería ofrecerle.
+        $publicCourier = CourierProfile::factory()->create(['current_lat' => -0.1810, 'current_lng' => -78.4680]);
+
+        $this->actingAs($business->user)
+            ->post(route('business.deliveries.expand-search', $delivery), ['pool' => 'public'])
+            ->assertRedirect();
+
+        $delivery->refresh();
+        $this->assertSame($publicCourier->user_id, $delivery->courier_user_id);
+        $this->assertSame('public', $delivery->dispatch_pool);
+        $this->assertNull($delivery->pool_exhausted_at);
+    }
+
+    public function test_business_can_expand_search_to_cooperative_pool_after_fleet_is_exhausted(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $cooperative = \App\Models\DeliveryCooperative::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Cooperativa Centro',
+        ]);
+        $cooperative->forceFill(['status' => 'approved'])->save();
+        $cooperativeCourier = CourierProfile::factory()->create(['current_lat' => -0.1810, 'current_lng' => -78.4680]);
+        \App\Models\DeliveryCooperativeMembership::query()->create([
+            'delivery_cooperative_id' => $cooperative->id,
+            'courier_user_id' => $cooperativeCourier->user_id,
+            'status' => 'accepted',
+            'invited_by_user_id' => $cooperative->user_id,
+            'responded_at' => now(),
+        ]);
+
+        $this->actingAs($business->user)
+            ->post(route('business.deliveries.expand-search', $delivery), ['pool' => 'cooperative'])
+            ->assertRedirect();
+
+        $delivery->refresh();
+        $this->assertSame($cooperativeCourier->user_id, $delivery->courier_user_id);
+        $this->assertSame('cooperative', $delivery->dispatch_pool);
     }
 
     public function test_a_courier_out_of_range_is_not_offered_automatically(): void

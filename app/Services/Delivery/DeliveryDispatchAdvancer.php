@@ -4,18 +4,24 @@ namespace App\Services\Delivery;
 
 use App\Jobs\ExpireDeliveryOffer;
 use App\Models\Delivery;
-use App\Models\User;
+use App\Notifications\DeliveryPoolExhaustedPushNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Despacho secuencial de una entrega (vertical Delivery, Fase 6) — calco
- * recortado de App\Services\RideDispatchAdvancer, sin cooperativa todavía
- * (ver DeliveryDispatchCandidates) y sin notificación push/WhatsApp
- * (simplificación explícita del plan — se puede sumar después sin romper
- * nada). Mientras el motorizado actual (`courier_user_id`) tiene su turno,
- * el estado sigue en 'searching_courier' — recién pasa a 'courier_assigned'
- * cuando ACEPTA (ver CourierDeliveryController::claim()).
+ * recortado de App\Services\RideDispatchAdvancer. Mientras el motorizado
+ * actual (`courier_user_id`) tiene su turno, el estado sigue en
+ * 'searching_courier' — recién pasa a 'courier_assigned' cuando ACEPTA (ver
+ * CourierDeliveryController::claim()).
+ *
+ * Tres bolsas posibles (`dispatch_pool`, pedido explícito del usuario: "que
+ * no deje de buscar... debería buscar también en cooperativa o público"):
+ * siempre arranca en 'fleet'; si se agota sin encontrar a nadie, NUNCA pasa
+ * sola a 'cooperative'/'public' — se avisa al negocio (ver
+ * DeliveryPoolExhaustedPushNotification) y queda esperando que el negocio
+ * mismo decida ampliar la búsqueda (expandSearch()) o simplemente dejarla
+ * abierta para que alguien de su flota la reclame a mano.
  */
 class DeliveryDispatchAdvancer
 {
@@ -42,12 +48,67 @@ class DeliveryDispatchAdvancer
             $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
         );
 
+        $delivery->update(['dispatch_pool' => 'fleet']);
+
         if (empty($candidates)) {
+            self::markPoolExhausted($delivery);
+
             return;
         }
 
         $firstCourierId = array_shift($candidates);
         self::offerTo($delivery, $firstCourierId, $candidates);
+    }
+
+    /**
+     * El negocio decide ampliar la búsqueda a una bolsa más amplia tras
+     * agotarse la flota — nunca automático (ver nota de clase). Reemplaza
+     * cualquier oferta pendiente de la bolsa anterior por una cadena nueva
+     * en la bolsa elegida.
+     */
+    public static function expandSearch(Delivery $delivery, string $pool): void
+    {
+        if (! in_array($pool, ['cooperative', 'public'], true)) {
+            return;
+        }
+
+        $delivery->loadMissing('deliveryFleet.business.user', 'business.user');
+        $businessOwner = $delivery->deliveryFleet?->business?->user ?? $delivery->business->user;
+
+        $candidates = $pool === 'cooperative'
+            ? DeliveryDispatchCandidates::forCooperativePool(
+                $businessOwner, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
+                $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+            )
+            : DeliveryDispatchCandidates::forPublicPool(
+                $businessOwner, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
+                $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+            );
+
+        $delivery->update(['dispatch_pool' => $pool, 'pool_exhausted_at' => null]);
+
+        $delivery->events()->create([
+            'event' => 'search_expanded',
+            'caused_by_user_id' => null,
+            'meta' => ['pool' => $pool, 'candidates_found' => count($candidates)],
+        ]);
+
+        if (empty($candidates)) {
+            self::markPoolExhausted($delivery);
+
+            return;
+        }
+
+        $firstCourierId = array_shift($candidates);
+        self::offerTo($delivery, $firstCourierId, $candidates);
+    }
+
+    private static function markPoolExhausted(Delivery $delivery): void
+    {
+        $delivery->update(['courier_user_id' => null, 'offer_candidate_ids' => null, 'current_offer_expires_at' => null, 'pool_exhausted_at' => now()]);
+
+        $delivery->loadMissing('business.user');
+        $delivery->business->user->notify(new DeliveryPoolExhaustedPushNotification($delivery));
     }
 
     /**
@@ -70,7 +131,6 @@ class DeliveryDispatchAdvancer
             }
 
             $previousCourierId = $delivery->courier_user_id;
-            $fleet = $delivery->deliveryFleet;
             $remaining = $delivery->offer_candidate_ids ?? [];
 
             $nextCourierId = null;
@@ -78,8 +138,8 @@ class DeliveryDispatchAdvancer
             while (! empty($remaining)) {
                 $candidateId = array_shift($remaining);
 
-                if ($fleet && DeliveryDispatchCandidates::isStillEligible(
-                    $candidateId, $fleet, $fleet->business->user,
+                if (DeliveryDispatchCandidates::isStillEligible(
+                    $candidateId,
                     (float) $delivery->origin_lat, (float) $delivery->origin_lng,
                     $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
                 )) {
@@ -100,9 +160,11 @@ class DeliveryDispatchAdvancer
             ]);
 
             if ($nextCourierId === null) {
-                // Nadie más elegible: queda abierta para reclamo manual,
-                // mismo criterio que la Fase 5.
-                $delivery->update(['courier_user_id' => null, 'offer_candidate_ids' => null, 'current_offer_expires_at' => null]);
+                // Nadie más elegible en esta bolsa: queda abierta para
+                // reclamo manual, y se avisa al negocio (ver
+                // markPoolExhausted()) — nunca pasa sola a cooperativa o
+                // público, eso lo decide el negocio.
+                self::markPoolExhausted($delivery);
 
                 return;
             }

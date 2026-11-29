@@ -228,6 +228,39 @@ components:
           type: number
           format: float
           nullable: true
+        external_order_number:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Número de pedido de SU sistema (ej. Piqueo) — nunca el id interno de Arka01. Viaja de vuelta en la respuesta y en cada webhook para que pueda correlacionarlo.
+        order_total:
+          type: number
+          format: float
+          nullable: true
+          description: Lo que vale el pedido (productos), informativo — nunca lo que Arka01 cobra por el envío (eso es `price`, calculado por la cotización).
+        order_items:
+          type: array
+          nullable: true
+          maxItems: 50
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+                maxLength: 150
+              quantity:
+                type: number
+                nullable: true
+              notes:
+                type: string
+                nullable: true
+                maxLength: 255
+        notes:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: Notas generales del pedido (ej. "tocar el timbre dos veces"), separado de `package_description`.
 
     CreateQuoteRequest:
       type: object
@@ -271,11 +304,29 @@ components:
           nullable: true
         recipient_name:
           type: string
+        external_order_number:
+          type: string
+          nullable: true
+        order_total:
+          type: number
+          nullable: true
+        order_items:
+          type: array
+          nullable: true
+          items:
+            type: object
+        notes:
+          type: string
+          nullable: true
         distance_km:
           type: number
         price:
           type: number
           nullable: true
+        tracking_url:
+          type: string
+          format: uri
+          description: Enlace público de seguimiento (válido 24h) — sin login, muestra el estado y, mientras está en camino, la ubicación en vivo del motorizado.
         courier:
           type: object
           nullable: true
@@ -284,6 +335,14 @@ components:
               type: string
             phone:
               type: string
+        failure_reason:
+          type: string
+          nullable: true
+          description: Solo tiene valor cuando `status` es `delivery_failed`.
+        cancellation_reason:
+          type: string
+          nullable: true
+          description: Solo tiene valor cuando `status` es `cancelled`.
         created_at:
           type: string
           format: date-time
@@ -360,18 +419,37 @@ x-webhooks:
     No es un endpoint que el negocio llame, es lo que Arka01 llama en el
     sistema del negocio; se documenta acá porque es parte del mismo
     contrato de integración.
+  events: >
+    Uno por cada valor de DeliveryStatus (ver arriba): `searching_courier`,
+    `courier_assigned`, `to_pickup`, `arrived_pickup`, `picked_up`,
+    `in_transit`, `arrived_destination`, `delivered`, `cancelled`,
+    `delivery_failed`. Se dispara uno por cada cambio de estado, en el
+    momento en que ocurre — no hay que pedirlo. Por defecto el endpoint
+    queda suscrito a todos (ver `events` al crearlo en `/negocio/webhooks`
+    para limitarlo a un subconjunto).
   request:
     headers:
       X-Webhook-Signature: "sha256=<hmac-sha256 del body crudo con el secret del endpoint>"
       X-Webhook-Event: "<uno de los valores de DeliveryStatus>"
-    body:
+  body:
       event: "delivered"
       delivery:
         public_id: "uuid"
+        external_order_number: "PIQ-10293"
         status: "delivered"
         recipient_name: "Juan Pérez"
-        courier_assigned: true
+        courier:
+          name: "Carlos Andrade"
+          phone: "0991234567"
+        failure_reason: null
+        cancellation_reason: null
+        tracking_url: "https://tu-dominio-arka01.com/entregas/seguir/uuid?signature=..."
       occurred_at: "2026-10-06T14:00:00+00:00"
+  body_on_failure: >
+    En `delivery_failed` y `cancelled`, `failure_reason`/`cancellation_reason`
+    traen el motivo en texto libre (el resto queda null) — para los demás
+    eventos ambos campos llegan null. `courier` es null mientras la entrega
+    sigue en `searching_courier` (todavía no se le asignó nadie).
   verification: >
     Recalcule `hash_hmac('sha256', $rawBody, $suSecret)` y compárelo con el
     header X-Webhook-Signature (sin el prefijo `sha256=`) usando una

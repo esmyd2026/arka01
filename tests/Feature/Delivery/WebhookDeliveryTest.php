@@ -8,6 +8,7 @@ use App\Models\BusinessWebhookEndpoint;
 use App\Models\Delivery;
 use App\Models\User;
 use App\Models\WebhookDelivery;
+use App\Services\Delivery\DeliveryLifecycle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -133,6 +134,30 @@ class WebhookDeliveryTest extends TestCase
         ]);
         $log = WebhookDelivery::query()->firstOrFail();
         $this->assertFalse($log->wasSuccessful());
+    }
+
+    public function test_a_failed_delivery_webhook_carries_the_reason_and_the_couriers_contact(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => BusinessWebhookEndpoint::generateSecret()]);
+        $courier = User::factory()->create(['name' => 'Carlos Andrade', 'phone' => '0991234567']);
+        $delivery = Delivery::factory()->for($business)->create(['status' => 'picked_up', 'courier_user_id' => $courier->id]);
+
+        app(DeliveryLifecycle::class)->fail($delivery, $courier, 'No contestó nadie en la dirección.');
+
+        Queue::assertPushed(DispatchWebhookDelivery::class, function (DispatchWebhookDelivery $job) use ($endpoint) {
+            if ($job->endpointId !== $endpoint->id || $job->event !== 'delivery_failed') {
+                return false;
+            }
+
+            $delivery = $job->payload['delivery'];
+
+            return $delivery['failure_reason'] === 'No contestó nadie en la dirección.'
+                && $delivery['cancellation_reason'] === null
+                && $delivery['courier'] === ['name' => 'Carlos Andrade', 'phone' => '0991234567'];
+        });
     }
 
     public function test_an_inactive_endpoint_is_skipped_by_the_job_without_logging(): void

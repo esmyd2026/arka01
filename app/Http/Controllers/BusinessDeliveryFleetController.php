@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CourierProfile;
 use App\Models\DeliveryFleetInvitation;
 use App\Models\DeliveryFleetMember;
+use App\Services\Delivery\CourierSearch;
 use App\Services\Delivery\DeliveryFleetInvitationManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,13 +16,31 @@ use Inertia\Response;
 /**
  * Flota de confianza de un negocio (vertical Delivery) — calco recortado
  * de FleetController: una sola flota por negocio en V1 (sin multi-flota
- * todavía, simplificación explícita del plan), sin buscador de nombre —
- * se invita por el código de invitación del motorizado (mismo dato que ya
- * usa Referral/Show.vue del lado de pasajeros).
+ * todavía, simplificación explícita del plan). El buscador por nombre/
+ * código (ver CourierSearch) reemplaza el "solo por código exacto"
+ * original — pedido explícito del usuario ("necesito que sea flexible").
  */
 class BusinessDeliveryFleetController extends Controller
 {
-    public function __construct(private readonly DeliveryFleetInvitationManager $invitationManager) {}
+    public function __construct(
+        private readonly DeliveryFleetInvitationManager $invitationManager,
+        private readonly CourierSearch $courierSearch,
+    ) {}
+
+    /**
+     * Mismo contrato que FleetController::searchDrivers() (lado
+     * pasajeros): q >= 2 caracteres, hasta 10 resultados, JSON para un
+     * buscador en vivo.
+     */
+    public function searchCouriers(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        $validated = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']]);
+
+        $results = $this->courierSearch->search($business->primaryDeliveryFleet(), $validated['q'], $request->user());
+
+        return response()->json(['couriers' => $results]);
+    }
 
     public function index(Request $request): Response
     {
@@ -45,11 +64,19 @@ class BusinessDeliveryFleetController extends Controller
         $business = $request->user()->business()->firstOrFail();
 
         $validated = $request->validate([
-            'invite_code' => ['required', 'string'],
+            // Uno de los dos: `courier_user_id` cuando se invita desde un
+            // resultado del buscador (ya identificado), `invite_code`
+            // cuando se escribe a mano el código que el motorizado
+            // comparte directamente (caso que no aparece en una búsqueda,
+            // ej. perfil recién activado).
+            'courier_user_id' => ['required_without:invite_code', 'integer'],
+            'invite_code' => ['required_without:courier_user_id', 'string'],
             'message' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $courierProfile = CourierProfile::query()->where('invite_code', $validated['invite_code'])->first();
+        $courierProfile = isset($validated['courier_user_id'])
+            ? CourierProfile::query()->where('user_id', $validated['courier_user_id'])->first()
+            : CourierProfile::query()->where('invite_code', $validated['invite_code'])->first();
 
         if (! $courierProfile) {
             throw ValidationException::withMessages(['invite_code' => 'No encontramos ningún motorizado con ese código.']);

@@ -9,6 +9,7 @@ use App\Services\Delivery\DeliveryLifecycle;
 use App\Services\Delivery\DeliveryQuoteCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 
 /**
@@ -38,13 +39,23 @@ class DeliveryController extends Controller
 
     public function show(Request $request, Delivery $delivery): JsonResponse
     {
-        $business = $this->ownedDelivery($request, $delivery);
+        $this->ownedDelivery($request, $delivery);
 
         $delivery->load('courier:id,name,phone', 'branch', 'events');
 
-        return response()->json($delivery);
+        return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)]);
     }
 
+    /**
+     * Pedido explícito del usuario (integración tipo Piqueo: "recibir el
+     * número de orden, nombre y teléfono del cliente, origen y destino con
+     * coordenadas, el total del pedido, detalle de productos con notas, el
+     * costo de envío, las notas... devolver un enlace para el seguimiento"):
+     * el contrato queda deliberadamente parecido al de cualquier plataforma
+     * de delivery de comida — el flujo interno (despacho, estados,
+     * webhooks) lo sigue decidiendo Arka01, esto solo amplía qué datos
+     * puede mandar y recibir un negocio externo.
+     */
     public function store(Request $request): JsonResponse
     {
         /** @var Business $business */
@@ -52,6 +63,10 @@ class DeliveryController extends Controller
         abort_unless($business->isApproved(), 403, 'El negocio debe estar aprobado para crear entregas.');
 
         $validated = $request->validate([
+            // Número de pedido del SISTEMA EXTERNO (ej. Piqueo) — nunca el
+            // id interno de Arka01, es lo que el negocio usa para
+            // correlacionar su propio pedido con esta entrega.
+            'external_order_number' => ['nullable', 'string', 'max:100'],
             'business_branch_id' => ['nullable', 'integer', Rule::exists('business_branches', 'id')->where('business_id', $business->id)],
             'origin_lat' => ['required_without:business_branch_id', 'numeric', 'between:-90,90'],
             'origin_lng' => ['required_without:business_branch_id', 'numeric', 'between:-180,180'],
@@ -63,6 +78,15 @@ class DeliveryController extends Controller
             'recipient_phone' => ['nullable', 'string', 'max:30'],
             'package_description' => ['nullable', 'string', 'max:255'],
             'package_weight_kg' => ['nullable', 'numeric', 'min:0'],
+            // Lo que vale el PEDIDO (comida/productos) — informativo, nunca
+            // lo que Arka01 cobra (eso sigue siendo `price`, el costo de
+            // envío calculado abajo).
+            'order_total' => ['nullable', 'numeric', 'min:0'],
+            'order_items' => ['nullable', 'array', 'max:50'],
+            'order_items.*.name' => ['required_with:order_items', 'string', 'max:150'],
+            'order_items.*.quantity' => ['nullable', 'numeric', 'min:0'],
+            'order_items.*.notes' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
         $fleet = $business->primaryDeliveryFleet();
@@ -88,7 +112,12 @@ class DeliveryController extends Controller
             'price' => $quote['total_price'],
         ], $business->user);
 
-        return response()->json($delivery, 201);
+        return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)], 201);
+    }
+
+    private function trackingUrl(Delivery $delivery): string
+    {
+        return URL::temporarySignedRoute('public.deliveries.track', now()->addHours(24), ['delivery' => $delivery->public_id]);
     }
 
     public function cancel(Request $request, Delivery $delivery): JsonResponse

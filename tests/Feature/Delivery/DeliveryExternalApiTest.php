@@ -124,6 +124,46 @@ class DeliveryExternalApiTest extends TestCase
         $this->assertDatabaseCount('deliveries', 0);
     }
 
+    public function test_a_valid_key_can_create_a_delivery_with_order_details_and_gets_a_tracking_url(): void
+    {
+        [, $plainTextKey] = $this->approvedBusinessWithKey();
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'external_order_number' => 'PIQ-10293',
+                'order_total' => 18.50,
+                'order_items' => [
+                    ['name' => 'Hamburguesa doble', 'quantity' => 2, 'notes' => 'Sin cebolla'],
+                    ['name' => 'Coca-Cola 500ml', 'quantity' => 1],
+                ],
+                'notes' => 'Tocar el timbre dos veces',
+            ])
+            ->assertCreated();
+
+        $response->assertJsonPath('external_order_number', 'PIQ-10293');
+        $response->assertJsonPath('order_total', '18.50');
+        $response->assertJsonCount(2, 'order_items');
+        $this->assertNotEmpty($response->json('tracking_url'));
+
+        $delivery = Delivery::query()->where('public_id', $response->json('public_id'))->firstOrFail();
+        $this->assertSame('PIQ-10293', $delivery->external_order_number);
+        $this->assertSame('Tocar el timbre dos veces', $delivery->notes);
+        $this->assertCount(2, $delivery->order_items);
+    }
+
+    public function test_showing_a_delivery_includes_a_tracking_url(): void
+    {
+        [, $plainTextKey] = $this->approvedBusinessWithKey();
+        $this->withHeaders(['X-Api-Key' => $plainTextKey])->postJson(route('api.external.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->firstOrFail();
+
+        $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->getJson(route('api.external.deliveries.show', $delivery->public_id))
+            ->assertOk()
+            ->assertJsonStructure(['tracking_url']);
+    }
+
     public function test_a_pending_business_cannot_create_a_delivery_via_api(): void
     {
         $business = Business::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Sin aprobar']);

@@ -987,6 +987,16 @@ onBeforeUnmount(() => {
                                         Pasarme a cliente
                                     </button>
 
+                                    <!-- Ser motorizado (vertical Delivery) es una CAPACIDAD, no un
+                                         rol excluyente (a diferencia de conductor arriba) — por eso
+                                         convive con cualquiera de los dos roles de arriba, sin un
+                                         "volver a cliente" equivalente: pausar se hace desde el
+                                         propio /motorizado/perfil. Pedido explícito del usuario:
+                                         mismo acceso fácil que ya tiene conductor. -->
+                                    <DropdownLink v-if="!isAdmin && !showCourierNav" :href="route('courier.profile.edit')">
+                                        Pasarme a motorizado
+                                    </DropdownLink>
+
                                     <DropdownLink :href="route('logout')" method="post" as="button" @click="resetStartupSplash">
                                         Cerrar sesión
                                     </DropdownLink>

@@ -49,7 +49,7 @@ function countryFor(countryCode) {
 // con ?tipo=cliente — ya declaró la intención en ese botón, no hace falta
 // volver a preguntarle el tipo de cuenta en el primer paso.
 const preselectedAccountType = new URLSearchParams(window.location.search).get('tipo');
-const validPreselection = ['cliente', 'conductor', 'cooperativa', 'negocio', 'cooperativa_delivery'].includes(preselectedAccountType) ? preselectedAccountType : '';
+const validPreselection = ['cliente', 'motorizado', 'conductor', 'cooperativa', 'negocio', 'cooperativa_delivery'].includes(preselectedAccountType) ? preselectedAccountType : '';
 
 // Trazabilidad de referidos (pedido explícito del usuario): quién compartió
 // el enlace que trajo a esta cuenta nueva — viaja oculto en el formulario,
@@ -126,7 +126,7 @@ const showsAccountExistsError = computed(
 // el numero de telefono"): SOLO para cliente — conductor/cooperativa siguen
 // el registro largo de siempre, sin tocarlo, porque necesitan datos que el
 // teléfono solo no cubre (ver QuickRegistrationController).
-const isQuickSignup = computed(() => form.account_type === 'cliente');
+const isQuickSignup = computed(() => form.account_type === 'cliente' || form.account_type === 'motorizado');
 const STEPS = computed(() => (isQuickSignup.value ? ['account_type', 'phone', 'code'] : ['account_type', 'name', 'email', 'phone', 'password']));
 const currentStep = ref(validPreselection ? 1 : 0);
 
@@ -251,6 +251,7 @@ async function requestQuickCode({ advance }) {
             country_code: form.country_code,
             phone_local: form.phone_local,
             email: form.email || null,
+            account_type: form.account_type,
         });
 
         quickCodeForm.phone = form.country_code + form.phone_local;
@@ -404,6 +405,23 @@ const submit = () => {
                         <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>
                         <span class="register-account-copy"><strong>Pasajero</strong><small>Crea tu flota y solicita viajes.</small></span>
                         <span v-if="form.account_type === 'cliente'" class="register-account-check">✓</span>
+                        <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
+                    </button>
+
+                    <!-- Motorizado individual (vertical Delivery) — a propósito
+                         usa el mismo registro RÁPIDO que Pasajero (sin
+                         "tantos datos" acá: vehículo/tarifa/documentos se
+                         piden después, al activar el perfil), nunca el largo
+                         de Conductor — ver isQuickSignup más abajo. -->
+                    <button
+                        type="button"
+                        class="register-account-option p-4 rounded-arka border-2 text-start transition"
+                        :class="form.account_type === 'motorizado' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="form.account_type = 'motorizado'"
+                    >
+                        <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path stroke-linecap="round" stroke-linejoin="round" d="M6 18V9l3-3h4l2 4h3a2 2 0 0 1 2 2v6"/></svg></span>
+                        <span class="register-account-copy"><strong>Motorizado</strong><small>Haz entregas para negocios y gana por cada envío.</small></span>
+                        <span v-if="form.account_type === 'motorizado'" class="register-account-check">✓</span>
                         <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
                     </button>
 

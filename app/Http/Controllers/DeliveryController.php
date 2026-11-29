@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Country;
 use App\Models\Delivery;
+use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryIncidentReporter;
 use App\Services\Delivery\DeliveryLifecycle;
 use App\Services\Delivery\DeliveryQuoteCalculator;
@@ -104,6 +105,28 @@ class DeliveryController extends Controller
         ], $request->user());
 
         return redirect()->route('business.deliveries.show', $delivery)->with('status', 'Entrega creada — ya está disponible para los motorizados de su flota.');
+    }
+
+    /**
+     * El negocio amplía la búsqueda a cooperativa o público tras agotarse
+     * su flota — pedido explícito del usuario ("que no deje de buscar...
+     * quiere buscar en público o en cooperativa"), nunca automático (ver
+     * DeliveryDispatchAdvancer).
+     */
+    public function expandSearch(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        if ($delivery->status !== 'searching_courier' || $delivery->pool_exhausted_at === null) {
+            return back()->with('status', 'Esta entrega ya no está esperando motorizado.');
+        }
+
+        $validated = $request->validate(['pool' => ['required', 'string', Rule::in(['cooperative', 'public'])]]);
+
+        DeliveryDispatchAdvancer::expandSearch($delivery, $validated['pool']);
+
+        return back()->with('status', 'Ampliando la búsqueda…');
     }
 
     public function cancel(Request $request, Delivery $delivery): RedirectResponse

@@ -17,7 +17,7 @@ const firstName = (usePage().props.auth.user.name ?? '').trim().split(/\s+/)[0] 
         <p class="text-sm text-arka-primary-bright font-medium mb-1">¡Bienvenido, {{ firstName }}!</p>
         <h2 class="text-lg font-medium text-arka-text mb-4">¿Qué tipo de cuenta necesita?</h2>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Link
                 :href="route('dashboard')"
                 class="p-4 rounded-arka border-2 border-arka-border hover:border-arka-primary hover:bg-arka-primary/10 text-start transition"
@@ -40,6 +40,23 @@ const firstName = (usePage().props.auth.user.name ?? '').trim().split(/\s+/)[0] 
                 </svg>
                 <p class="font-medium text-arka-text">Conductor</p>
                 <p class="text-xs text-arka-text-muted mt-0.5">Manejo mi propio vehículo y recibo carreras de mis clientes.</p>
+            </Link>
+
+            <!-- Motorizado (vertical Delivery) — mismo patrón que Conductor:
+                 la cuenta se crea igual (cliente), esto solo activa la
+                 capacidad adicional. Pedido explícito del usuario: "que
+                 entre en el mismo flujo de cliente como el de conductores". -->
+            <Link
+                :href="route('courier.profile.edit')"
+                class="p-4 rounded-arka border-2 border-arka-border hover:border-arka-primary hover:bg-arka-primary/10 text-start transition"
+            >
+                <svg class="h-7 w-7 text-arka-primary mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="6" cy="18" r="2.2" stroke-linecap="round" />
+                    <circle cx="18" cy="18" r="2.2" stroke-linecap="round" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18V9l3-3h4l2 4h3a2 2 0 0 1 2 2v6" />
+                </svg>
+                <p class="font-medium text-arka-text">Motorizado</p>
+                <p class="text-xs text-arka-text-muted mt-0.5">Hago entregas para negocios y gano por cada envío.</p>
             </Link>
         </div>
 

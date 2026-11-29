@@ -2,7 +2,9 @@
 
 namespace App\Services\Delivery;
 
+use App\Models\CourierProfile;
 use App\Models\Delivery;
+use App\Models\DeliveryCooperative;
 use App\Models\DeliveryFleet;
 use App\Models\User;
 use App\Services\Haversine;
@@ -12,13 +14,19 @@ use Illuminate\Support\Collection;
  * Candidatos elegibles para ofrecer una entrega, ordenados por cercanía real
  * al punto de recogida — calco recortado de App\Services\RideDispatchCandidates,
  * SIN SmartDispatchScorer (acá el orden es solo Haversine ascendente,
- * simplificación explícita del plan) y SIN bolsa de cooperativa todavía
- * (DeliveryCooperative existe desde la Fase 4, pero ninguna entrega la usa
- * como pool aún — se deja para una fase futura en vez de construir un
- * forCooperative() que hoy nadie llamaría).
+ * simplificación explícita del plan).
  *
- * Reusa User::isInSameCountryAs() tal cual para el mismo bloqueo de país que
- * ya existe del lado de pasajeros.
+ * Tres bolsas (pedido explícito del usuario: "que no deje de buscar...
+ * debería buscar también en cooperativa o público"):
+ * - `forFleet()`: la flota propia del negocio — siempre la primera, al
+ *   crear la entrega.
+ * - `forCooperativePool()`: cualquier motorizado afiliado a una cooperativa
+ *   de motorizados aprobada, del mismo país — el negocio la activa a mano
+ *   cuando se agota su flota (ver DeliveryDispatchAdvancer::expandSearch()).
+ * - `forPublicPool()`: cualquier motorizado aprobado de la plataforma,
+ *   mismo país — el negocio la activa a mano, nunca automático (es
+ *   deliberadamente una decisión suya, no todos quieren que cualquiera
+ *   reciba sus pedidos).
  */
 class DeliveryDispatchCandidates
 {
@@ -32,14 +40,57 @@ class DeliveryDispatchCandidates
         float $originLng,
         ?float $packageWeightKg = null,
     ): array {
-        return self::eligibleMembers($fleet, $businessOwner, $originLat, $originLng, $packageWeightKg)
-            ->sortBy(fn (User $courier) => Haversine::distanceKm(
-                $originLat, $originLng,
-                (float) $courier->courierProfile->current_lat, (float) $courier->courierProfile->current_lng,
-            ))
-            ->pluck('id')
-            ->values()
-            ->all();
+        return self::order(
+            self::fleetMembers($fleet, $businessOwner)
+                ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg)),
+            $originLat, $originLng,
+        );
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    public static function forCooperativePool(
+        User $businessOwner,
+        float $originLat,
+        float $originLng,
+        ?float $packageWeightKg = null,
+    ): array {
+        $courierIds = DeliveryCooperative::query()
+            ->where('status', 'approved')
+            ->whereNull('suspended_at')
+            ->with(['activeMemberships.courier.courierProfile'])
+            ->get()
+            ->flatMap(fn (DeliveryCooperative $cooperative) => $cooperative->activeMemberships)
+            ->pluck('courier')
+            ->filter()
+            ->unique('id')
+            ->filter(fn (User $courier) => $businessOwner->isInSameCountryAs($courier))
+            ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg));
+
+        return self::order($courierIds, $originLat, $originLng);
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    public static function forPublicPool(
+        User $businessOwner,
+        float $originLat,
+        float $originLng,
+        ?float $packageWeightKg = null,
+    ): array {
+        $courierIds = CourierProfile::query()
+            ->where('verification_status', 'approved')
+            ->whereNull('deactivated_at')
+            ->with('user')
+            ->get()
+            ->pluck('user')
+            ->filter()
+            ->filter(fn (User $courier) => $businessOwner->isInSameCountryAs($courier))
+            ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg));
+
+        return self::order($courierIds, $originLat, $originLng);
     }
 
     /**
@@ -47,17 +98,19 @@ class DeliveryDispatchCandidates
      * (DeliveryDispatchAdvancer) toma el siguiente candidato de una lista
      * armada al principio — hay que revalidar que siga elegible antes de
      * ofrecerle, no asumir que sigue igual que cuando se armó la lista.
+     * Válido para cualquiera de las tres bolsas: la elegibilidad individual
+     * (conectado, con capacidad, en rango, libre) no depende de cuál bolsa
+     * lo trajo.
      */
     public static function isStillEligible(
         int $courierUserId,
-        DeliveryFleet $fleet,
-        User $businessOwner,
         float $originLat,
         float $originLng,
         ?float $packageWeightKg = null,
     ): bool {
-        return self::eligibleMembers($fleet, $businessOwner, $originLat, $originLng, $packageWeightKg)
-            ->contains('id', $courierUserId);
+        $courier = User::with('courierProfile')->find($courierUserId);
+
+        return $courier && self::isEligible($courier, $originLat, $originLng, $packageWeightKg);
     }
 
     private const REASON_NO_MEMBERS = 'no_members';
@@ -96,7 +149,7 @@ class DeliveryDispatchCandidates
         float $originLng,
         ?float $packageWeightKg,
     ): string {
-        $members = self::activeMembers($fleet, $businessOwner);
+        $members = self::fleetMembers($fleet, $businessOwner);
 
         if ($members->isEmpty()) {
             return self::REASON_NO_MEMBERS;
@@ -125,7 +178,7 @@ class DeliveryDispatchCandidates
     }
 
     /** @return Collection<int, User> */
-    private static function activeMembers(DeliveryFleet $fleet, User $businessOwner): Collection
+    private static function fleetMembers(DeliveryFleet $fleet, User $businessOwner): Collection
     {
         return $fleet->activeMembers()
             ->where('requests_disabled', false)
@@ -135,19 +188,28 @@ class DeliveryDispatchCandidates
             ->filter(fn (?User $courier) => $courier && $businessOwner->isInSameCountryAs($courier));
     }
 
-    /** @return Collection<int, User> */
-    private static function eligibleMembers(
-        DeliveryFleet $fleet,
-        User $businessOwner,
-        float $originLat,
-        float $originLng,
-        ?float $packageWeightKg,
-    ): Collection {
-        return self::activeMembers($fleet, $businessOwner)
-            ->filter(fn (User $courier) => self::isConnected($courier)
-                && self::hasCapacity($courier, $packageWeightKg)
-                && ! self::isBusy($courier->id)
-                && $courier->courierProfile->isWithinRangeOf($originLat, $originLng));
+    private static function isEligible(User $courier, float $originLat, float $originLng, ?float $packageWeightKg): bool
+    {
+        return self::isConnected($courier)
+            && self::hasCapacity($courier, $packageWeightKg)
+            && ! self::isBusy($courier->id)
+            && $courier->courierProfile->isWithinRangeOf($originLat, $originLng);
+    }
+
+    /**
+     * @param  Collection<int, User>  $couriers
+     * @return array<int, int>
+     */
+    private static function order(Collection $couriers, float $originLat, float $originLng): array
+    {
+        return $couriers
+            ->sortBy(fn (User $courier) => Haversine::distanceKm(
+                $originLat, $originLng,
+                (float) $courier->courierProfile->current_lat, (float) $courier->courierProfile->current_lng,
+            ))
+            ->pluck('id')
+            ->values()
+            ->all();
     }
 
     private static function isConnected(User $courier): bool

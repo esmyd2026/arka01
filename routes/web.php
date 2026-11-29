@@ -70,6 +70,7 @@ use App\Http\Controllers\DeliveryCooperativeCourierController;
 use App\Http\Controllers\DeliveryCooperativeProfileController;
 use App\Http\Controllers\DeliveryQuoteController;
 use App\Http\Controllers\DriverBankAccountController;
+use App\Http\Controllers\CourierDirectoryController;
 use App\Http\Controllers\DriverDirectoryController;
 use App\Http\Controllers\DriverInvitationController;
 use App\Http\Controllers\DriverLocationController;
@@ -304,6 +305,9 @@ Route::middleware('auth')->group(function () {
             // criterio que sucursales: exige negocio aprobado porque ya es
             // "operar" (invitar/recibir motorizados), no completar el perfil.
             Route::get('/negocio/flota', [BusinessDeliveryFleetController::class, 'index'])->name('business.fleet.index');
+            Route::get('/negocio/flota/buscar-motorizados', [BusinessDeliveryFleetController::class, 'searchCouriers'])
+                ->middleware('throttle:30,1,business.fleet.search-couriers')
+                ->name('business.fleet.search-couriers');
             Route::post('/negocio/flota/invitar', [BusinessDeliveryFleetController::class, 'invite'])->name('business.fleet.invite');
             Route::delete('/negocio/flota/miembros/{member}', [BusinessDeliveryFleetController::class, 'removeMember'])->name('business.fleet.members.remove');
             Route::delete('/negocio/flota/invitaciones/{invitation}', [BusinessDeliveryFleetController::class, 'cancelInvitation'])->name('business.fleet.invitations.cancel');
@@ -325,6 +329,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/negocio/entregas/{delivery}/seguimiento', [DeliveryController::class, 'trackingLink'])->name('business.deliveries.tracking-link');
             Route::get('/negocio/entregas/{delivery}', [DeliveryController::class, 'show'])->name('business.deliveries.show');
             Route::post('/negocio/entregas/{delivery}/cancelar', [DeliveryController::class, 'cancel'])->name('business.deliveries.cancel');
+            Route::post('/negocio/entregas/{delivery}/ampliar-busqueda', [DeliveryController::class, 'expandSearch'])->name('business.deliveries.expand-search');
             // Incidencias, evidencia y devoluciones (vertical Delivery, Fase 6).
             Route::post('/negocio/entregas/{delivery}/incidencias', [DeliveryController::class, 'reportIncident'])->name('business.deliveries.incidents.store');
             Route::get('/negocio/entregas/{delivery}/foto-evidencia', [DeliveryController::class, 'proofPhoto'])->name('business.deliveries.proof-photo');
@@ -633,6 +638,11 @@ Route::middleware('auth')->group(function () {
     // puro, lo llama Directory/Index.vue por fetch() cada vez que cambia el
     // radio o el centro elegido en el mapa, ver DriverDirectoryController.
     Route::get('/conductores/cercanos', [DriverDirectoryController::class, 'nearby'])->name('directory.nearby');
+
+    // Directorio público de motorizados (vertical Delivery) — pedido
+    // explícito del usuario: "lista pública de motorizados, los que tienen
+    // mayor puntuación, mayor cantidad de envíos".
+    Route::get('/motorizados', [CourierDirectoryController::class, 'index'])->name('courier-directory.index');
 
     // "Mi plan" (sección 7 y 7.5): catálogo, plan vigente y cupo usado, para
     // cada rol por separado — un mismo usuario puede tener un plan de

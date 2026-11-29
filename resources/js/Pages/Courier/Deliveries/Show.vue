@@ -109,6 +109,16 @@ function submitIncident() {
                     <p><span class="text-arka-text-muted">Entregar en:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
                     <p v-if="delivery.package_description"><span class="text-arka-text-muted">Paquete:</span> <span class="text-arka-text">{{ delivery.package_description }}</span></p>
+                    <div v-if="delivery.order_items?.length">
+                        <span class="text-arka-text-muted">Pedido:</span>
+                        <ul class="mt-1 ms-4 list-disc text-arka-text">
+                            <li v-for="(item, index) in delivery.order_items" :key="index">
+                                {{ item.quantity ? `${item.quantity}x ` : '' }}{{ item.name }}
+                                <span v-if="item.notes" class="text-arka-text-muted"> — {{ item.notes }}</span>
+                            </li>
+                        </ul>
+                    </div>
+                    <p v-if="delivery.notes"><span class="text-arka-text-muted">Notas:</span> <span class="text-arka-text">{{ delivery.notes }}</span></p>
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
                     <p v-if="delivery.courier_wallet_entry">
                         <span class="text-arka-text-muted">{{ delivery.courier_wallet_entry.direction === 'platform_owes_courier' ? 'La plataforma le debe:' : 'Le debe a la plataforma:' }}</span>

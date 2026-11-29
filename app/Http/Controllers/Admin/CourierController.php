@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\CourierProfile;
+use App\Notifications\CourierVerificationResultPushNotification;
 use App\Services\Trust\CourierTrustIndexCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,8 +13,10 @@ use Inertia\Response;
 
 /**
  * Verificación de motorizados (vertical Delivery) — calco recortado de
- * Admin\DriverVerificationController: sin categorías públicas ni
- * notificación push todavía (simplificación explícita del plan).
+ * Admin\DriverVerificationController: sin categorías públicas todavía
+ * (simplificación explícita del plan). La notificación push sí se agregó
+ * (ver CourierVerificationResultPushNotification) — pedido explícito del
+ * usuario.
  */
 class CourierController extends Controller
 {
@@ -59,6 +62,8 @@ class CourierController extends Controller
             'verified_by' => $request->user()->id,
         ]);
 
+        $courierProfile->user->notify(new CourierVerificationResultPushNotification($courierProfile, approved: true));
+
         return back()->with('status', 'Motorizado aprobado.');
     }
 
@@ -73,6 +78,8 @@ class CourierController extends Controller
             'verified_by' => $request->user()->id,
             'is_available' => false,
         ]);
+
+        $courierProfile->user->notify(new CourierVerificationResultPushNotification($courierProfile, approved: false));
 
         return back()->with('status', 'Verificación de motorizado rechazada.');
     }

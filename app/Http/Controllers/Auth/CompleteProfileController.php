@@ -41,6 +41,14 @@ class CompleteProfileController extends Controller
             'profile_name_completed_at' => now(),
         ])->save();
 
+        // Quien eligió "Motorizado" en el paso de tipo de cuenta
+        // (Register.vue) sigue el mismo registro rápido que Pasajero —
+        // esto es lo único que cambia: a dónde va apenas termina (ver
+        // QuickRegistrationController::sendCode()).
+        if ($request->session()->pull('quick_signup_intent') === 'motorizado') {
+            return redirect()->route('courier.profile.edit');
+        }
+
         return redirect(RouteServiceProvider::HOME);
     }
 }

@@ -112,6 +112,13 @@ async function destroyBranch(branch) {
                             <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Motorizados de confianza invitados</span>
                         </span>
                     </Link>
+                    <Link :href="route('courier-directory.index')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
+                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="route" /></span></span>
+                        <span class="min-w-0 flex-1">
+                            <strong class="block text-base text-arka-text">Buscar motorizados</strong>
+                            <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Directorio público por confianza y entregas</span>
+                        </span>
+                    </Link>
                     <Link :href="route('business.wallet')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
                         <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="wallet" /></span></span>
                         <span class="min-w-0 flex-1">

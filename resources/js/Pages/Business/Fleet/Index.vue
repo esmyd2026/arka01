@@ -1,11 +1,14 @@
 <script setup>
+import { ref } from 'vue';
 import { useForm, router, Head, Link } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
+import SecondaryButton from '@/Components/SecondaryButton.vue';
 import DangerButton from '@/Components/DangerButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
+import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 
 const props = defineProps({
@@ -14,6 +17,59 @@ const props = defineProps({
 });
 
 const inviteForm = useForm({ invite_code: '', message: '' });
+
+// Buscador flexible (nombre, apellido, usuario o código) — pedido
+// explícito del usuario ("necesito que sea flexible... autocomplete"),
+// calco del buscador de conductores (Components/FleetRoster.vue).
+const searchTerm = ref('');
+const searchResults = ref([]);
+const searching = ref(false);
+const lastSearchedTerm = ref('');
+const invitingUserId = ref(null);
+let searchTimeout = null;
+
+async function fetchSearchResults(term) {
+    searching.value = true;
+    try {
+        const { data } = await window.axios.get(route('business.fleet.search-couriers'), { params: { q: term } });
+        searchResults.value = data.couriers;
+        lastSearchedTerm.value = term;
+    } finally {
+        searching.value = false;
+    }
+}
+
+function runSearch() {
+    clearTimeout(searchTimeout);
+    if (searchTerm.value.trim().length < 2) {
+        searchResults.value = [];
+        lastSearchedTerm.value = '';
+        return;
+    }
+    searchTimeout = setTimeout(() => fetchSearchResults(searchTerm.value), 300);
+}
+
+function inviteFromSearch(courier) {
+    invitingUserId.value = courier.user_id;
+    router.post(
+        route('business.fleet.invite'),
+        { courier_user_id: courier.user_id },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                invitingUserId.value = null;
+                // Refresca el estado (member/pending) de los resultados ya
+                // listados, sin perder lo que se estaba buscando.
+                if (searchTerm.value.trim().length >= 2) fetchSearchResults(searchTerm.value);
+            },
+        },
+    );
+}
+
+const showNotFound = () =>
+    !searching.value && searchTerm.value.trim().length >= 2 && lastSearchedTerm.value === searchTerm.value && searchResults.value.length === 0;
+
+const STATUS_LABEL = { member: 'Ya está en tu flota', pending: 'Invitación pendiente' };
 
 // Billetera de pagos Delivery — cuánto le paga este negocio a los
 // motorizados de su flota por km (nunca CourierProfile.rate_per_km, que es
@@ -66,21 +122,61 @@ async function rejectJoinRequest(invitation) {
 
         <div class="py-12">
             <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
-                    <h3 class="text-lg font-medium text-arka-text mb-4">Invitar motorizado</h3>
-                    <form @submit.prevent="submitInvite" class="space-y-4">
-                        <div>
-                            <InputLabel value="Código de invitación del motorizado" />
-                            <TextInput class="mt-1 block w-full" v-model="inviteForm.invite_code" required />
-                            <InputError class="mt-1" :message="inviteForm.errors.invite_code" />
-                            <p class="mt-1 text-xs text-arka-text-muted">Pídale al motorizado su código — está en su perfil.</p>
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">
+                    <h3 class="text-lg font-medium text-arka-text">Invitar motorizado</h3>
+                    <div>
+                        <InputLabel value="Buscar por nombre, usuario o código" />
+                        <TextInput class="mt-1 block w-full" v-model="searchTerm" placeholder="Ej. Juan Pérez, jperez o FMRQWYPF" @input="runSearch" />
+                        <p class="mt-1 text-xs text-arka-text-muted">Solo aparecen motorizados ya aprobados por el admin.</p>
+                    </div>
+
+                    <p v-if="searching" class="text-sm text-arka-text-muted">Buscando…</p>
+
+                    <div v-else-if="searchResults.length" class="space-y-2">
+                        <div v-for="courier in searchResults" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
+                            <div class="min-w-0">
+                                <p class="text-arka-text font-medium truncate">{{ courier.name }}</p>
+                                <p class="text-sm text-arka-text-muted">
+                                    {{ courier.vehicle_type }}
+                                    <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
+                                </p>
+                                <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
+                            </div>
+                            <PrimaryButton
+                                v-if="courier.status === 'not_invited'"
+                                size="sm"
+                                :disabled="invitingUserId === courier.user_id"
+                                @click="inviteFromSearch(courier)"
+                            >
+                                {{ invitingUserId === courier.user_id ? 'Invitando…' : 'Invitar' }}
+                            </PrimaryButton>
+                            <span v-else class="shrink-0 text-xs text-arka-text-muted">{{ STATUS_LABEL[courier.status] }}</span>
                         </div>
-                        <div>
-                            <InputLabel value="Mensaje (opcional)" />
-                            <TextInput class="mt-1 block w-full" v-model="inviteForm.message" />
-                        </div>
-                        <PrimaryButton :disabled="inviteForm.processing">Invitar</PrimaryButton>
-                    </form>
+                    </div>
+
+                    <p v-else-if="showNotFound()" class="text-sm text-arka-text-muted">
+                        No encontramos ningún motorizado con ese dato. Si ya tiene cuenta y perfil aprobado, pedile su código de
+                        invitación y usá la opción de abajo.
+                    </p>
+
+                    <details class="pt-2">
+                        <summary class="cursor-pointer text-sm text-arka-primary hover:text-arka-primary-bright">
+                            ¿Tenés el código del motorizado? Invitalo directo
+                        </summary>
+                        <form @submit.prevent="submitInvite" class="mt-4 space-y-4">
+                            <div>
+                                <InputLabel value="Código de invitación del motorizado" />
+                                <TextInput class="mt-1 block w-full" v-model="inviteForm.invite_code" required />
+                                <InputError class="mt-1" :message="inviteForm.errors.invite_code" />
+                                <p class="mt-1 text-xs text-arka-text-muted">Pídale al motorizado su código — está en su perfil.</p>
+                            </div>
+                            <div>
+                                <InputLabel value="Mensaje (opcional)" />
+                                <TextInput class="mt-1 block w-full" v-model="inviteForm.message" />
+                            </div>
+                            <PrimaryButton :disabled="inviteForm.processing">Invitar</PrimaryButton>
+                        </form>
+                    </details>
                 </div>
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">

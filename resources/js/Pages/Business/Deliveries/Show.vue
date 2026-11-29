@@ -88,6 +88,20 @@ async function requestReturn() {
     if (! (await confirmDialog('¿Pedir la devolución de esta entrega al negocio?'))) return;
     returnForm.post(route('business.deliveries.request-return', props.delivery.id));
 }
+
+// Ampliar búsqueda (pedido explícito del usuario: "que no deje de buscar...
+// quiere buscar en público o en cooperativa") — solo aparece cuando la
+// flota propia ya se agotó sin encontrar a nadie (pool_exhausted_at), nunca
+// automático: lo decide el negocio tocando uno de estos dos botones.
+const expandingPool = ref(null);
+
+function expandSearch(pool) {
+    expandingPool.value = pool;
+    useForm({ pool }).post(route('business.deliveries.expand-search', props.delivery.id), {
+        preserveScroll: true,
+        onFinish: () => (expandingPool.value = null),
+    });
+}
 </script>
 
 <template>
@@ -111,13 +125,44 @@ async function requestReturn() {
                     <p v-if="delivery.failure_reason" class="mt-1 text-xs text-arka-danger">Motivo del fallo: {{ delivery.failure_reason }}</p>
                 </div>
 
+                <!-- Flota agotada sin encontrar a nadie (pedido explícito del
+                     usuario: "que no deje de buscar") — la entrega sigue
+                     abierta para que alguien de la flota la reclame a mano
+                     mientras tanto; esto ofrece ampliar la búsqueda. -->
+                <div v-if="delivery.status === 'searching_courier' && delivery.pool_exhausted_at" class="p-4 rounded-arka bg-arka-warning/10 border border-arka-warning/30">
+                    <p class="text-sm font-medium text-arka-warning">No encontramos un motorizado disponible en tu flota.</p>
+                    <p class="mt-1 text-xs text-arka-text-muted">
+                        Sigue abierta por si alguien de tu flota se conecta y la reclama a mano. También podés ampliar la búsqueda:
+                    </p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <SecondaryButton :disabled="expandingPool !== null" @click="expandSearch('cooperative')">
+                            {{ expandingPool === 'cooperative' ? 'Buscando…' : 'Buscar en cooperativas' }}
+                        </SecondaryButton>
+                        <SecondaryButton :disabled="expandingPool !== null" @click="expandSearch('public')">
+                            {{ expandingPool === 'public' ? 'Buscando…' : 'Buscar en motorizados públicos' }}
+                        </SecondaryButton>
+                    </div>
+                </div>
+
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">
                     <p><span class="text-arka-text-muted">Origen:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Destino:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
                     <p v-if="delivery.package_description"><span class="text-arka-text-muted">Paquete:</span> <span class="text-arka-text">{{ delivery.package_description }}</span></p>
+                    <p v-if="delivery.external_order_number"><span class="text-arka-text-muted">N° de pedido:</span> <span class="text-arka-text">{{ delivery.external_order_number }}</span></p>
+                    <div v-if="delivery.order_items?.length">
+                        <span class="text-arka-text-muted">Pedido:</span>
+                        <ul class="mt-1 ms-4 list-disc text-arka-text">
+                            <li v-for="(item, index) in delivery.order_items" :key="index">
+                                {{ item.quantity ? `${item.quantity}x ` : '' }}{{ item.name }}
+                                <span v-if="item.notes" class="text-arka-text-muted"> — {{ item.notes }}</span>
+                            </li>
+                        </ul>
+                    </div>
+                    <p v-if="delivery.order_total != null"><span class="text-arka-text-muted">Total del pedido:</span> <span class="text-arka-text">{{ formatCurrency(delivery.order_total, country) }}</span></p>
+                    <p v-if="delivery.notes"><span class="text-arka-text-muted">Notas:</span> <span class="text-arka-text">{{ delivery.notes }}</span></p>
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
-                    <p v-if="delivery.price != null"><span class="text-arka-text-muted">Precio:</span> <span class="text-arka-text">{{ formatCurrency(delivery.price, country) }}</span></p>
+                    <p v-if="delivery.price != null"><span class="text-arka-text-muted">Costo de envío:</span> <span class="text-arka-text">{{ formatCurrency(delivery.price, country) }}</span></p>
                     <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span></p>
                     <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
                     <p v-if="delivery.courier"><span class="text-arka-text-muted">Motorizado:</span> <span class="text-arka-text">{{ delivery.courier.full_name }}</span></p>

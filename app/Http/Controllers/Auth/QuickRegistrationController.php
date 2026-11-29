@@ -61,7 +61,16 @@ class QuickRegistrationController extends Controller
             // WhatsApp no funciona — nunca reemplaza al teléfono como dato
             // principal de este registro.
             'email' => ['nullable', 'string', 'email', 'max:255'],
+            // Pedido explícito del usuario: "Motorizado" entra por el mismo
+            // registro rápido que Pasajero (nunca el largo de Conductor),
+            // nada más que esto cambia a dónde se redirige al terminar — ver
+            // CompleteProfileController::store().
+            'account_type' => ['nullable', 'string', Rule::in(['cliente', 'motorizado'])],
         ]);
+
+        if (($validated['account_type'] ?? 'cliente') === 'motorizado') {
+            session(['quick_signup_intent' => 'motorizado']);
+        }
 
         $phone = $validated['country_code'].$validated['phone_local'];
         $email = $validated['email'] ?? null;
