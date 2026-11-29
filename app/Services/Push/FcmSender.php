@@ -72,7 +72,22 @@ class FcmSender
                         // timbre de una carrera nueva" tiene que despertar el
                         // teléfono, no esperar el próximo barrido de batería
                         // de Android/iOS).
-                        'android' => ['priority' => 'high'],
+                        //
+                        // 'channel_id' es imprescindible: con la app en
+                        // segundo plano o cerrada, es Android (no Flutter)
+                        // quien pinta esta notificación directo desde este
+                        // payload — sin indicarle el canal, cae en uno
+                        // genérico sin sonido ni vibración, aunque la app
+                        // haya creado 'arka01_default' con todo eso (ver
+                        // PushNotificationService en el proyecto Flutter);
+                        // ese canal solo se usa tal cual cuando la app está
+                        // abierta en primer plano. Mismo id en los dos
+                        // lugares a propósito — si uno cambia, el otro
+                        // también.
+                        'android' => [
+                            'priority' => 'high',
+                            'notification' => ['channel_id' => 'arka01_default'],
+                        ],
                         'apns' => ['headers' => ['apns-priority' => '10']],
                     ],
                 ]);

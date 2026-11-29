@@ -113,7 +113,13 @@ class FcmSenderTest extends TestCase
                 && $request->hasHeader('Authorization', 'Bearer fake-access-token')
                 && $request['message']['token'] === 'device-token-123'
                 && $request['message']['notification']['title'] === 'Nueva carrera'
-                && $request['message']['data']['ride_request_id'] === '5';
+                && $request['message']['data']['ride_request_id'] === '5'
+                // Sin esto, con la app en segundo plano Android pinta la
+                // notificación con un canal genérico sin sonido ni
+                // vibración, aunque la app haya creado 'arka01_default' con
+                // todo eso — descubierto probando de punta a punta en un
+                // teléfono real, no era solo una suposición.
+                && $request['message']['android']['notification']['channel_id'] === 'arka01_default';
         });
     }
 
