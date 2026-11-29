@@ -7,6 +7,7 @@ use App\Models\LoginCodeSetting;
 use App\Models\User;
 use App\Services\SmsVerificationSender;
 use App\Services\WhatsAppVerificationSender;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -80,7 +81,18 @@ class LoginCodeDispatcher
 
         $reveal = $alwaysReveal || $settings->bypass_verification_enabled;
 
-        if (! $reveal) {
+        if ($alwaysReveal) {
+            // Comportamiento histórico de siempre en debug: código fijo
+            // conocido de antemano, para poder probar a mano (ej. con
+            // curl) sin tener que mirar la respuesta cada vez.
+            $code = self::DEFAULT_TEST_CODE;
+            $user->forceFill([
+                'login_code' => Hash::make($code),
+                'login_code_expires_at' => now()->addMinutes(10),
+            ])->save();
+        } elseif (! $reveal) {
+            // No se revela de todos modos (ni debug ni bypass admin) —
+            // cualquier valor sirve acá, se mantiene el mismo de siempre.
             $code = self::DEFAULT_TEST_CODE;
         }
 
