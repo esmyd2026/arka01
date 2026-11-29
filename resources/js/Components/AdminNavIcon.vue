@@ -45,5 +45,19 @@ defineProps({
             <circle cx="12" cy="12" r="3" stroke-linecap="round" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.2M12 18.8V21M4.9 6.5l1.7 1.4M17.4 16.1l1.7 1.4M3 12h2.2M18.8 12H21M4.9 17.5l1.7-1.4M17.4 7.9l1.7-1.4" />
         </template>
+        <template v-else-if="icon === 'wallet'">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 7.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-9Z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.5 12.5h3M3.5 9.5h17" />
+        </template>
+        <template v-else-if="icon === 'key'">
+            <circle cx="8" cy="12" r="3.2" stroke-linecap="round" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.8 12h9.7M16.5 12v3M19.5 12v2.5" />
+        </template>
+        <template v-else-if="icon === 'webhook'">
+            <circle cx="6" cy="7" r="2" stroke-linecap="round" />
+            <circle cx="18" cy="9" r="2" stroke-linecap="round" />
+            <circle cx="9" cy="18" r="2" stroke-linecap="round" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7.6 8.2 10 16.3M8 6.5h8.3M16.5 10.6 9.9 16.8" />
+        </template>
     </svg>
 </template>

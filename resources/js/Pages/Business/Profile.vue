@@ -7,6 +7,8 @@ import DangerButton from '@/Components/DangerButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
+import AddressAutocomplete from '@/Components/AddressAutocomplete.vue';
+import AdminNavIcon from '@/Components/AdminNavIcon.vue';
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import { confirmDialog } from '@/Utils/confirmDialog';
 
@@ -93,23 +95,44 @@ async function destroyBranch(branch) {
                             ? business.rejection_reason
                             : 'Complete los datos de su negocio — un administrador debe aprobarlo antes de que pueda operar entregas.' }}
                     </p>
-                    <template v-else>
-                        <Link :href="route('business.fleet.index')" class="mt-2 inline-block text-sm text-arka-primary hover:text-arka-primary-bright">
-                            Ver mi flota de motorizados &rarr;
-                        </Link>
-                        <Link :href="route('business.deliveries.index')" class="mt-1 block text-sm text-arka-primary hover:text-arka-primary-bright">
-                            Ver mis entregas &rarr;
-                        </Link>
-                        <Link :href="route('business.api-keys.index')" class="mt-1 block text-sm text-arka-primary hover:text-arka-primary-bright">
-                            Ver mis API keys &rarr;
-                        </Link>
-                        <Link :href="route('business.webhooks.index')" class="mt-1 block text-sm text-arka-primary hover:text-arka-primary-bright">
-                            Ver mis webhooks &rarr;
-                        </Link>
-                        <Link :href="route('business.wallet')" class="mt-1 block text-sm text-arka-primary hover:text-arka-primary-bright">
-                            Ver mi billetera &rarr;
-                        </Link>
-                    </template>
+                </div>
+
+                <div v-if="business.status === 'approved'" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Link :href="route('business.deliveries.index')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
+                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="route" /></span></span>
+                        <span class="min-w-0 flex-1">
+                            <strong class="block text-base text-arka-text">Entregas</strong>
+                            <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Pedir y seguir tus envíos</span>
+                        </span>
+                    </Link>
+                    <Link :href="route('business.fleet.index')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
+                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="people" /></span></span>
+                        <span class="min-w-0 flex-1">
+                            <strong class="block text-base text-arka-text">Mi flota</strong>
+                            <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Motorizados de confianza invitados</span>
+                        </span>
+                    </Link>
+                    <Link :href="route('business.wallet')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
+                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="wallet" /></span></span>
+                        <span class="min-w-0 flex-1">
+                            <strong class="block text-base text-arka-text">Billetera</strong>
+                            <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Saldo y movimientos</span>
+                        </span>
+                    </Link>
+                    <Link :href="route('business.api-keys.index')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
+                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="key" /></span></span>
+                        <span class="min-w-0 flex-1">
+                            <strong class="block text-base text-arka-text">API keys</strong>
+                            <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Integración externa por API</span>
+                        </span>
+                    </Link>
+                    <Link :href="route('business.webhooks.index')" class="group flex min-h-28 items-start gap-4 rounded-2xl border border-arka-border bg-arka-card p-5 transition hover:-translate-y-0.5 hover:border-arka-primary/35 hover:shadow-lg">
+                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-arka-primary/10 text-arka-primary-bright group-hover:bg-arka-primary/15"><span class="h-6 w-6"><AdminNavIcon icon="webhook" /></span></span>
+                        <span class="min-w-0 flex-1">
+                            <strong class="block text-base text-arka-text">Webhooks</strong>
+                            <span class="mt-1 block text-xs leading-5 text-arka-text-muted">Avisos automáticos a tu sistema</span>
+                        </span>
+                    </Link>
                 </div>
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
@@ -163,19 +186,17 @@ async function destroyBranch(branch) {
                                 <TextInput class="mt-1 block w-full" v-model="branchForm.name" required />
                                 <InputError class="mt-1" :message="branchForm.errors.name" />
                             </div>
-                            <div>
-                                <InputLabel value="Dirección (opcional)" />
-                                <TextInput class="mt-1 block w-full" v-model="branchForm.address" />
-                            </div>
-                            <div>
-                                <InputLabel value="Latitud" />
-                                <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="branchForm.lat" required />
+                            <div class="col-span-2">
+                                <InputLabel value="Dirección" />
+                                <AddressAutocomplete
+                                    class="mt-1"
+                                    v-model="branchForm.address"
+                                    placeholder="Buscar la dirección de la sucursal…"
+                                    @place-selected="(place) => { branchForm.lat = place.lat; branchForm.lng = place.lng; branchForm.address = place.address; }"
+                                    @clear="() => { branchForm.lat = ''; branchForm.lng = ''; }"
+                                />
                                 <InputError class="mt-1" :message="branchForm.errors.lat" />
-                            </div>
-                            <div>
-                                <InputLabel value="Longitud" />
-                                <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="branchForm.lng" required />
-                                <InputError class="mt-1" :message="branchForm.errors.lng" />
+                                <p v-if="!branchForm.lat" class="mt-1 text-xs text-arka-text-muted">Elegí una sugerencia de la lista para fijar la ubicación exacta.</p>
                             </div>
                             <div>
                                 <InputLabel value="Contacto (opcional)" />
@@ -187,7 +208,7 @@ async function destroyBranch(branch) {
                             </div>
                         </div>
                         <div class="flex gap-2">
-                            <PrimaryButton :disabled="branchForm.processing">Crear</PrimaryButton>
+                            <PrimaryButton :disabled="branchForm.processing || !branchForm.lat">Crear</PrimaryButton>
                             <SecondaryButton type="button" @click="creatingBranch = false">Cancelar</SecondaryButton>
                         </div>
                     </form>
@@ -215,22 +236,21 @@ async function destroyBranch(branch) {
                                 </div>
                                 <div>
                                     <InputLabel value="Dirección" />
-                                    <TextInput class="mt-1 block w-full" v-model="editBranchForm.address" />
-                                </div>
-                                <div>
-                                    <InputLabel value="Latitud" />
-                                    <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="editBranchForm.lat" required />
-                                </div>
-                                <div>
-                                    <InputLabel value="Longitud" />
-                                    <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="editBranchForm.lng" required />
+                                    <AddressAutocomplete
+                                        class="mt-1"
+                                        v-model="editBranchForm.address"
+                                        placeholder="Buscar dirección…"
+                                        @place-selected="(place) => { editBranchForm.lat = place.lat; editBranchForm.lng = place.lng; editBranchForm.address = place.address; }"
+                                        @clear="() => { editBranchForm.lat = ''; editBranchForm.lng = ''; }"
+                                    />
+                                    <p v-if="!editBranchForm.lat" class="mt-1 text-xs text-arka-text-muted">Elegí una sugerencia para actualizar la ubicación.</p>
                                 </div>
                             </div>
                             <label class="flex items-center gap-2 text-sm text-arka-text">
                                 <input type="checkbox" v-model="editBranchForm.is_active" /> Activa
                             </label>
                             <div class="flex gap-2">
-                                <PrimaryButton :disabled="editBranchForm.processing">Guardar</PrimaryButton>
+                                <PrimaryButton :disabled="editBranchForm.processing || !editBranchForm.lat">Guardar</PrimaryButton>
                                 <SecondaryButton type="button" @click="editingBranchId = null">Cancelar</SecondaryButton>
                             </div>
                         </form>

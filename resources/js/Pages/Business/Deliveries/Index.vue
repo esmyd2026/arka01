@@ -8,6 +8,7 @@ import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
+import AddressAutocomplete from '@/Components/AddressAutocomplete.vue';
 import { formatCurrency } from '@/Utils/currency';
 
 const props = defineProps({
@@ -42,7 +43,6 @@ const form = useForm({
     recipient_name: '',
     recipient_phone: '',
     package_description: '',
-    package_weight_kg: '',
 });
 
 function submit() {
@@ -106,38 +106,30 @@ async function fetchQuote() {
                             <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
                         </select>
                     </div>
-                    <div v-if="!form.business_branch_id" class="grid grid-cols-2 gap-3">
-                        <div>
-                            <InputLabel value="Latitud de recogida" />
-                            <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="form.origin_lat" required />
-                            <InputError class="mt-1" :message="form.errors.origin_lat" />
-                        </div>
-                        <div>
-                            <InputLabel value="Longitud de recogida" />
-                            <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="form.origin_lng" required />
-                            <InputError class="mt-1" :message="form.errors.origin_lng" />
-                        </div>
-                        <div class="col-span-2">
-                            <InputLabel value="Dirección de recogida (opcional)" />
-                            <TextInput class="mt-1 block w-full" v-model="form.origin_address" />
-                        </div>
+                    <div v-if="!form.business_branch_id">
+                        <InputLabel value="Dirección de recogida" />
+                        <AddressAutocomplete
+                            class="mt-1"
+                            v-model="form.origin_address"
+                            placeholder="Buscar dirección de recogida…"
+                            @place-selected="(place) => { form.origin_lat = place.lat; form.origin_lng = place.lng; form.origin_address = place.address; }"
+                            @clear="() => { form.origin_lat = ''; form.origin_lng = ''; }"
+                        />
+                        <InputError class="mt-1" :message="form.errors.origin_lat" />
+                        <p v-if="!form.origin_lat" class="mt-1 text-xs text-arka-text-muted">Elegí una sugerencia de la lista para fijar la ubicación exacta.</p>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <InputLabel value="Latitud de destino" />
-                            <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="form.destination_lat" required />
-                            <InputError class="mt-1" :message="form.errors.destination_lat" />
-                        </div>
-                        <div>
-                            <InputLabel value="Longitud de destino" />
-                            <TextInput type="number" step="0.0000001" class="mt-1 block w-full" v-model="form.destination_lng" required />
-                            <InputError class="mt-1" :message="form.errors.destination_lng" />
-                        </div>
-                        <div class="col-span-2">
-                            <InputLabel value="Dirección de destino (opcional)" />
-                            <TextInput class="mt-1 block w-full" v-model="form.destination_address" />
-                        </div>
+                    <div>
+                        <InputLabel value="Dirección de destino" />
+                        <AddressAutocomplete
+                            class="mt-1"
+                            v-model="form.destination_address"
+                            placeholder="Buscar dirección de destino…"
+                            @place-selected="(place) => { form.destination_lat = place.lat; form.destination_lng = place.lng; form.destination_address = place.address; }"
+                            @clear="() => { form.destination_lat = ''; form.destination_lng = ''; }"
+                        />
+                        <InputError class="mt-1" :message="form.errors.destination_lat" />
+                        <p v-if="!form.destination_lat" class="mt-1 text-xs text-arka-text-muted">Elegí una sugerencia de la lista para fijar la ubicación exacta.</p>
                     </div>
 
                     <div class="flex items-center gap-3">
@@ -165,16 +157,12 @@ async function fetchQuote() {
                     </div>
 
                     <div>
-                        <InputLabel value="Descripción del paquete (opcional)" />
-                        <TextInput class="mt-1 block w-full" v-model="form.package_description" />
-                    </div>
-                    <div>
-                        <InputLabel value="Peso en kg (opcional)" />
-                        <TextInput type="number" step="0.1" min="0" class="mt-1 block w-full" v-model="form.package_weight_kg" />
+                        <InputLabel value="Qué estás enviando (opcional)" />
+                        <TextInput class="mt-1 block w-full" v-model="form.package_description" placeholder="Ej: 2 hamburguesas y una Coca-Cola" />
                     </div>
 
                     <div class="flex gap-2">
-                        <PrimaryButton :disabled="form.processing">Crear entrega</PrimaryButton>
+                        <PrimaryButton :disabled="form.processing || (!form.business_branch_id && !form.origin_lat) || !form.destination_lat">Crear entrega</PrimaryButton>
                         <SecondaryButton type="button" @click="creating = false">Cancelar</SecondaryButton>
                     </div>
                 </form>
