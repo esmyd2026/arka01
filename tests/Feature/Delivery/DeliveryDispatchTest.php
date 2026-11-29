@@ -206,6 +206,45 @@ class DeliveryDispatchTest extends TestCase
         $this->assertNotNull($delivery->fresh()->pool_exhausted_at);
     }
 
+    public function test_business_can_assign_a_specific_courier_right_away_without_waiting_for_the_pool_to_exhaust(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $near = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        // Motorizado elegido a mano, aprobado y disponible, pero fuera de
+        // la flota del negocio — la asignación manual no exige pertenecer
+        // a la flota, a diferencia de la cola automática.
+        $chosen = CourierProfile::factory()->create(['current_lat' => -5.0, 'current_lng' => -80.0]);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame($near->user_id, $delivery->courier_user_id);
+        $this->assertNull($delivery->pool_exhausted_at);
+
+        $this->actingAs($business->user)
+            ->post(route('business.deliveries.assign-courier', $delivery), ['courier_user_id' => $chosen->user_id])
+            ->assertRedirect();
+
+        $delivery->refresh();
+        $this->assertSame($chosen->user_id, $delivery->courier_user_id);
+        $this->assertSame('searching_courier', $delivery->status);
+        $this->assertNull($delivery->offer_candidate_ids);
+    }
+
+    public function test_assigning_an_unavailable_courier_is_rejected(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $offline = CourierProfile::factory()->create(['is_available' => false]);
+
+        $this->actingAs($business->user)
+            ->post(route('business.deliveries.assign-courier', $delivery), ['courier_user_id' => $offline->user_id])
+            ->assertSessionHasErrors('courier_user_id');
+    }
+
     public function test_business_can_expand_search_to_public_pool_after_fleet_is_exhausted(): void
     {
         Queue::fake();

@@ -70,6 +70,7 @@ class CourierSearch
                 'vehicle_type' => $courier->vehicle_type,
                 'rate_per_km' => $courier->rate_per_km,
                 'deliveries_count' => $deliveryCounts->get($courier->user_id, 0),
+                'is_available' => $courier->is_available,
                 'trust' => $this->trustIndex->calculate($courier->user),
                 'status' => match (true) {
                     $activeCourierIds->contains($courier->user_id) => 'member',

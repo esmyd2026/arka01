@@ -103,6 +103,24 @@ class DeliveryDispatchAdvancer
         self::offerTo($delivery, $firstCourierId, $candidates);
     }
 
+    /**
+     * El negocio elige a un motorizado puntual desde el buscador de la
+     * entrega (pedido explícito del usuario: "debería poner para... enviar
+     * a un motorizado en específico el delivery", para no tener que
+     * esperar a que se agote toda la cola automática). Es una OFERTA igual
+     * que cualquier otra — el motorizado todavía tiene que aceptarla antes
+     * de que venza — nunca una asignación forzada; mismo criterio que
+     * CooperativeRideAssignmentController::assign() del lado pasajeros.
+     * Reemplaza cualquier oferta pendiente de la cola automática: si este
+     * motorizado puntual no responde, la entrega cae directo a "sin
+     * motorizado" (markPoolExhausted) en vez de seguir la cola vieja, que
+     * ya no aplica una vez que el negocio intervino a mano.
+     */
+    public static function offerToSpecificCourier(Delivery $delivery, int $courierId): void
+    {
+        self::offerTo($delivery, $courierId, []);
+    }
+
     private static function markPoolExhausted(Delivery $delivery): void
     {
         $delivery->update(['courier_user_id' => null, 'offer_candidate_ids' => null, 'current_offer_expires_at' => null, 'pool_exhausted_at' => now()]);

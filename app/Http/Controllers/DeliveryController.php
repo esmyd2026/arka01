@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Country;
+use App\Models\CourierProfile;
 use App\Models\Delivery;
 use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryIncidentReporter;
@@ -14,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -127,6 +129,42 @@ class DeliveryController extends Controller
         DeliveryDispatchAdvancer::expandSearch($delivery, $validated['pool']);
 
         return back()->with('status', 'Ampliando la búsqueda…');
+    }
+
+    /**
+     * El negocio elige a mano un motorizado puntual desde el buscador de la
+     * entrega — pedido explícito del usuario ("no debería poner para...
+     * enviar a un motorizado en específico el delivery"), para no tener que
+     * esperar a que se agote toda la cola automática del despacho
+     * secuencial. Es una oferta, no una asignación forzada: el motorizado
+     * todavía debe aceptarla (ver DeliveryDispatchAdvancer::offerToSpecificCourier()).
+     */
+    public function assignCourier(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        if ($delivery->status !== 'searching_courier') {
+            return back()->with('status', 'Esta entrega ya no admite asignación manual.');
+        }
+
+        $validated = $request->validate(['courier_user_id' => ['required', 'integer', 'exists:users,id']]);
+
+        $courier = CourierProfile::query()
+            ->where('user_id', $validated['courier_user_id'])
+            ->where('verification_status', 'approved')
+            ->whereNull('deactivated_at')
+            ->where('is_available', true)
+            ->with('user')
+            ->first();
+
+        if (! $courier) {
+            throw ValidationException::withMessages(['courier_user_id' => 'Elegí un motorizado aprobado y disponible.']);
+        }
+
+        DeliveryDispatchAdvancer::offerToSpecificCourier($delivery, $courier->user_id);
+
+        return back()->with('status', 'Oferta enviada a '.$courier->user->full_name.'. Debe aceptarla antes de que venza.');
     }
 
     public function cancel(Request $request, Delivery $delivery): RedirectResponse

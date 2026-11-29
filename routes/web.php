@@ -330,6 +330,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/negocio/entregas/{delivery}', [DeliveryController::class, 'show'])->name('business.deliveries.show');
             Route::post('/negocio/entregas/{delivery}/cancelar', [DeliveryController::class, 'cancel'])->name('business.deliveries.cancel');
             Route::post('/negocio/entregas/{delivery}/ampliar-busqueda', [DeliveryController::class, 'expandSearch'])->name('business.deliveries.expand-search');
+            Route::post('/negocio/entregas/{delivery}/asignar', [DeliveryController::class, 'assignCourier'])->name('business.deliveries.assign-courier');
             // Incidencias, evidencia y devoluciones (vertical Delivery, Fase 6).
             Route::post('/negocio/entregas/{delivery}/incidencias', [DeliveryController::class, 'reportIncident'])->name('business.deliveries.incidents.store');
             Route::get('/negocio/entregas/{delivery}/foto-evidencia', [DeliveryController::class, 'proofPhoto'])->name('business.deliveries.proof-photo');

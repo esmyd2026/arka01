@@ -8,6 +8,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
+import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 import { formatCurrency } from '@/Utils/currency';
 
@@ -102,6 +103,44 @@ function expandSearch(pool) {
         onFinish: () => (expandingPool.value = null),
     });
 }
+
+// Asignar a mano un motorizado puntual (pedido explícito del usuario: "no
+// debería poner para... enviar a un motorizado en específico el delivery")
+// — disponible de inmediato mientras se sigue buscando, sin esperar a que
+// se agote la cola automática. Mismo buscador flexible que ya usa Mi
+// Flota (nombre, usuario o código), pero acá asigna en vez de invitar.
+const assignSearchTerm = ref('');
+const assignResults = ref([]);
+const assignSearching = ref(false);
+const assigningUserId = ref(null);
+let assignSearchTimeout = null;
+
+async function fetchAssignResults(term) {
+    assignSearching.value = true;
+    try {
+        const { data } = await window.axios.get(route('business.fleet.search-couriers'), { params: { q: term } });
+        assignResults.value = data.couriers;
+    } finally {
+        assignSearching.value = false;
+    }
+}
+
+function runAssignSearch() {
+    clearTimeout(assignSearchTimeout);
+    if (assignSearchTerm.value.trim().length < 2) {
+        assignResults.value = [];
+        return;
+    }
+    assignSearchTimeout = setTimeout(() => fetchAssignResults(assignSearchTerm.value), 300);
+}
+
+function assignCourier(courier) {
+    assigningUserId.value = courier.user_id;
+    useForm({ courier_user_id: courier.user_id }).post(route('business.deliveries.assign-courier', props.delivery.id), {
+        preserveScroll: true,
+        onFinish: () => (assigningUserId.value = null),
+    });
+}
 </script>
 
 <template>
@@ -123,6 +162,52 @@ function expandSearch(pool) {
                     <p class="text-sm font-medium text-arka-primary">Estado: {{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
                     <p v-if="delivery.cancellation_reason" class="mt-1 text-xs text-arka-text-muted">Motivo: {{ delivery.cancellation_reason }}</p>
                     <p v-if="delivery.failure_reason" class="mt-1 text-xs text-arka-danger">Motivo del fallo: {{ delivery.failure_reason }}</p>
+                </div>
+
+                <!-- Asignar a mano un motorizado puntual — disponible de
+                     inmediato mientras se sigue buscando (no hace falta
+                     esperar a que se agote la cola automática). Es una
+                     oferta igual que cualquier otra: el motorizado todavía
+                     debe aceptarla. -->
+                <div v-if="delivery.status === 'searching_courier'" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">
+                    <h3 class="text-lg font-medium text-arka-text">Enviar a un motorizado específico</h3>
+                    <p class="text-xs text-arka-text-muted">
+                        Mientras seguimos buscando automáticamente, podés ofrecerle esta entrega directo a alguien puntual —
+                        igual debe aceptarla antes de que venza la oferta.
+                    </p>
+                    <TextInput
+                        class="block w-full"
+                        v-model="assignSearchTerm"
+                        placeholder="Ej. Juan Pérez, jperez o FMRQWYPF"
+                        @input="runAssignSearch"
+                    />
+
+                    <p v-if="assignSearching" class="text-sm text-arka-text-muted">Buscando…</p>
+
+                    <div v-else-if="assignResults.length" class="space-y-2">
+                        <div v-for="courier in assignResults" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
+                            <div class="min-w-0">
+                                <p class="text-arka-text font-medium truncate">{{ courier.name }}</p>
+                                <p class="text-sm text-arka-text-muted">
+                                    {{ courier.vehicle_type }}
+                                    <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
+                                    <span v-if="!courier.is_available" class="text-arka-warning"> · desconectado</span>
+                                </p>
+                                <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
+                            </div>
+                            <PrimaryButton
+                                size="sm"
+                                :disabled="!courier.is_available || assigningUserId === courier.user_id"
+                                @click="assignCourier(courier)"
+                            >
+                                {{ assigningUserId === courier.user_id ? 'Enviando…' : 'Enviar oferta' }}
+                            </PrimaryButton>
+                        </div>
+                    </div>
+
+                    <p v-else-if="!assignSearching && assignSearchTerm.trim().length >= 2" class="text-sm text-arka-text-muted">
+                        No encontramos ningún motorizado con ese dato.
+                    </p>
                 </div>
 
                 <!-- Flota agotada sin encontrar a nadie (pedido explícito del
