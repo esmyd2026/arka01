@@ -25,6 +25,7 @@ class LoginCodeSettingController extends Controller
 
     private const ALL_FIELDS = [
         'whatsapp_enabled', 'sms_enabled', 'email_enabled', 'channel_priority',
+        'bypass_verification_enabled',
         'twilio_account_sid', 'twilio_auth_token', 'twilio_from_number',
     ];
 
@@ -38,6 +39,7 @@ class LoginCodeSettingController extends Controller
                 'sms_enabled' => $settings->sms_enabled,
                 'email_enabled' => $settings->email_enabled,
                 'channel_priority' => $settings->channel_priority,
+                'bypass_verification_enabled' => $settings->bypass_verification_enabled,
                 'has_twilio_account_sid' => filled($settings->twilio_account_sid),
                 'has_twilio_auth_token' => filled($settings->twilio_auth_token),
                 'twilio_from_number' => $settings->twilio_from_number,
@@ -66,6 +68,7 @@ class LoginCodeSettingController extends Controller
             'whatsapp_enabled' => ['sometimes', 'boolean'],
             'sms_enabled' => ['sometimes', 'boolean'],
             'email_enabled' => ['sometimes', 'boolean'],
+            'bypass_verification_enabled' => ['sometimes', 'boolean'],
             'channel_priority' => ['sometimes', 'array'],
             'channel_priority.*' => ['string', Rule::in(['whatsapp', 'sms', 'email'])],
             'twilio_account_sid' => ['nullable', 'string', 'max:255'],

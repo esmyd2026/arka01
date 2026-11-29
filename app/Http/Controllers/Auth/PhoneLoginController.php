@@ -45,13 +45,20 @@ class PhoneLoginController extends Controller
         ]);
 
         $user = User::findByLoginIdentifier($validated['login']);
+        $debugCode = null;
 
         if ($user && ! $user->isLocked()) {
-            LoginCodeDispatcher::dispatch($user);
+            $result = LoginCodeDispatcher::dispatch($user);
+            $debugCode = $result['reveal'] ? $result['code'] : null;
         }
 
         return response()->json([
             'message' => 'Si ese teléfono está registrado, le enviamos un código por WhatsApp o, si no pudimos, por correo.',
+            // Se revela en modo debug, o si el admin activó la
+            // "verificación de respaldo" en /admin/integraciones/login-por-codigo
+            // (mientras no haya proveedor real conectado) — ver
+            // App\Services\Auth\LoginCodeDispatcher.
+            'debug_code' => $debugCode,
         ]);
     }
 

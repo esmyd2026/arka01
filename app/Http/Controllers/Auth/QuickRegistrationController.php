@@ -6,6 +6,7 @@ use App\Exceptions\ActiveSessionExistsException;
 use App\Http\Controllers\Controller;
 use App\Mail\QuickRegistrationCodeMail;
 use App\Models\Country;
+use App\Models\LoginCodeSetting;
 use App\Models\User;
 use App\Rules\ValidPhoneNumberLocal;
 use App\Services\WhatsAppVerificationSender;
@@ -121,6 +122,15 @@ class QuickRegistrationController extends Controller
             'enviado_por_correo' => $sentByEmail,
         ]);
 
+        // Mismo interruptor que el login (App\Services\Auth\LoginCodeDispatcher):
+        // sin ningún proveedor real conectado todavía, el admin puede activar
+        // "verificación de respaldo" desde /admin/integraciones/login-por-codigo
+        // para no bloquear el alta de cuentas nuevas — el código sigue siendo
+        // el aleatorio de siempre, solo se muestra en pantalla en vez de
+        // llegar por un canal real.
+        $reveal = ! $sentByWhatsApp && ! $sentByEmail
+            && (config('app.debug') || LoginCodeSetting::current()->bypass_verification_enabled);
+
         return response()->json([
             'phone' => $phone,
             // El frontend usa esto solo para el mensaje ("se lo mandamos a
@@ -128,6 +138,7 @@ class QuickRegistrationController extends Controller
             // sigue disponible sin importar el valor, porque un envío
             // "exitoso" de todas formas puede no llegar nunca de verdad.
             'sent_via' => $sentByWhatsApp ? 'whatsapp' : ($sentByEmail ? 'email' : null),
+            'debug_code' => $reveal ? $code : null,
         ]);
     }
 

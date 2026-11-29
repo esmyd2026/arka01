@@ -111,7 +111,17 @@ async function requestPhoneLoginCode() {
 
     try {
         const { data } = await window.axios.post(route('phone-login.request'), { login: form.login });
-        phoneLoginStatus.value = data.message;
+        // Sin proveedor de WhatsApp/SMS conectado todavía, un admin puede
+        // activar "verificación de respaldo" (/admin/integraciones/login-por-codigo)
+        // para no bloquear el registro mientras tanto — el código sigue
+        // siendo aleatorio, solo se muestra acá en vez de llegar por un
+        // canal real.
+        if (data.debug_code) {
+            phoneLoginCode.value = data.debug_code;
+            phoneLoginStatus.value = `Verificación de respaldo activa: tu código es ${data.debug_code}.`;
+        } else {
+            phoneLoginStatus.value = data.message;
+        }
         phoneLoginStep.value = 'code-sent';
     } catch {
         phoneLoginError.value = 'No pudimos enviar el código — intente de nuevo en un rato.';

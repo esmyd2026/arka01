@@ -47,14 +47,15 @@ class PhoneLoginController extends Controller
 
         if ($user && ! $user->isLocked()) {
             $result = LoginCodeDispatcher::dispatch($user);
-            $debugCode = config('app.debug') ? $result['code'] : null;
+            $debugCode = $result['reveal'] ? $result['code'] : null;
         }
 
         return response()->json([
             'message' => 'Si ese teléfono está registrado, le enviamos un código por WhatsApp o, si no pudimos, por otro canal.',
-            // Solo en local/debug (pedido explícito del usuario: "colocar un
-            // código para probar y luego enlazamos el proveedor") — en
-            // producción (APP_DEBUG=false) este campo nunca llega.
+            // Se revela en modo debug, o si el admin activó la
+            // "verificación de respaldo" en /admin/integraciones/login-por-codigo
+            // (mientras no haya proveedor real conectado) — ver
+            // App\Services\Auth\LoginCodeDispatcher.
             'debug_code' => $debugCode,
         ]);
     }

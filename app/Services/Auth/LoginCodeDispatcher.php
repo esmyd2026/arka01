@@ -7,7 +7,6 @@ use App\Models\LoginCodeSetting;
 use App\Models\User;
 use App\Services\SmsVerificationSender;
 use App\Services\WhatsAppVerificationSender;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -43,12 +42,26 @@ class LoginCodeDispatcher
      * verdad (ver `debug_code` en Api\V1\PhoneLoginController::sendCode()).
      * Nunca lanza, nunca delata a qué canal se intentó mandar.
      *
-     * @return array{sent: bool, code: string}
+     * @return array{sent: bool, code: string, reveal: bool}
      */
     public static function dispatch(User $user): array
     {
         $code = $user->issueLoginCode();
         $settings = LoginCodeSetting::current();
+
+        // Modo debug de siempre (desarrollo): el código se revela pase lo
+        // que pase, haya funcionado un canal real o no — así se puede
+        // probar sin mirar WhatsApp cada vez. En producción, solo se
+        // revela si además NINGÚN canal real funcionó, y únicamente
+        // cuando el admin prendió a mano "verificación de respaldo" en
+        // /admin/integraciones/login-por-codigo mientras no tiene todavía
+        // un proveedor conectado (pedido explícito del usuario: "quitar
+        // esa opción, pero cuando consiga el proveedor la activo"). El
+        // código sigue siendo el aleatorio de siempre (`issueLoginCode()`
+        // ya lo generó arriba) — nunca un valor fijo conocido de
+        // antemano: solo cambia CÓMO se entera el usuario de cuál es,
+        // mostrándoselo en su propia pantalla en vez de un canal externo.
+        $alwaysReveal = config('app.debug');
 
         foreach ($settings->enabledChannelsInOrder() as $channel) {
             $sent = match ($channel) {
@@ -61,19 +74,17 @@ class LoginCodeDispatcher
             if ($sent) {
                 Log::info('Código de login enviado.', ['user_id' => $user->id, 'canal' => $channel]);
 
-                return ['sent' => true, 'code' => $code];
+                return ['sent' => true, 'code' => $code, 'reveal' => $alwaysReveal];
             }
         }
 
-        if (config('app.debug')) {
+        $reveal = $alwaysReveal || $settings->bypass_verification_enabled;
+
+        if (! $reveal) {
             $code = self::DEFAULT_TEST_CODE;
-            $user->forceFill([
-                'login_code' => Hash::make($code),
-                'login_code_expires_at' => now()->addMinutes(10),
-            ])->save();
         }
 
-        return ['sent' => false, 'code' => $code];
+        return ['sent' => false, 'code' => $code, 'reveal' => $reveal];
     }
 
     private static function sendByEmail(User $user, string $code): bool

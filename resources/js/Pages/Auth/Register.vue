@@ -234,6 +234,12 @@ const quickSending = ref(false);
 // mensaje que se muestra, el botón de "no me llegó" sigue disponible sin
 // importar esto: un envío "exitoso" igual puede no llegar nunca de verdad.
 const quickSentVia = ref(null);
+// Verificación de respaldo (pedido explícito del usuario: sin proveedor de
+// WhatsApp/SMS conectado todavía, un admin la activa desde
+// /admin/integraciones/login-por-codigo para no bloquear el registro) — el
+// código sigue siendo aleatorio, solo se muestra acá en vez de llegar por
+// un canal real.
+const quickDebugCode = ref(null);
 
 async function requestQuickCode({ advance }) {
     quickSending.value = true;
@@ -249,6 +255,8 @@ async function requestQuickCode({ advance }) {
 
         quickCodeForm.phone = form.country_code + form.phone_local;
         quickSentVia.value = data.sent_via;
+        quickDebugCode.value = data.debug_code ?? null;
+        if (quickDebugCode.value) quickCodeForm.code = quickDebugCode.value;
 
         if (advance) currentStep.value++;
     } catch (error) {
@@ -621,7 +629,8 @@ const submit = () => {
             <div v-else-if="STEPS[currentStep] === 'code' && !showPasswordFallback">
                 <InputLabel for="quick_code" :value="quickSentVia === 'email' ? 'Escriba el código que le llegó por correo' : 'Escriba el código que le llegó por WhatsApp'" />
                 <p class="mt-1 text-xs text-arka-text-muted">
-                    <template v-if="quickSentVia === 'email'">No pudimos mandarlo por WhatsApp — se lo enviamos a su correo.</template>
+                    <template v-if="quickDebugCode">Verificación de respaldo activa: su código es <strong>{{ quickDebugCode }}</strong>.</template>
+                    <template v-else-if="quickSentVia === 'email'">No pudimos mandarlo por WhatsApp — se lo enviamos a su correo.</template>
                     <template v-else-if="quickSentVia === 'whatsapp'">Lo enviamos al {{ quickCodeForm.phone }}.</template>
                     <template v-else>No pudimos enviarlo ni por WhatsApp ni por correo — puede intentar de nuevo o continuar con una contraseña.</template>
                 </p>

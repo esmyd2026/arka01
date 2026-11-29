@@ -21,6 +21,7 @@ const form = useForm({
     whatsapp_enabled: props.settings.whatsapp_enabled,
     sms_enabled: props.settings.sms_enabled,
     email_enabled: props.settings.email_enabled,
+    bypass_verification_enabled: props.settings.bypass_verification_enabled,
     channel_priority: [...props.settings.channel_priority],
     twilio_account_sid: '',
     twilio_auth_token: '',
@@ -111,6 +112,23 @@ function statusFor(hasInDb, envValue) {
                                 <TextInput v-model="form.twilio_from_number" class="mt-1 block w-full" />
                                 <InputError class="mt-1" :message="form.errors.twilio_from_number" />
                             </div>
+                        </div>
+
+                        <div class="rounded-arka border p-4" :class="form.bypass_verification_enabled ? 'border-arka-warning/40 bg-arka-warning/5' : 'border-arka-border'">
+                            <label class="flex items-start gap-3">
+                                <input v-model="form.bypass_verification_enabled" type="checkbox" class="mt-0.5 rounded border-arka-text-muted/30 text-arka-warning focus:ring-arka-warning" />
+                                <span>
+                                    <span class="block text-sm font-medium text-arka-text">Verificación de respaldo (sin proveedor conectado)</span>
+                                    <span class="mt-1 block text-xs text-arka-text-muted">
+                                        Mientras ningún canal de arriba esté funcionando, deja igual registrarse e
+                                        iniciar sesión: el código (siempre al azar, nunca uno fijo) se muestra
+                                        directo en la pantalla de quien lo pidió en vez de llegar por WhatsApp/SMS/correo.
+                                        Útil para no bloquear altas de cuentas mientras conseguís un proveedor real —
+                                        <strong>desactivalo apenas tengas uno andando</strong>, cualquiera que vea esa
+                                        pantalla puede loguearse con el código que ve ahí.
+                                    </span>
+                                </span>
+                            </label>
                         </div>
 
                         <PrimaryButton :disabled="form.processing">Guardar</PrimaryButton>

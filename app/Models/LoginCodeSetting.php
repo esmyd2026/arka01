@@ -24,6 +24,7 @@ class LoginCodeSetting extends Model
         'sms_enabled',
         'email_enabled',
         'channel_priority',
+        'bypass_verification_enabled',
         'twilio_account_sid',
         'twilio_auth_token',
         'twilio_from_number',
@@ -35,6 +36,7 @@ class LoginCodeSetting extends Model
         'sms_enabled' => 'boolean',
         'email_enabled' => 'boolean',
         'channel_priority' => 'array',
+        'bypass_verification_enabled' => 'boolean',
         'twilio_account_sid' => 'encrypted',
         'twilio_auth_token' => 'encrypted',
     ];
