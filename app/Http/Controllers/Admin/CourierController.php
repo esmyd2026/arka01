@@ -3,11 +3,19 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Business;
 use App\Models\CourierProfile;
+use App\Models\Delivery;
+use App\Models\DeliveryCooperative;
+use App\Models\DeliveryCooperativeMembership;
+use App\Models\DeliveryFleetMember;
 use App\Notifications\CourierVerificationResultPushNotification;
+use App\Services\Delivery\DeliveryCooperativeMembershipManager;
 use App\Services\Trust\CourierTrustIndexCalculator;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -17,6 +25,12 @@ use Inertia\Response;
  * (simplificación explícita del plan). La notificación push sí se agregó
  * (ver CourierVerificationResultPushNotification) — pedido explícito del
  * usuario.
+ *
+ * Pedido explícito del usuario (fase 3, calcado de la lógica de la
+ * cooperativa de taxi: "quiero ver dónde están sus motorizados... y poder
+ * quitar un motorizado y agregarlo a una cooperativa o a un negocio"): acá
+ * también vive el mapa en vivo y la reasignación directa entre flotas/
+ * cooperativas, sin pasar por el flujo normal de invitación/aceptación.
  */
 class CourierController extends Controller
 {
@@ -36,6 +50,39 @@ class CourierController extends Controller
             $profile->trust_index = $trustIndex->calculate($profile->user);
         });
 
+        // Mapa en vivo (calco de CooperativeDashboardController::index()):
+        // "en_entrega" tiene prioridad visual sobre el switch de
+        // disponibilidad — un motorizado en curso no se ve como libre aunque
+        // todavía conserve is_available=true.
+        $busyCourierIds = Delivery::query()
+            ->whereIn('courier_user_id', $approved->pluck('user_id'))
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->pluck('courier_user_id')
+            ->unique();
+
+        $mapMarkers = $approved
+            ->filter(fn (CourierProfile $profile) => $profile->current_lat !== null && $profile->current_lng !== null)
+            ->map(function (CourierProfile $profile) use ($busyCourierIds) {
+                $operationalStatus = $busyCourierIds->contains($profile->user_id)
+                    ? 'in_delivery'
+                    : (($profile->is_available && ! $profile->isStale()) ? 'active' : 'inactive');
+
+                return [
+                    'id' => $profile->user_id,
+                    'type' => 'car',
+                    'lat' => (float) $profile->current_lat,
+                    'lng' => (float) $profile->current_lng,
+                    'label' => $profile->user->name,
+                    'color' => match ($operationalStatus) {
+                        'in_delivery' => '#38bdf8',
+                        'active' => '#34d399',
+                        default => '#94a3b8',
+                    },
+                    'operational_status' => $operationalStatus,
+                ];
+            })
+            ->values();
+
         return Inertia::render('Admin/Couriers/Index', [
             'pending' => CourierProfile::query()
                 ->where('verification_status', 'pending')
@@ -50,6 +97,7 @@ class CourierController extends Controller
                 ->latest('updated_at')
                 ->limit(50)
                 ->get(),
+            'mapMarkers' => $mapMarkers,
         ]);
     }
 
@@ -96,5 +144,102 @@ class CourierController extends Controller
         $courierProfile->forceFill(['suspended_at' => null])->save();
 
         return back()->with('status', 'Motorizado reactivado.');
+    }
+
+    /**
+     * Flotas/cooperativas actuales de un motorizado puntual + catálogos
+     * para agregarlo a una nueva — se pide bajo demanda (no en index(), que
+     * ya carga hasta 50 motorizados aprobados de una) cuando el admin abre
+     * la hoja de "gestionar" de ESTE motorizado.
+     */
+    public function memberships(CourierProfile $courierProfile): JsonResponse
+    {
+        $courierId = $courierProfile->user_id;
+
+        return response()->json([
+            'fleet_memberships' => DeliveryFleetMember::query()
+                ->where('courier_user_id', $courierId)
+                ->whereNull('left_at')
+                ->with('deliveryFleet.business')
+                ->get()
+                ->map(fn (DeliveryFleetMember $member) => [
+                    'id' => $member->id,
+                    'business_name' => $member->deliveryFleet->business->name,
+                ]),
+            'cooperative_memberships' => DeliveryCooperativeMembership::query()
+                ->where('courier_user_id', $courierId)
+                ->where('status', 'accepted')
+                ->whereNull('ended_at')
+                ->with('deliveryCooperative')
+                ->get()
+                ->map(fn (DeliveryCooperativeMembership $membership) => [
+                    'id' => $membership->id,
+                    'cooperative_name' => $membership->deliveryCooperative->name,
+                ]),
+            'approved_businesses' => Business::query()->where('status', 'approved')->orderBy('name')->get(['id', 'name']),
+            'approved_cooperatives' => DeliveryCooperative::query()->where('status', 'approved')->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    /**
+     * Agrega directo, sin invitación — el admin ya decidió, no hace falta
+     * que el negocio ni el motorizado confirmen nada (distinto del flujo
+     * normal, ver DeliveryFleetInvitationManager::invite()).
+     */
+    public function addToFleet(Request $request, CourierProfile $courierProfile): RedirectResponse
+    {
+        $validated = $request->validate(['business_id' => ['required', 'integer', 'exists:businesses,id']]);
+        $business = Business::findOrFail($validated['business_id']);
+        $fleet = $business->primaryDeliveryFleet();
+
+        $alreadyMember = DeliveryFleetMember::query()
+            ->where('delivery_fleet_id', $fleet->id)
+            ->where('courier_user_id', $courierProfile->user_id)
+            ->whereNull('left_at')
+            ->exists();
+
+        if ($alreadyMember) {
+            throw ValidationException::withMessages(['business_id' => 'Ya es parte de esa flota.']);
+        }
+
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id,
+            'courier_user_id' => $courierProfile->user_id,
+            'added_by' => $request->user()->id,
+            'joined_at' => now(),
+        ]);
+
+        return back()->with('status', 'Motorizado agregado a la flota.');
+    }
+
+    public function removeFromFleet(Request $request, DeliveryFleetMember $member): RedirectResponse
+    {
+        $member->update(['left_at' => now(), 'left_reason' => 'admin_removed']);
+
+        return back()->with('status', 'Motorizado quitado de la flota.');
+    }
+
+    public function addToCooperative(Request $request, CourierProfile $courierProfile, DeliveryCooperativeMembershipManager $membershipManager): RedirectResponse
+    {
+        $validated = $request->validate(['delivery_cooperative_id' => ['required', 'integer', 'exists:delivery_cooperatives,id']]);
+
+        // La tabla tiene unique(delivery_cooperative_id, courier_user_id) —
+        // a diferencia de delivery_fleet_members, acá el historial vive en
+        // una sola fila por par que se revive (ver
+        // DeliveryCooperativeMembershipManager::invite()). Un create() crudo
+        // choca con esa constraint apenas el motorizado ya tuvo membresía
+        // antes (aunque esté terminada).
+        $cooperative = DeliveryCooperative::findOrFail($validated['delivery_cooperative_id']);
+        $membership = $membershipManager->invite($cooperative, $courierProfile->user_id, $request->user()->id);
+        $membershipManager->accept($membership);
+
+        return back()->with('status', 'Motorizado agregado a la cooperativa.');
+    }
+
+    public function removeFromCooperative(Request $request, DeliveryCooperativeMembership $membership): RedirectResponse
+    {
+        $membership->update(['ended_at' => now()]);
+
+        return back()->with('status', 'Motorizado quitado de la cooperativa.');
     }
 }

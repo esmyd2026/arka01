@@ -5,11 +5,19 @@ import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage, router } from '@inertiajs/vue3';
+import { ref, watch } from 'vue';
+import { confirmDialog } from '@/Utils/confirmDialog';
 
 const props = defineProps({
     courierProfile: { type: Object, default: null },
     vehicleTypes: { type: Object, required: true },
+    // Cuentas bancarias (pedido explícito del usuario: "si acepta
+    // transferencia hay que pedirle el banco, tipo de cuenta, número de
+    // cuenta, nombres") — mismo patrón que Driver/Profile.vue, la cuenta es
+    // del usuario, no del rol, así que reusa el mismo backend.
+    bankAccounts: { type: Array, default: () => [] },
+    banks: { type: Array, default: () => [] },
 });
 
 const VERIFICATION_LABEL = {
@@ -39,6 +47,47 @@ function submit() {
 function togglePause() {
     const routeName = props.courierProfile?.deactivated_at ? 'courier.profile.reactivate' : 'courier.profile.deactivate';
     form.post(route(routeName));
+}
+
+// Cuentas bancarias — calco de Driver/Profile.vue (form propio, aparte del
+// principal, porque postea a un endpoint distinto).
+const bankAccountForm = useForm({
+    account_holder_name: usePage().props.auth.user.full_name,
+    identity_number: '',
+    bank_name: '',
+    account_type: 'ahorros',
+    account_number: '',
+});
+
+const selectedBank = ref('');
+const customBankName = ref('');
+watch([selectedBank, customBankName], () => {
+    bankAccountForm.bank_name = selectedBank.value === 'Otro' ? customBankName.value : selectedBank.value;
+});
+
+function submitBankAccount() {
+    bankAccountForm.post(route('courier.bank-accounts.store'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            bankAccountForm.reset();
+            bankAccountForm.account_holder_name = usePage().props.auth.user.full_name;
+            selectedBank.value = '';
+            customBankName.value = '';
+        },
+    });
+}
+
+function markBankAccountFavorite(account) {
+    router.patch(route('courier.bank-accounts.favorite', account.id), {}, { preserveScroll: true });
+}
+
+function deleteBankAccount(account) {
+    confirmDialog(`¿Eliminar la cuenta ${account.bank_name} · ${account.account_number}?`, {
+        danger: true,
+        confirmLabel: 'Eliminar',
+    }).then((confirmed) => {
+        if (confirmed) router.delete(route('courier.bank-accounts.destroy', account.id), { preserveScroll: true });
+    });
 }
 </script>
 
@@ -113,6 +162,81 @@ function togglePause() {
                         <label class="flex items-center gap-2 text-sm text-arka-text">
                             <input type="checkbox" v-model="form.accepts_transfer" /> Acepta transferencia
                         </label>
+
+                        <div v-if="form.accepts_transfer" class="rounded-arka border border-arka-border bg-arka-base/25 p-4 space-y-4">
+                            <div>
+                                <p class="text-sm font-medium text-arka-text">Cuentas bancarias</p>
+                                <p class="mt-0.5 text-xs text-arka-text-muted">
+                                    El negocio las ve (la favorita primero) para transferirte el pago del envío.
+                                </p>
+                            </div>
+
+                            <div v-if="bankAccounts.length" class="space-y-2">
+                                <div
+                                    v-for="account in bankAccounts"
+                                    :key="account.id"
+                                    class="flex items-center justify-between gap-3 rounded-xl border p-3"
+                                    :class="account.is_favorite ? 'border-arka-primary bg-arka-primary/5' : 'border-arka-border'"
+                                >
+                                    <div class="min-w-0">
+                                        <p class="flex items-center gap-1.5 text-sm font-medium text-arka-text">
+                                            <span v-if="account.is_favorite" class="text-arka-primary" aria-label="Favorita">★</span>
+                                            {{ account.bank_name }}
+                                        </p>
+                                        <p class="text-xs text-arka-text-muted">
+                                            {{ account.account_holder_name }} ·
+                                            {{ account.account_type === 'ahorros' ? 'Ahorros' : 'Corriente' }} · {{ account.account_number }}
+                                        </p>
+                                    </div>
+                                    <div class="flex shrink-0 items-center gap-2">
+                                        <button v-if="!account.is_favorite" type="button" class="text-xs font-medium text-arka-primary hover:underline" @click="markBankAccountFavorite(account)">Marcar favorita</button>
+                                        <button type="button" class="text-xs font-medium text-arka-danger hover:underline" @click="deleteBankAccount(account)">Eliminar</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="space-y-3 border-t border-arka-border pt-4">
+                                <p class="text-sm font-medium text-arka-text">Agregar una cuenta</p>
+                                <div>
+                                    <InputLabel value="Nombre del titular de la cuenta" />
+                                    <TextInput class="mt-1 block w-full" v-model="bankAccountForm.account_holder_name" maxlength="120" />
+                                    <InputError class="mt-1" :message="bankAccountForm.errors.account_holder_name" />
+                                </div>
+                                <div>
+                                    <InputLabel value="Cédula del titular" />
+                                    <TextInput class="mt-1 block w-full" v-model="bankAccountForm.identity_number" maxlength="10" />
+                                    <InputError class="mt-1" :message="bankAccountForm.errors.identity_number" />
+                                </div>
+                                <div>
+                                    <InputLabel value="Banco" />
+                                    <select v-model="selectedBank" class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
+                                        <option value="" disabled>Seleccione un banco</option>
+                                        <option v-for="bank in banks" :key="bank" :value="bank">{{ bank }}</option>
+                                    </select>
+                                    <TextInput
+                                        v-if="selectedBank === 'Otro'"
+                                        class="mt-2 block w-full"
+                                        v-model="customBankName"
+                                        placeholder="Nombre del banco o cooperativa"
+                                    />
+                                    <InputError class="mt-1" :message="bankAccountForm.errors.bank_name" />
+                                </div>
+                                <div>
+                                    <InputLabel value="Tipo de cuenta" />
+                                    <select v-model="bankAccountForm.account_type" class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
+                                        <option value="ahorros">Ahorros</option>
+                                        <option value="corriente">Corriente</option>
+                                    </select>
+                                    <InputError class="mt-1" :message="bankAccountForm.errors.account_type" />
+                                </div>
+                                <div>
+                                    <InputLabel value="Número de cuenta" />
+                                    <TextInput class="mt-1 block w-full" v-model="bankAccountForm.account_number" />
+                                    <InputError class="mt-1" :message="bankAccountForm.errors.account_number" />
+                                </div>
+                                <SecondaryButton type="button" :disabled="bankAccountForm.processing" @click="submitBankAccount">Agregar cuenta</SecondaryButton>
+                            </div>
+                        </div>
                         <div>
                             <InputLabel value="Cédula o documento de identidad (opcional)" />
                             <input type="file" accept="image/*,.pdf" class="mt-1 block w-full text-sm text-arka-text-muted" @input="form.identity_document = $event.target.files[0]" />

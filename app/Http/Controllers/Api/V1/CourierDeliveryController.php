@@ -42,10 +42,16 @@ class CourierDeliveryController extends Controller
             ->where('requests_disabled', false)
             ->pluck('delivery_fleet_id');
 
+        // Bug real: una oferta puntual (courier_user_id = yo, con cronómetro
+        // propio) aparecía acá Y en $assigned al mismo tiempo — la misma
+        // entrega duplicada con dos tratamientos distintos en la pantalla.
+        // Esa oferta ya tiene su lugar propio en $assigned (ver
+        // DeliveryResource::current_offer_expires_at); acá solo van las que
+        // de verdad están abiertas para cualquiera de la flota.
         $available = Delivery::query()
             ->whereIn('delivery_fleet_id', $fleetIds)
             ->where('status', 'searching_courier')
-            ->where(fn ($query) => $query->whereNull('courier_user_id')->orWhere('courier_user_id', $courierId))
+            ->whereNull('courier_user_id')
             ->with('business', 'branch')
             ->latest()
             ->get();

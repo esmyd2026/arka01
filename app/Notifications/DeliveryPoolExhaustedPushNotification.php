@@ -33,7 +33,7 @@ class DeliveryPoolExhaustedPushNotification extends Notification implements Shou
     {
         return (new WebPushMessage)
             ->title('No encontramos motorizado en tu flota')
-            ->body("La entrega para {$this->delivery->recipient_name} sigue sin asignar. Podés ampliar la búsqueda a cooperativa o motorizados públicos.")
+            ->body("La entrega para {$this->delivery->recipient_name} sigue sin asignar. Puedes ampliar la búsqueda a cooperativa o motorizados públicos.")
             ->icon('/icons/icon.svg')
             ->data(['url' => route('business.deliveries.show', $this->delivery->id)])
             ->action('Ver entrega', 'view');

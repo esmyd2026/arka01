@@ -384,6 +384,16 @@ Route::middleware('auth')->group(function () {
     Route::post('/motorizado/perfil/pausar', [CourierProfileController::class, 'deactivate'])->name('courier.profile.deactivate');
     Route::post('/motorizado/perfil/reactivar', [CourierProfileController::class, 'reactivate'])->name('courier.profile.reactivate');
 
+    // Cuentas bancarias del motorizado (pedido explícito del usuario: "si
+    // acepta transferencia hay que pedirle el banco, tipo de cuenta, número
+    // de cuenta, nombres") — mismo User::bankAccounts()/DriverBankAccountController
+    // que ya usa el conductor: la cuenta bancaria es del USUARIO, no del rol,
+    // así que no hace falta duplicar nada del lado backend.
+    Route::post('/motorizado/cuentas-bancarias', [DriverBankAccountController::class, 'store'])->name('courier.bank-accounts.store');
+    Route::patch('/motorizado/cuentas-bancarias/{bankAccount}', [DriverBankAccountController::class, 'update'])->name('courier.bank-accounts.update');
+    Route::delete('/motorizado/cuentas-bancarias/{bankAccount}', [DriverBankAccountController::class, 'destroy'])->name('courier.bank-accounts.destroy');
+    Route::patch('/motorizado/cuentas-bancarias/{bankAccount}/favorita', [DriverBankAccountController::class, 'markFavorite'])->name('courier.bank-accounts.favorite');
+
     // Flotas de delivery del lado del motorizado — sin middleware
     // `business`/`cooperative`, mismo criterio de "capacidad compatible"
     // que el perfil de courier.
@@ -785,6 +795,17 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/motorizados/{courierProfile}/rechazar', [AdminCourierController::class, 'reject'])->name('couriers.reject');
     Route::post('/motorizados/{courierProfile}/suspender', [AdminCourierController::class, 'suspend'])->name('couriers.suspend');
     Route::post('/motorizados/{courierProfile}/reactivar', [AdminCourierController::class, 'reactivate'])->name('couriers.reactivate');
+
+    // Reasignar un motorizado entre flotas/cooperativas (pedido explícito
+    // del usuario: "quitar un motorizado y agregarlo a una cooperativa o a
+    // un negocio") — acción directa del admin, sin pasar por el flujo
+    // normal de invitación/aceptación (ver DeliveryFleetInvitationManager/
+    // DeliveryCooperativeMembershipManager para ese otro camino).
+    Route::get('/motorizados/{courierProfile}/membresias', [AdminCourierController::class, 'memberships'])->name('couriers.memberships');
+    Route::post('/motorizados/{courierProfile}/flotas', [AdminCourierController::class, 'addToFleet'])->name('couriers.fleets.add');
+    Route::delete('/motorizados/flotas/{member}', [AdminCourierController::class, 'removeFromFleet'])->name('couriers.fleets.remove');
+    Route::post('/motorizados/{courierProfile}/cooperativas', [AdminCourierController::class, 'addToCooperative'])->name('couriers.cooperatives.add');
+    Route::delete('/motorizados/cooperativas/{membership}', [AdminCourierController::class, 'removeFromCooperative'])->name('couriers.cooperatives.remove');
 
     // Cooperativas de motorizados (vertical Delivery, Fase 4) — mismo
     // criterio de aprobación que Negocios.

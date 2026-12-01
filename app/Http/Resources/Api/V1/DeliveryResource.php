@@ -40,6 +40,12 @@ class DeliveryResource extends JsonResource
             'package_description' => $this->package_description,
             'package_weight_kg' => $this->package_weight_kg !== null ? (float) $this->package_weight_kg : null,
             'distance_km' => $this->distance_km !== null ? (float) $this->distance_km : null,
+            // Cuándo vence esta oferta puntual — solo tiene valor mientras
+            // 'status' sigue en 'searching_courier' y la oferta es la de
+            // ESTE motorizado (ver DeliveryDispatchAdvancer::offerTo()).
+            // Pedido explícito del usuario: antes la app no sabía que una
+            // oferta tenía tiempo límite, se veía igual que una ya aceptada.
+            'current_offer_expires_at' => $this->current_offer_expires_at,
             // Billetera de pagos Delivery — solo tiene sentido mostrarlo si el
             // negocio está en modo pago periódico, ver
             // DeliveryLifecycle::recordWalletEntries().

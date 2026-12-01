@@ -19,6 +19,32 @@ class CourierProfileTest extends TestCase
 {
     use RefreshDatabase;
 
+    /**
+     * Pedido explícito del usuario: "si acepta transferencia hay que
+     * pedirle el banco, tipo de cuenta, número de cuenta, nombres" — mismo
+     * User::bankAccounts()/DriverBankAccountController que ya usa el
+     * conductor, solo expuesto bajo una ruta propia de motorizado.
+     */
+    public function test_a_courier_can_declare_a_bank_account(): void
+    {
+        $user = User::factory()->create();
+        CourierProfile::factory()->for($user)->create();
+
+        $this->actingAs($user)->post(route('courier.bank-accounts.store'), [
+            'identity_number' => '1234567890',
+            'bank_name' => 'Banco Pichincha',
+            'account_type' => 'ahorros',
+            'account_number' => '2200123456',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('driver_bank_accounts', [
+            'user_id' => $user->id,
+            'bank_name' => 'Banco Pichincha',
+            'account_number' => '2200123456',
+            'is_favorite' => true,
+        ]);
+    }
+
     public function test_a_plain_client_can_activate_a_courier_profile_and_remains_a_client(): void
     {
         $user = User::factory()->create();

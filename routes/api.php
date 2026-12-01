@@ -10,7 +10,9 @@ use App\Http\Controllers\Api\V1\CooperativeController;
 use App\Http\Controllers\Api\V1\CooperativeDriverInvitationController;
 use App\Http\Controllers\Api\V1\CouponController;
 use App\Http\Controllers\Api\V1\CourierController;
+use App\Http\Controllers\Api\V1\CourierCooperativeController;
 use App\Http\Controllers\Api\V1\CourierDeliveryController;
+use App\Http\Controllers\Api\V1\CourierFleetController;
 use App\Http\Controllers\Api\V1\CourierWalletController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DriverBankAccountController;
@@ -195,6 +197,23 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('/courier/deliveries/{delivery}/incidents', [CourierDeliveryController::class, 'reportIncident'])->name('courier.deliveries.incidents.store');
 
         Route::get('/courier/wallet', [CourierWalletController::class, 'index'])->name('courier.wallet');
+
+        // Flotas y cooperativas del motorizado (pedido explícito del
+        // usuario: "no tiene un módulo que diga de quién es parte, de qué
+        // flota, cuántas solicitudes ha tenido de ese negocio") — calco de
+        // las rutas web courier.fleets.*/courier.cooperatives.*.
+        Route::get('/courier/fleets', [CourierFleetController::class, 'index'])->name('courier.fleets.index');
+        Route::post('/courier/fleets/request-to-join', [CourierFleetController::class, 'requestToJoin'])->name('courier.fleets.request-to-join');
+        Route::post('/courier/fleets/invitations/{invitation}/accept', [CourierFleetController::class, 'accept'])->name('courier.fleets.invitations.accept');
+        Route::post('/courier/fleets/invitations/{invitation}/reject', [CourierFleetController::class, 'reject'])->name('courier.fleets.invitations.reject');
+        Route::post('/courier/fleets/members/{member}/leave', [CourierFleetController::class, 'leave'])->name('courier.fleets.members.leave');
+        Route::post('/courier/fleets/members/{member}/toggle-requests', [CourierFleetController::class, 'toggleRequests'])->name('courier.fleets.members.toggle-requests');
+
+        Route::get('/courier/cooperatives', [CourierCooperativeController::class, 'index'])->name('courier.cooperatives.index');
+        Route::post('/courier/cooperatives/request-to-join', [CourierCooperativeController::class, 'requestToJoin'])->name('courier.cooperatives.request-to-join');
+        Route::post('/courier/cooperatives/memberships/{membership}/accept', [CourierCooperativeController::class, 'accept'])->name('courier.cooperatives.memberships.accept');
+        Route::post('/courier/cooperatives/memberships/{membership}/reject', [CourierCooperativeController::class, 'reject'])->name('courier.cooperatives.memberships.reject');
+        Route::post('/courier/cooperatives/memberships/{membership}/leave', [CourierCooperativeController::class, 'leave'])->name('courier.cooperatives.memberships.leave');
 
         // Directorio de conductores (sección 3.4) — a diferencia del perfil
         // público puntual, este sí se deja atrás de un token (listar a

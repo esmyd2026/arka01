@@ -39,7 +39,7 @@ class CourierVerificationResultPushNotification extends Notification implements 
             : '';
 
         return (new WebPushMessage)
-            ->title($this->approved ? '¡Ya sos parte de Arka01 Delivery!' : 'Revisa tu verificación')
+            ->title($this->approved ? '¡Ya eres parte de Arka01 Delivery!' : 'Revisa tu verificación')
             ->body($this->approved
                 ? 'Tu perfil de motorizado fue aprobado. Ya puedes conectarte y empezar a recibir entregas.'
                 : "No pudimos aprobar tus documentos.{$reason}")

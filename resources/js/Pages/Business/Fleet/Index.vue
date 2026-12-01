@@ -161,7 +161,7 @@ async function rejectJoinRequest(invitation) {
 
                     <details class="pt-2">
                         <summary class="cursor-pointer text-sm text-arka-primary hover:text-arka-primary-bright">
-                            ¿Tenés el código del motorizado? Invitalo directo
+                            ¿Tienes el código del motorizado? Invítalo directo
                         </summary>
                         <form @submit.prevent="submitInvite" class="mt-4 space-y-4">
                             <div>

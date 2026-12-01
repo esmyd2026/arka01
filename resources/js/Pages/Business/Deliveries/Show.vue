@@ -172,7 +172,7 @@ function assignCourier(courier) {
                 <div v-if="delivery.status === 'searching_courier'" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">
                     <h3 class="text-lg font-medium text-arka-text">Enviar a un motorizado específico</h3>
                     <p class="text-xs text-arka-text-muted">
-                        Mientras seguimos buscando automáticamente, podés ofrecerle esta entrega directo a alguien puntual —
+                        Mientras seguimos buscando automáticamente, puedes ofrecerle esta entrega directo a alguien puntual —
                         igual debe aceptarla antes de que venza la oferta.
                     </p>
                     <TextInput
@@ -217,7 +217,7 @@ function assignCourier(courier) {
                 <div v-if="delivery.status === 'searching_courier' && delivery.pool_exhausted_at" class="p-4 rounded-arka bg-arka-warning/10 border border-arka-warning/30">
                     <p class="text-sm font-medium text-arka-warning">No encontramos un motorizado disponible en tu flota.</p>
                     <p class="mt-1 text-xs text-arka-text-muted">
-                        Sigue abierta por si alguien de tu flota se conecta y la reclama a mano. También podés ampliar la búsqueda:
+                        Sigue abierta por si alguien de tu flota se conecta y la reclama a mano. También puedes ampliar la búsqueda:
                     </p>
                     <div class="mt-3 flex flex-wrap gap-2">
                         <SecondaryButton :disabled="expandingPool !== null" @click="expandSearch('cooperative')">

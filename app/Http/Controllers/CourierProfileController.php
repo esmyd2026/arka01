@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CourierProfile;
+use App\Models\DriverBankAccount;
 use App\Services\Delivery\CourierProfileUpdater;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,12 @@ class CourierProfileController extends Controller
         return Inertia::render('Courier/Profile', [
             'courierProfile' => $request->user()->courierProfile,
             'vehicleTypes' => CourierProfile::vehicleTypes(),
+            // Cuentas bancarias (pedido explícito del usuario: "si acepta
+            // transferencia hay que pedirle el banco, tipo de cuenta,
+            // número de cuenta, nombres") — mismo User::bankAccounts() que
+            // ya usa el conductor, la cuenta es del usuario, no del rol.
+            'bankAccounts' => $request->user()->bankAccounts()->get(),
+            'banks' => DriverBankAccount::banks(),
         ]);
     }
 

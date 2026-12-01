@@ -12,6 +12,7 @@ use App\Services\Delivery\DeliveryLifecycle;
 use App\Services\Delivery\DeliveryQuoteCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -95,6 +96,43 @@ class MobileCourierDeliveryTest extends TestCase
 
         $response->assertOk()->assertJsonCount(1, 'available')->assertJsonCount(0, 'assigned');
         $this->assertArrayNotHasKey('price', $response->json('available.0'));
+    }
+
+    /**
+     * Pedido explícito del usuario: "el motorizado... tiene un tiempo" — el
+     * cronómetro de la oferta (`current_offer_expires_at`) tiene que llegar
+     * a la app, y la oferta puntual NUNCA debe aparecer duplicada (antes
+     * salía a la vez en "available" y en "assigned").
+     */
+    public function test_an_automatic_offer_carries_the_expiry_and_is_never_duplicated(): void
+    {
+        // Obligatorio: sin esto, bajo QUEUE_CONNECTION=sync (phpunit.xml),
+        // ExpireDeliveryOffer corre de inmediato y revierte la oferta antes
+        // de que el test pueda observarla (ver tests/Feature/Delivery/
+        // DeliveryDispatchTest.php, mismo criterio documentado ahí).
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $courier = CourierProfile::factory()->create(['current_lat' => -0.1810, 'current_lng' => -78.4680]);
+        $fleet = $business->primaryDeliveryFleet();
+        $invitation = DeliveryFleetInvitation::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $courier->user_id,
+            'invited_by' => $business->user_id, 'initiated_by' => 'business', 'status' => 'pending',
+        ]);
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $courier->user_id,
+            'added_by' => $business->user_id, 'joined_at' => now(),
+        ]);
+        $invitation->update(['status' => 'accepted', 'responded_at' => now()]);
+
+        $delivery = $this->openDelivery($business);
+        $this->assertSame($courier->user_id, $delivery->fresh()->courier_user_id);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->tokenFor($courier->user))
+            ->getJson('/api/v1/courier/deliveries');
+
+        $response->assertOk()->assertJsonCount(0, 'available')->assertJsonCount(1, 'assigned');
+        $this->assertNotNull($response->json('assigned.0.current_offer_expires_at'));
     }
 
     public function test_the_courier_can_claim_an_open_delivery(): void

@@ -4,6 +4,8 @@ namespace App\Services\Delivery;
 
 use App\Jobs\ExpireDeliveryOffer;
 use App\Models\Delivery;
+use App\Models\User;
+use App\Notifications\DeliveryOfferedPushNotification;
 use App\Notifications\DeliveryPoolExhaustedPushNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -206,6 +208,13 @@ class DeliveryDispatchAdvancer
             'caused_by_user_id' => null,
             'meta' => ['courier_user_id' => $courierId],
         ]);
+
+        // Pedido explícito del usuario: "que le lleguen las notificaciones
+        // de cada solicitud que se le pide" — antes el motorizado solo se
+        // enteraba de una oferta nueva si tenía la app abierta justo cuando
+        // tocaba el sondeo cada 20s (ver CourierDeliveryController::index()).
+        $delivery->loadMissing('business');
+        User::find($courierId)?->notify(new DeliveryOfferedPushNotification($delivery));
 
         ExpireDeliveryOffer::dispatch($delivery->id, $courierId)->delay($expiresAt);
     }
