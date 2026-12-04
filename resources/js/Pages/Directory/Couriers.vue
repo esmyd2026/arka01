@@ -13,6 +13,11 @@ const props = defineProps({
 });
 
 const invitingUserId = ref(null);
+// El backend rechaza la invitación con un error de validación (ej. "ya es
+// parte de tu flota") en vez de un flash de éxito — sin esto, el botón
+// quedaba en silencio y parecía que no hacía nada (reporte real del
+// usuario probando en producción).
+const inviteErrors = ref({});
 
 function changeSort(sort) {
     router.get(route('courier-directory.index'), { sort }, { preserveState: true, preserveScroll: true });
@@ -20,10 +25,17 @@ function changeSort(sort) {
 
 function invite(courier) {
     invitingUserId.value = courier.user_id;
+    delete inviteErrors.value[courier.user_id];
     router.post(
         route('business.fleet.invite'),
         { courier_user_id: courier.user_id },
-        { preserveScroll: true, onFinish: () => (invitingUserId.value = null) },
+        {
+            preserveScroll: true,
+            onError: (errors) => {
+                inviteErrors.value = { ...inviteErrors.value, [courier.user_id]: errors.courier_user_id || errors.invite_code };
+            },
+            onFinish: () => (invitingUserId.value = null),
+        },
     );
 }
 </script>
@@ -52,6 +64,7 @@ function invite(courier) {
                                 <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
                             </p>
                             <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
+                            <p v-if="inviteErrors[courier.user_id]" class="mt-1 text-sm text-red-600">{{ inviteErrors[courier.user_id] }}</p>
                         </div>
                         <PrimaryButton
                             v-if="canInvite"
