@@ -18,6 +18,12 @@ sudo chown -R "$(id -un)":www-data storage bootstrap/cache
 sudo find storage bootstrap/cache -type d -exec chmod 2775 {} +
 sudo find storage bootstrap/cache -type f -exec chmod 664 {} +
 
+# node_modules y public/build pueden quedar con dueño de un deploy anterior
+# corrido con otro usuario (o con sudo) — sin este chown, npm ci/vite build
+# truenan con EACCES al intentar reemplazar esos archivos.
+[ -d node_modules ] && sudo chown -R "$(id -un)":"$(id -gn)" node_modules
+[ -d public/build ] && sudo chown -R "$(id -un)":"$(id -gn)" public/build
+
 maintenance_enabled=0
 restore_application() {
   if [ "$maintenance_enabled" -eq 1 ]; then
