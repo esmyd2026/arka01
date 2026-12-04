@@ -23,6 +23,7 @@ sudo find storage bootstrap/cache -type f -exec chmod 664 {} +
 # truenan con EACCES al intentar reemplazar esos archivos.
 [ -d node_modules ] && sudo chown -R "$(id -un)":"$(id -gn)" node_modules
 [ -d public/build ] && sudo chown -R "$(id -un)":"$(id -gn)" public/build
+[ -d radio-server/node_modules ] && sudo chown -R "$(id -un)":"$(id -gn)" radio-server/node_modules
 
 maintenance_enabled=0
 restore_application() {
