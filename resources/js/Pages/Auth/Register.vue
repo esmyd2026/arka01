@@ -51,6 +51,40 @@ function countryFor(countryCode) {
 const preselectedAccountType = new URLSearchParams(window.location.search).get('tipo');
 const validPreselection = ['cliente', 'motorizado', 'conductor', 'cooperativa', 'negocio', 'cooperativa_delivery'].includes(preselectedAccountType) ? preselectedAccountType : '';
 
+// Reducción a 4 categorías (pedido explícito del usuario: "lo podemos
+// reducir a simplemente 3... y cooperativa también... si hay una
+// subsección que le pregunta ¿quiere ser cooperativa de carro o de moto?"
+// — Negocio se mantiene como 4ta categoría aparte, confirmado con el
+// usuario: es una cuenta organizacional que despacha a terceros, no
+// alguien que "pide para sí" como un pasajero). `account_type` real
+// (los 5 valores que ya entiende el backend) no cambió — solo cambió
+// la UI que lleva a elegirlo: Conductor y Cooperativa abren una
+// sub-pregunta antes de fijarlo.
+const CATEGORY_OF_ACCOUNT_TYPE = {
+    cliente: 'pasajero',
+    conductor: 'conductor',
+    motorizado: 'conductor',
+    cooperativa: 'cooperativa',
+    cooperativa_delivery: 'cooperativa',
+    negocio: 'negocio',
+};
+const selectedCategory = ref(CATEGORY_OF_ACCOUNT_TYPE[validPreselection] ?? 'pasajero');
+
+function chooseCategory(category) {
+    selectedCategory.value = category;
+
+    if (category === 'pasajero') form.account_type = 'cliente';
+    else if (category === 'negocio') form.account_type = 'negocio';
+    // Conductor/Cooperativa necesitan la sub-elección antes de fijar el
+    // account_type real — "Continuar" queda deshabilitado hasta entonces
+    // (ver stepIsValid: form.account_type !== '').
+    else form.account_type = '';
+}
+
+function chooseSubType(accountType) {
+    form.account_type = accountType;
+}
+
 // Trazabilidad de referidos (pedido explícito del usuario): quién compartió
 // el enlace que trajo a esta cuenta nueva — viaja oculto en el formulario,
 // nadie lo escribe a mano (ver Referral/Show.vue, RegisteredUserController::store()).
@@ -396,84 +430,113 @@ const submit = () => {
 
                 <InputLabel class="register-question" value="¿Cómo quieres usar Arka01?" />
                 <div class="register-account-options mt-3 grid grid-cols-1 gap-3">
+                    <!-- Pasajero: pedir un viaje o un envío, directo o vía
+                         cooperativa, queda todo dentro de esta misma cuenta
+                         (sin sub-pregunta acá — la elección de cómo pedir
+                         cada cosa es del flujo de pedir, no del registro). -->
                     <button
                         type="button"
                         class="register-account-option p-4 rounded-arka border-2 text-start transition"
-                        :class="form.account_type === 'cliente' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
-                        @click="form.account_type = 'cliente'"
+                        :class="selectedCategory === 'pasajero' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="chooseCategory('pasajero')"
                     >
                         <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>
-                        <span class="register-account-copy"><strong>Pasajero</strong><small>Crea tu flota y solicita viajes.</small></span>
-                        <span v-if="form.account_type === 'cliente'" class="register-account-check">✓</span>
+                        <span class="register-account-copy"><strong>Pasajero</strong><small>Pide un viaje o un envío, directo o por tu cooperativa.</small></span>
+                        <span v-if="selectedCategory === 'pasajero'" class="register-account-check">✓</span>
                         <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
                     </button>
 
-                    <!-- Motorizado individual (vertical Delivery) — a propósito
-                         usa el mismo registro RÁPIDO que Pasajero (sin
-                         "tantos datos" acá: vehículo/tarifa/documentos se
-                         piden después, al activar el perfil), nunca el largo
-                         de Conductor — ver isQuickSignup más abajo. -->
+                    <!-- Conductor: agrupa lo que antes eran dos tarjetas
+                         separadas (Conductor/Motorizado) — la sub-pregunta de
+                         abajo decide cuál `account_type` real se manda
+                         (conductor sigue el registro largo, motorizado el
+                         rápido — ver isQuickSignup). -->
                     <button
                         type="button"
                         class="register-account-option p-4 rounded-arka border-2 text-start transition"
-                        :class="form.account_type === 'motorizado' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
-                        @click="form.account_type = 'motorizado'"
-                    >
-                        <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path stroke-linecap="round" stroke-linejoin="round" d="M6 18V9l3-3h4l2 4h3a2 2 0 0 1 2 2v6"/></svg></span>
-                        <span class="register-account-copy"><strong>Motorizado</strong><small>Haz entregas para negocios y gana por cada envío.</small></span>
-                        <span v-if="form.account_type === 'motorizado'" class="register-account-check">✓</span>
-                        <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
-                    </button>
-
-                    <button
-                        type="button"
-                        class="register-account-option p-4 rounded-arka border-2 text-start transition"
-                        :class="form.account_type === 'conductor' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
-                        @click="form.account_type = 'conductor'"
+                        :class="selectedCategory === 'conductor' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="chooseCategory('conductor')"
                     >
                         <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l2.5-6.5A2 2 0 0 1 8.35 8.2h7.3a2 2 0 0 1 1.85 1.3L20 16M4 16h16v3H4v-3Z"/></svg></span>
-                        <span class="register-account-copy"><strong>Conductor</strong><small>Gestiona tus clientes y recibe carreras.</small></span>
-                        <span v-if="form.account_type === 'conductor'" class="register-account-check">✓</span>
+                        <span class="register-account-copy"><strong>Conductor</strong><small>Recibe carreras de pasajeros o entregas de motorizado.</small></span>
+                        <span v-if="selectedCategory === 'conductor'" class="register-account-check">✓</span>
                         <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
                     </button>
 
+                    <!-- Sub-pregunta de Conductor: ¿de pasajeros o de
+                         delivery? Solo visible mientras no se eligió
+                         ninguna variante todavía (form.account_type queda
+                         vacío hasta entonces, ver chooseCategory()). -->
+                    <div v-if="selectedCategory === 'conductor'" class="register-subtype-options grid grid-cols-2 gap-2 -mt-1 ms-2">
+                        <button
+                            type="button"
+                            class="register-subtype-option p-3 rounded-arka border-2 text-start transition"
+                            :class="form.account_type === 'conductor' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                            @click="chooseSubType('conductor')"
+                        >
+                            <strong>De pasajeros</strong>
+                            <small>Gestiona tus clientes y recibe carreras.</small>
+                        </button>
+                        <button
+                            type="button"
+                            class="register-subtype-option p-3 rounded-arka border-2 text-start transition"
+                            :class="form.account_type === 'motorizado' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                            @click="chooseSubType('motorizado')"
+                        >
+                            <strong>Motorizado (delivery)</strong>
+                            <small>Haz entregas para negocios y gana por cada envío.</small>
+                        </button>
+                    </div>
+
+                    <!-- Cooperativa: agrupa Cooperativa (pasajeros) y
+                         Cooperativa de motorizados. -->
                     <button
                         type="button"
                         class="register-account-option p-4 rounded-arka border-2 text-start transition"
-                        :class="form.account_type === 'cooperativa' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
-                        @click="form.account_type = 'cooperativa'"
+                        :class="selectedCategory === 'cooperativa' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="chooseCategory('cooperativa')"
                     >
                         <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V8l7-4 7 4v13M9 12h6m-6 4h6"/></svg></span>
-                        <span class="register-account-copy"><strong>Cooperativa</strong><small>Registra tu cooperativa y administra tus conductores.</small></span>
-                        <span v-if="form.account_type === 'cooperativa'" class="register-account-check">✓</span>
+                        <span class="register-account-copy"><strong>Cooperativa</strong><small>Administra tus conductores o tus motorizados.</small></span>
+                        <span v-if="selectedCategory === 'cooperativa'" class="register-account-check">✓</span>
                         <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
                     </button>
 
-                    <!-- Negocio (vertical Delivery, documento de producto del
-                         usuario): mismo criterio visual que Cooperativa. -->
+                    <!-- Sub-pregunta de Cooperativa: ¿de carro o de moto? -->
+                    <div v-if="selectedCategory === 'cooperativa'" class="register-subtype-options grid grid-cols-2 gap-2 -mt-1 ms-2">
+                        <button
+                            type="button"
+                            class="register-subtype-option p-3 rounded-arka border-2 text-start transition"
+                            :class="form.account_type === 'cooperativa' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                            @click="chooseSubType('cooperativa')"
+                        >
+                            <strong>De carro</strong>
+                            <small>Registra tu cooperativa y administra tus conductores.</small>
+                        </button>
+                        <button
+                            type="button"
+                            class="register-subtype-option p-3 rounded-arka border-2 text-start transition"
+                            :class="form.account_type === 'cooperativa_delivery' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                            @click="chooseSubType('cooperativa_delivery')"
+                        >
+                            <strong>De moto</strong>
+                            <small>Registra tu cooperativa y administra tus couriers.</small>
+                        </button>
+                    </div>
+
+                    <!-- Negocio (vertical Delivery): se mantiene aparte —
+                         decisión confirmada con el usuario, no es alguien
+                         que "pide para sí" como un pasajero, es una cuenta
+                         organizacional que despacha a terceros. -->
                     <button
                         type="button"
                         class="register-account-option p-4 rounded-arka border-2 text-start transition"
-                        :class="form.account_type === 'negocio' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
-                        @click="form.account_type = 'negocio'"
+                        :class="selectedCategory === 'negocio' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
+                        @click="chooseCategory('negocio')"
                     >
                         <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9.5 12 4l9 5.5M5 10v10h14V10M9 20v-6h6v6"/></svg></span>
                         <span class="register-account-copy"><strong>Negocio</strong><small>Gestiona entregas con motorizados de confianza.</small></span>
-                        <span v-if="form.account_type === 'negocio'" class="register-account-check">✓</span>
-                        <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
-                    </button>
-
-                    <!-- Cooperativa de motorizados (vertical Delivery, Fase
-                         4): mismo criterio visual que Cooperativa. -->
-                    <button
-                        type="button"
-                        class="register-account-option p-4 rounded-arka border-2 text-start transition"
-                        :class="form.account_type === 'cooperativa_delivery' ? 'border-arka-primary bg-arka-primary/10' : 'border-arka-border hover:border-arka-text-muted/40'"
-                        @click="form.account_type = 'cooperativa_delivery'"
-                    >
-                        <span class="register-account-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13h14l-1.5-5h-11L5 13Zm0 0v6h14v-6M8 19v2m8-2v2M8 9V7a4 4 0 0 1 8 0v2"/></svg></span>
-                        <span class="register-account-copy"><strong>Cooperativa de motorizados</strong><small>Registra tu cooperativa y administra tus couriers.</small></span>
-                        <span v-if="form.account_type === 'cooperativa_delivery'" class="register-account-check">✓</span>
+                        <span v-if="selectedCategory === 'negocio'" class="register-account-check">✓</span>
                         <svg class="register-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg>
                     </button>
                 </div>
@@ -987,6 +1050,26 @@ const submit = () => {
     width: 1rem;
     height: 1rem;
     color: #385e55;
+}
+
+.register-subtype-option {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+    background: rgba(255,255,255,.6);
+}
+
+.register-subtype-option strong {
+    color: #17352f;
+    font-size: .82rem;
+    font-weight: 700;
+}
+
+.register-subtype-option small {
+    color: #61746d;
+    font-size: .68rem;
+    font-weight: 500;
+    line-height: .95rem;
 }
 
 .register-account-check {
