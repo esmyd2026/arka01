@@ -114,7 +114,7 @@ class CourierDeliveryController extends Controller
             // Código de confirmación (pickup_code al recoger, delivery_code
             // al entregar) — obligatorio solo en esos dos hitos, ver
             // DeliveryLifecycle::CODE_REQUIRED_FOR.
-            'code' => [in_array($status, ['picked_up', 'delivered'], true) ? 'required' : 'nullable', 'digits:6'],
+            'code' => [in_array($status, ['picked_up', 'delivered'], true) ? 'required' : 'nullable', 'digits:4'],
         ]);
         $proofPhoto = $request->hasFile('proof_photo')
             ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)

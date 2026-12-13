@@ -136,9 +136,15 @@ class Delivery extends Model
             $delivery->public_id ??= (string) Str::uuid();
             // Códigos de confirmación: pickup_code lo dicta el negocio al
             // llegar al local, delivery_code lo da el destinatario al
-            // recibir el pedido — nunca el mismo número entre los dos.
-            $delivery->pickup_code ??= (string) random_int(100000, 999999);
-            $delivery->delivery_code ??= (string) random_int(100000, 999999);
+            // recibir el pedido. 4 dígitos (pedido explícito del usuario:
+            // "limitando un poco ese código... puedes hacerlo solo de 4
+            // dígitos"), verificado contra cualquier entrega todavía
+            // abierta para que nunca haya dos códigos vigentes iguales al
+            // mismo tiempo (ver generateUniqueConfirmationCode()) — y nunca
+            // el mismo número entre pickup_code y delivery_code de esta
+            // misma entrega.
+            $delivery->pickup_code ??= self::generateUniqueConfirmationCode();
+            $delivery->delivery_code ??= self::generateUniqueConfirmationCode($delivery->pickup_code);
 
             if ($delivery->distance_km === null) {
                 $delivery->distance_km = Haversine::distanceKm(
@@ -241,6 +247,33 @@ class Delivery extends Model
     public function canTransitionTo(string $status): bool
     {
         return in_array($status, self::TRANSITIONS[$this->status] ?? [], true);
+    }
+
+    /**
+     * 4 dígitos (1000-9999, nunca con un cero inicial que confunda al
+     * dictarlo de palabra), reintentando mientras ese número ya esté en uso
+     * por el pickup_code o el delivery_code de otra entrega todavía
+     * abierta — una vez que una entrega se cierra, su código deja de
+     * contar y puede reutilizarse sin problema. `$excluding` evita que
+     * delivery_code salga igual al pickup_code recién generado para la
+     * misma entrega.
+     */
+    private static function generateUniqueConfirmationCode(?string $excluding = null): string
+    {
+        do {
+            $code = (string) random_int(1000, 9999);
+        } while ($code === $excluding || self::confirmationCodeIsTaken($code));
+
+        return $code;
+    }
+
+    /** Separado del generador para poder probarlo sin depender del azar. */
+    private static function confirmationCodeIsTaken(string $code): bool
+    {
+        return self::query()
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->where(fn ($query) => $query->where('pickup_code', $code)->orWhere('delivery_code', $code))
+            ->exists();
     }
 
     public function isCancellable(): bool

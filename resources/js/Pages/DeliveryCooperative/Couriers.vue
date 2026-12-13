@@ -49,6 +49,13 @@ async function remove(membership) {
     router.delete(route('delivery-cooperative.couriers.remove', membership.id));
 }
 
+// Pedido explícito del usuario: resolver "ya tiene una sesión activa en
+// otro dispositivo" para sus propios motorizados, sin pedírselo al admin.
+async function revokeSessions(membership) {
+    if (! (await confirmDialog(`¿Cerrar las sesiones activas de ${membership.courier?.full_name ?? 'este motorizado'}? Va a tener que volver a iniciar sesión.`))) return;
+    router.post(route('delivery-cooperative.couriers.revoke-sessions', membership.id));
+}
+
 const pending = (m) => m.status === 'pending';
 const accepted = (m) => m.status === 'accepted';
 const suspended = (m) => m.status === 'suspended';
@@ -100,6 +107,7 @@ const suspended = (m) => m.status === 'suspended';
                             </template>
                             <DangerButton v-else-if="pending(membership)" @click="cancelInvitation(membership)">Cancelar</DangerButton>
                             <template v-else-if="accepted(membership)">
+                                <SecondaryButton @click="revokeSessions(membership)">Cerrar sesión</SecondaryButton>
                                 <SecondaryButton @click="suspend(membership)">Suspender</SecondaryButton>
                                 <DangerButton @click="remove(membership)">Quitar</DangerButton>
                             </template>

@@ -76,14 +76,14 @@ class DeliveryConfirmationCodeTest extends TestCase
         return $delivery->fresh();
     }
 
-    public function test_a_delivery_is_created_with_two_different_six_digit_codes(): void
+    public function test_a_delivery_is_created_with_two_different_four_digit_codes(): void
     {
         $business = $this->approvedBusiness();
         $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
 
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $delivery->pickup_code);
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $delivery->delivery_code);
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $delivery->pickup_code);
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $delivery->delivery_code);
         $this->assertNotSame($delivery->pickup_code, $delivery->delivery_code);
     }
 
@@ -96,7 +96,7 @@ class DeliveryConfirmationCodeTest extends TestCase
         $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'arrived_pickup']));
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => '000000'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => '0000'])
             ->assertSessionHasErrors('code');
 
         $this->assertSame('arrived_pickup', $delivery->fresh()->status);
@@ -131,7 +131,7 @@ class DeliveryConfirmationCodeTest extends TestCase
         }
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => '000000'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => '0000'])
             ->assertSessionHasErrors('code');
 
         $this->assertSame('arrived_destination', $delivery->fresh()->status);
@@ -192,6 +192,40 @@ class DeliveryConfirmationCodeTest extends TestCase
         $response = $this->actingAs($courier->user, 'sanctum')->getJson("/api/v1/courier/deliveries/{$delivery->id}");
 
         $response->assertJsonMissingPath('delivery.pickup_code')->assertJsonMissingPath('delivery.delivery_code');
+    }
+
+    /**
+     * Con 4 dígitos el espacio se reduce a 9000 combinaciones (antes
+     * 900000 con 6) — la garantía real ya no puede depender solo de la
+     * suerte. Prueba la condición de exclusión directamente (es un método
+     * privado, vía Reflection), sin pasar por el azar del generador: un
+     * código en uso por una entrega todavía abierta cuenta como ocupado...
+     */
+    public function test_a_code_from_a_delivery_still_open_counts_as_taken(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $open = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $open->forceFill(['pickup_code' => '1234'])->save();
+
+        $method = new \ReflectionMethod(Delivery::class, 'confirmationCodeIsTaken');
+        $method->setAccessible(true);
+
+        $this->assertTrue($method->invoke(null, '1234'));
+    }
+
+    /** ...pero una vez que esa entrega se cierra, su código deja de contar y puede reutilizarse. */
+    public function test_a_code_from_a_closed_delivery_no_longer_counts_as_taken(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $closed = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $closed->forceFill(['pickup_code' => '1234', 'status' => 'cancelled'])->save();
+
+        $method = new \ReflectionMethod(Delivery::class, 'confirmationCodeIsTaken');
+        $method->setAccessible(true);
+
+        $this->assertFalse($method->invoke(null, '1234'));
     }
 
     public function test_the_public_tracking_page_exposes_the_delivery_code_only_while_live(): void

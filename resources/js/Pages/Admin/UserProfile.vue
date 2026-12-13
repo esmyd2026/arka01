@@ -77,6 +77,19 @@ async function unlockAccount() {
     router.post(route('admin.users.unlock', props.profileUser.id), {}, { preserveScroll: true });
 }
 
+// Pedido explícito del usuario: resolver "ya tiene una sesión activa en
+// otro dispositivo" sin esperar la ventana de 15 minutos — ver
+// App\Services\Auth\SessionRevoker.
+const revokingSessions = ref(false);
+async function revokeSessions() {
+    if (!(await confirmDialog(`¿Cerrar todas las sesiones activas de ${props.profileUser.name}? Va a tener que volver a iniciar sesión en cualquier dispositivo.`))) return;
+    revokingSessions.value = true;
+    router.post(route('admin.users.revoke-sessions', props.profileUser.id), {}, {
+        preserveScroll: true,
+        onFinish: () => (revokingSessions.value = false),
+    });
+}
+
 // Ajuste manual de puntos (pedido explícito del usuario): hoy solo suben
 // solos, uno por carrera completada — acá se corrige a mano un caso puntual
 // (ver Admin\UserProfileController::updatePoints()). Cambia la medalla al
@@ -223,6 +236,23 @@ function formatMessageTime(value) {
                         </p>
                     </div>
                     <SecondaryButton @click="unlockAccount">Reactivar cuenta</SecondaryButton>
+                </div>
+
+                <!-- Cerrar sesiones activas (pedido explícito del usuario,
+                     "ya tiene una sesión activa en otro dispositivo") —
+                     visible siempre, no solo con la cuenta bloqueada: el
+                     bloqueo de sesión concurrente puede pasar sin que la
+                     cuenta llegue a bloquearse. -->
+                <div class="p-4 bg-arka-card shadow rounded-arka flex items-center justify-between gap-4">
+                    <div>
+                        <p class="text-arka-text font-medium">Sesión activa en otro dispositivo</p>
+                        <p class="text-sm text-arka-text-muted">
+                            Si no puede iniciar sesión porque ya tiene una sesión activa en otro teléfono o navegador, ciérrela desde acá.
+                        </p>
+                    </div>
+                    <SecondaryButton :disabled="revokingSessions" @click="revokeSessions">
+                        {{ revokingSessions ? 'Cerrando…' : 'Cerrar sesiones' }}
+                    </SecondaryButton>
                 </div>
 
                 <!-- Identidad -->

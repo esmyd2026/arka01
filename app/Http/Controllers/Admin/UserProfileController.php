@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\WhatsAppSession;
 use App\Rules\ValidPhoneNumberLocal;
 use App\Services\AdminAuditLogger;
+use App\Services\Auth\SessionRevoker;
 use App\Services\PlanLimits;
 use App\Services\UserFileCleanup;
 use Illuminate\Http\RedirectResponse;
@@ -309,6 +310,22 @@ class UserProfileController extends Controller
         Log::info('Cuenta reactivada por un admin.', ['user_id' => $user->id]);
 
         return back()->with('status', 'Cuenta reactivada.');
+    }
+
+    /**
+     * Pedido explícito del usuario: resolver "ya tiene una sesión activa en
+     * otro dispositivo" (App\Listeners\EnforceSingleActiveSession) sin
+     * esperar los 15 minutos de la ventana de concurrencia ni borrar filas a
+     * mano en la base de datos — cierra tanto sus sesiones web como los
+     * tokens de la app móvil (ver App\Services\Auth\SessionRevoker).
+     */
+    public function revokeSessions(User $user): RedirectResponse
+    {
+        SessionRevoker::revokeAllFor($user);
+
+        Log::info('Sesiones cerradas a la fuerza por un admin.', ['user_id' => $user->id]);
+
+        return back()->with('status', 'Se cerraron todas las sesiones activas de este usuario. Ya puede volver a iniciar sesión desde cualquier dispositivo.');
     }
 
     /**

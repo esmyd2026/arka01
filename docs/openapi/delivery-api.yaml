@@ -325,7 +325,7 @@ components:
           nullable: true
         pickup_code:
           type: string
-          description: Código de 6 dígitos para dictárselo al motorizado cuando llegue a recoger el paquete al local. El motorizado no lo ve de antemano en su app — lo exige el backend para avanzar la entrega a `picked_up`. No confundir con el código de entrega (ese lo recibe el destinatario, no el negocio).
+          description: Código de 4 dígitos para dictárselo al motorizado cuando llegue a recoger el paquete al local. El motorizado no lo ve de antemano en su app — lo exige el backend para avanzar la entrega a `picked_up`. No confundir con el código de entrega (ese lo recibe el destinatario, no el negocio).
         rating:
           type: object
           nullable: true

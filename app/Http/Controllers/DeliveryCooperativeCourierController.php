@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CourierProfile;
 use App\Models\DeliveryCooperativeMembership;
+use App\Services\Auth\SessionRevoker;
 use App\Services\Delivery\DeliveryCooperativeMembershipManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -100,5 +101,19 @@ class DeliveryCooperativeCourierController extends Controller
         $this->membershipManager->remove($membership);
 
         return back()->with('status', 'Motorizado retirado de la cooperativa.');
+    }
+
+    /**
+     * Pedido explícito del usuario: resolver "ya tiene una sesión activa en
+     * otro dispositivo" para sus propios motorizados, sin tener que pedirle
+     * esto al admin — mismo criterio de autorización que suspend()/remove()
+     * (solo sobre un miembro de ESTA cooperativa). Ver App\Services\Auth\SessionRevoker.
+     */
+    public function revokeSessions(DeliveryCooperativeMembership $membership): RedirectResponse
+    {
+        $this->authorize('manage', $membership);
+        SessionRevoker::revokeAllFor($membership->courier);
+
+        return back()->with('status', 'Se cerraron las sesiones activas de ese motorizado. Ya puede volver a iniciar sesión.');
     }
 }

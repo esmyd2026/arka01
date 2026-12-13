@@ -25,6 +25,7 @@ const emit = defineEmits(['update:modelValue']);
 const mapEl = ref(null);
 const unavailable = ref(false);
 let map = null;
+let drawingLib = null;
 let drawingManager = null;
 let polygon = null;
 let pathListeners = [];
@@ -70,7 +71,7 @@ function clearPolygon() {
 
 function startDrawing() {
     clearPolygon();
-    drawingManager?.setDrawingMode(google.maps.drawing.OverlayType.POLYGON);
+    drawingManager?.setDrawingMode(drawingLib?.OverlayType.POLYGON ?? google.maps.drawing?.OverlayType.POLYGON);
 }
 
 function drawExistingPolygon(points) {
@@ -88,52 +89,73 @@ function drawExistingPolygon(points) {
 }
 
 async function init() {
-    const maps = await loadGoogleMaps();
-    if (!maps) {
-        unavailable.value = true;
-        return;
-    }
-
-    const drawingLib = await maps.importLibrary('drawing');
-
-    map = new google.maps.Map(mapEl.value, {
-        center: { lat: Number(props.center.lat), lng: Number(props.center.lng) },
-        zoom: props.zoom,
-        mapTypeControl: false,
-        streetViewControl: false,
-        fullscreenControl: false,
-        clickableIcons: false,
-    });
-
-    drawingManager = new drawingLib.DrawingManager({
-        drawingMode: null,
-        drawingControl: false,
-        polygonOptions: {
-            editable: true,
-            draggable: true,
-            strokeColor: '#2f9e6b',
-            fillColor: '#2f9e6b',
-            fillOpacity: 0.25,
-        },
-    });
-    drawingManager.setMap(map);
-
-    drawingManager.addListener('overlaycomplete', (event) => {
-        drawingManager.setDrawingMode(null);
-        if (event.type !== google.maps.drawing.OverlayType.POLYGON) {
-            event.overlay.setMap(null);
+    try {
+        const maps = await loadGoogleMaps();
+        if (!maps) {
+            unavailable.value = true;
             return;
         }
-        clearPolygon();
-        polygon = event.overlay;
-        attachPathListeners();
-        emitFromPath();
-    });
 
-    if (props.modelValue.length >= 3) {
-        drawExistingPolygon(props.modelValue);
-    } else {
-        startDrawing();
+        // Pedido explícito del usuario: el polígono no se dibujaba al hacer
+        // clic. Orden recomendado por Google para carga modular: crear el
+        // mapa, importar la librería, y pasarle el mapa al DrawingManager
+        // DIRECTO en el constructor (la opción `map` adentro) en vez de
+        // instanciarlo sin mapa y asociarlo después con `.setMap()` — ese
+        // segundo patrón es el que trae reportes de que el DrawingManager
+        // queda "enganchado" sin escuchar los clics reales del mapa.
+        map = new google.maps.Map(mapEl.value, {
+            center: { lat: Number(props.center.lat), lng: Number(props.center.lng) },
+            zoom: props.zoom,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: false,
+            clickableIcons: false,
+        });
+
+        drawingLib = await maps.importLibrary('drawing');
+        if (!drawingLib?.DrawingManager) {
+            console.error('Arka01: la librería "drawing" de Google Maps no devolvió DrawingManager — revise que el proyecto de Google Cloud tenga habilitada la Maps JavaScript API.');
+            unavailable.value = true;
+            return;
+        }
+
+        drawingManager = new drawingLib.DrawingManager({
+            map,
+            drawingMode: null,
+            drawingControl: false,
+            polygonOptions: {
+                editable: true,
+                draggable: true,
+                strokeColor: '#2f9e6b',
+                fillColor: '#2f9e6b',
+                fillOpacity: 0.25,
+            },
+        });
+
+        drawingManager.addListener('overlaycomplete', (event) => {
+            drawingManager.setDrawingMode(null);
+            if (event.type !== drawingLib.OverlayType.POLYGON) {
+                event.overlay.setMap(null);
+                return;
+            }
+            clearPolygon();
+            polygon = event.overlay;
+            attachPathListeners();
+            emitFromPath();
+        });
+
+        if (props.modelValue.length >= 3) {
+            drawExistingPolygon(props.modelValue);
+        } else {
+            startDrawing();
+        }
+    } catch (error) {
+        // Antes, un error acá (ej. "drawing" no habilitada, o un problema de
+        // red a mitad de carga) quedaba como una promesa rechazada sin
+        // capturar — el mapa podía llegar a verse, pero el dibujo nunca se
+        // activaba, sin ningún rastro de por qué.
+        console.error('Arka01: no se pudo inicializar el editor de polígono.', error);
+        unavailable.value = true;
     }
 }
 

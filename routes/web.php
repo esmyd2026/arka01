@@ -382,6 +382,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/cooperativa-delivery/motorizados/{membership}/suspender', [DeliveryCooperativeCourierController::class, 'suspend'])->name('delivery-cooperative.couriers.suspend');
             Route::post('/cooperativa-delivery/motorizados/{membership}/reactivar', [DeliveryCooperativeCourierController::class, 'reactivate'])->name('delivery-cooperative.couriers.reactivate');
             Route::delete('/cooperativa-delivery/motorizados/{membership}', [DeliveryCooperativeCourierController::class, 'remove'])->name('delivery-cooperative.couriers.remove');
+            // Cerrar sesión activa de un motorizado propio (pedido explícito
+            // del usuario) — ver App\Services\Auth\SessionRevoker.
+            Route::post('/cooperativa-delivery/motorizados/{membership}/cerrar-sesiones', [DeliveryCooperativeCourierController::class, 'revokeSessions'])->name('delivery-cooperative.couriers.revoke-sessions');
 
             // Panel operativo (vertical Delivery) — roster en vivo + entregas
             // de su pool pendientes de asignar, ver
@@ -837,6 +840,9 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     // sin tener que navegar entre suscripciones/verificaciones/flotas.
     Route::get('/usuarios/{user}', [AdminUserProfileController::class, 'show'])->name('users.show');
     Route::post('/usuarios/{user}/reactivar', [AdminUserProfileController::class, 'unlock'])->name('users.unlock');
+    // Cerrar sesiones activas (pedido explícito del usuario, "sesión en otro
+    // dispositivo") — ver App\Services\Auth\SessionRevoker.
+    Route::post('/usuarios/{user}/cerrar-sesiones', [AdminUserProfileController::class, 'revokeSessions'])->name('users.revoke-sessions');
     // Corregir correo/teléfono, y dar de baja un número (pedido explícito
     // del usuario) — ver Admin\UserProfileController::updateContact()/releasePhone().
     Route::patch('/usuarios/{user}/contacto', [AdminUserProfileController::class, 'updateContact'])->name('users.update-contact');

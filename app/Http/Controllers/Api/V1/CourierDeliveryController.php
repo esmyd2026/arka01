@@ -109,7 +109,7 @@ class CourierDeliveryController extends Controller
                 $status === 'delivered' && $delivery->business?->hasPlatformPayout() ? 'required' : 'nullable',
                 'in:efectivo,facturado',
             ],
-            'code' => [in_array($status, ['picked_up', 'delivered'], true) ? 'required' : 'nullable', 'digits:6'],
+            'code' => [in_array($status, ['picked_up', 'delivered'], true) ? 'required' : 'nullable', 'digits:4'],
         ]);
         $proofPhoto = $request->hasFile('proof_photo')
             ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)

@@ -163,9 +163,9 @@ onBeforeUnmount(() => {
                         </div>
                         <div v-if="requiresCode">
                             <InputLabel :value="CODE_LABEL[nextStep.status]" />
-                            <TextInput v-model="advanceForm.code" class="mt-1 block w-full text-center text-xl tracking-widest" inputmode="numeric" maxlength="6" placeholder="000000" />
+                            <TextInput v-model="advanceForm.code" class="mt-1 block w-full text-center text-xl tracking-widest" inputmode="numeric" maxlength="4" placeholder="0000" />
                         </div>
-                        <PrimaryButton :disabled="advanceForm.processing || (requiresCode && advanceForm.code.length !== 6)" @click="advance">{{ nextStep.label }}</PrimaryButton>
+                        <PrimaryButton :disabled="advanceForm.processing || (requiresCode && advanceForm.code.length !== 4)" @click="advance">{{ nextStep.label }}</PrimaryButton>
                     </template>
 
                     <div v-if="canFail">
