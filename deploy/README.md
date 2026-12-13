@@ -105,11 +105,20 @@ cd ..
 ### 6. Nginx
 
 ```
-sudo ln -s /var/www/arka01/deploy/nginx-arka01.conf /etc/nginx/sites-available/arka01.conf
+sudo cp /var/www/arka01/deploy/nginx-arka01.conf /etc/nginx/sites-available/arka01.conf
 sudo ln -s /etc/nginx/sites-available/arka01.conf /etc/nginx/sites-enabled/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+> **Copiar, no enlazar.** El archivo de `/etc/nginx/` tiene que ser una copia
+> independiente del que está en el repo. Si se enlaza, el `git pull` del
+> despliegue revierte el bloque HTTPS que agrega Certbot y el sitio queda
+> inaccesible por `https://` (pasó el 11-12-2026: nginx entregaba el
+> certificado de otro sitio del servidor y el navegador cortaba la conexión,
+> mientras por HTTP respondía normal). Para restaurarlo:
+> `sudo certbot --nginx -d arka01.com -d www.arka01.com --reinstall --redirect`
+
 
 ### 7. Queue worker, Reverb y radio-server (Supervisor)
 

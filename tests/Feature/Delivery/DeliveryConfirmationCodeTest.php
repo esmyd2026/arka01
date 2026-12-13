@@ -1,0 +1,210 @@
+<?php
+
+namespace Tests\Feature\Delivery;
+
+use App\Models\Business;
+use App\Models\CourierProfile;
+use App\Models\Delivery;
+use App\Models\DeliveryFleetInvitation;
+use App\Models\DeliveryFleetMember;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
+use Tests\TestCase;
+
+/**
+ * Códigos de confirmación (vertical Delivery) — pickup_code lo tiene el
+ * negocio (se lo dicta al motorizado al llegar al local), delivery_code lo
+ * tiene el destinatario (se lo da al motorizado al recibir el pedido). Ver
+ * DeliveryLifecycle::advance() y App\Models\Delivery::$hidden.
+ */
+class DeliveryConfirmationCodeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function approvedBusiness(): Business
+    {
+        $business = Business::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Farmacia Central']);
+        $business->forceFill(['status' => 'approved'])->save();
+
+        return $business->fresh();
+    }
+
+    private function courierInFleetOf(Business $business): CourierProfile
+    {
+        $courier = CourierProfile::factory()->create();
+        $fleet = $business->primaryDeliveryFleet();
+
+        $invitation = DeliveryFleetInvitation::query()->create([
+            'delivery_fleet_id' => $fleet->id,
+            'courier_user_id' => $courier->user_id,
+            'invited_by' => $business->user_id,
+            'initiated_by' => 'business',
+            'status' => 'pending',
+        ]);
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id,
+            'courier_user_id' => $courier->user_id,
+            'added_by' => $business->user_id,
+            'joined_at' => now(),
+        ]);
+        $invitation->update(['status' => 'accepted', 'responded_at' => now()]);
+
+        return $courier;
+    }
+
+    private function deliveryPayload(): array
+    {
+        return [
+            'origin_lat' => -0.1807,
+            'origin_lng' => -78.4678,
+            'origin_address' => 'Av. Amazonas',
+            'destination_lat' => -0.2100,
+            'destination_lng' => -78.5000,
+            'destination_address' => 'Calle Falsa 123',
+            'recipient_name' => 'Juan Pérez',
+            'recipient_phone' => '0991234567',
+        ];
+    }
+
+    private function claimedDelivery(Business $business, CourierProfile $courier): Delivery
+    {
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+
+        return $delivery->fresh();
+    }
+
+    public function test_a_delivery_is_created_with_two_different_six_digit_codes(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $delivery->pickup_code);
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $delivery->delivery_code);
+        $this->assertNotSame($delivery->pickup_code, $delivery->delivery_code);
+    }
+
+    public function test_picking_up_is_rejected_without_the_correct_pickup_code(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'to_pickup']));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'arrived_pickup']));
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => '000000'])
+            ->assertSessionHasErrors('code');
+
+        $this->assertSame('arrived_pickup', $delivery->fresh()->status);
+    }
+
+    public function test_picking_up_works_with_the_correct_pickup_code(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'to_pickup']));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'arrived_pickup']));
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => $delivery->pickup_code])
+            ->assertRedirect();
+
+        $this->assertSame('picked_up', $delivery->fresh()->status);
+    }
+
+    public function test_delivering_is_rejected_without_the_correct_delivery_code(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+        foreach (['to_pickup', 'arrived_pickup'] as $step) {
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+        }
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => $delivery->fresh()->pickup_code]);
+        foreach (['in_transit', 'arrived_destination'] as $step) {
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+        }
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => '000000'])
+            ->assertSessionHasErrors('code');
+
+        $this->assertSame('arrived_destination', $delivery->fresh()->status);
+    }
+
+    public function test_delivering_works_with_the_correct_delivery_code(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+        foreach (['to_pickup', 'arrived_pickup'] as $step) {
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+        }
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => $delivery->fresh()->pickup_code]);
+        foreach (['in_transit', 'arrived_destination'] as $step) {
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+        }
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => $delivery->fresh()->delivery_code])
+            ->assertRedirect();
+
+        $this->assertSame('delivered', $delivery->fresh()->status);
+    }
+
+    public function test_the_business_can_see_the_pickup_code_but_not_the_delivery_code(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $response = $this->actingAs($business->user)->get(route('business.deliveries.show', $delivery));
+
+        $response->assertInertia(fn ($page) => $page
+            ->where('delivery.pickup_code', $delivery->pickup_code)
+            ->missing('delivery.delivery_code'));
+    }
+
+    public function test_the_courier_never_sees_either_code_on_the_web_detail_page(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+
+        $response = $this->actingAs($courier->user)->get(route('courier.deliveries.show', $delivery));
+
+        $response->assertInertia(fn ($page) => $page
+            ->missing('delivery.pickup_code')
+            ->missing('delivery.delivery_code'));
+    }
+
+    public function test_the_courier_api_resource_never_exposes_either_code(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+
+        $response = $this->actingAs($courier->user, 'sanctum')->getJson("/api/v1/courier/deliveries/{$delivery->id}");
+
+        $response->assertJsonMissingPath('delivery.pickup_code')->assertJsonMissingPath('delivery.delivery_code');
+    }
+
+    public function test_the_public_tracking_page_exposes_the_delivery_code_only_while_live(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->claimedDelivery($business, $courier);
+
+        $url = URL::temporarySignedRoute('public.deliveries.track.status', now()->addHours(24), ['delivery' => $delivery->public_id]);
+        $this->get($url)->assertJson(['delivery_code' => null]);
+
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'to_pickup']));
+
+        $this->get($url)->assertJson(['delivery_code' => $delivery->fresh()->delivery_code]);
+    }
+}

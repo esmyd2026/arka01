@@ -290,6 +290,11 @@ class DeliveryDispatchTest extends TestCase
             'invited_by_user_id' => $cooperative->user_id,
             'responded_at' => now(),
         ]);
+        // El negocio tiene que haber elegido esta cooperativa como
+        // proveedor de respaldo (vertical Delivery, Fase 5) — ampliar la
+        // búsqueda ya no barre cualquier cooperativa aprobada de la
+        // plataforma, ver DeliveryDispatchCandidates::forCooperativePool().
+        $business->update(['delivery_cooperative_id' => $cooperative->id]);
 
         $this->actingAs($business->user)
             ->post(route('business.deliveries.expand-search', $delivery), ['pool' => 'cooperative'])

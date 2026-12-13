@@ -47,6 +47,7 @@ use App\Http\Controllers\BusinessApiKeyController;
 use App\Http\Controllers\BusinessWalletController;
 use App\Http\Controllers\CourierWalletController;
 use App\Http\Controllers\BusinessBranchController;
+use App\Http\Controllers\BusinessDeliveryCooperativeController;
 use App\Http\Controllers\BusinessDeliveryFleetController;
 use App\Http\Controllers\BusinessProfileController;
 use App\Http\Controllers\BusinessWebhookController;
@@ -66,7 +67,9 @@ use App\Http\Controllers\CourierLocationController;
 use App\Http\Controllers\CourierProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\DeliveryCooperativeAssignmentController;
 use App\Http\Controllers\DeliveryCooperativeCourierController;
+use App\Http\Controllers\DeliveryCooperativeDashboardController;
 use App\Http\Controllers\DeliveryCooperativeProfileController;
 use App\Http\Controllers\DeliveryQuoteController;
 use App\Http\Controllers\DriverBankAccountController;
@@ -341,6 +344,13 @@ Route::middleware('auth')->group(function () {
             // Business::hasPlatformPayout().
             Route::get('/negocio/billetera', [BusinessWalletController::class, 'index'])->name('business.wallet');
 
+            // Cooperativa de motorizados como proveedor externo, alternativa
+            // a la flota propia (vertical Delivery) — ver
+            // App\Services\Delivery\DeliveryCooperativeDirectoryFinder.
+            Route::get('/negocio/cooperativa-delivery', [BusinessDeliveryCooperativeController::class, 'edit'])->name('business.delivery-cooperative.edit');
+            Route::post('/negocio/cooperativa-delivery', [BusinessDeliveryCooperativeController::class, 'update'])->name('business.delivery-cooperative.update');
+            Route::delete('/negocio/cooperativa-delivery', [BusinessDeliveryCooperativeController::class, 'destroy'])->name('business.delivery-cooperative.destroy');
+
             // API externa + webhooks salientes (vertical Delivery) — el
             // negocio gestiona sus propias API-keys y destinos de webhook
             // desde su panel. Exige negocio aprobado porque ya es "operar".
@@ -372,6 +382,12 @@ Route::middleware('auth')->group(function () {
             Route::post('/cooperativa-delivery/motorizados/{membership}/suspender', [DeliveryCooperativeCourierController::class, 'suspend'])->name('delivery-cooperative.couriers.suspend');
             Route::post('/cooperativa-delivery/motorizados/{membership}/reactivar', [DeliveryCooperativeCourierController::class, 'reactivate'])->name('delivery-cooperative.couriers.reactivate');
             Route::delete('/cooperativa-delivery/motorizados/{membership}', [DeliveryCooperativeCourierController::class, 'remove'])->name('delivery-cooperative.couriers.remove');
+
+            // Panel operativo (vertical Delivery) — roster en vivo + entregas
+            // de su pool pendientes de asignar, ver
+            // DeliveryCooperativeDashboardController y DeliveryCooperativeAssignmentController.
+            Route::get('/cooperativa-delivery/entregas', [DeliveryCooperativeDashboardController::class, 'index'])->name('delivery-cooperative.deliveries.index');
+            Route::post('/cooperativa-delivery/entregas/{delivery}/asignar', [DeliveryCooperativeAssignmentController::class, 'assign'])->name('delivery-cooperative.deliveries.assign');
         });
     });
 
@@ -1124,6 +1140,10 @@ Route::middleware('signed')->group(function () {
     // Mismo criterio para entregas (vertical Delivery, Fase 9).
     Route::get('/entregas/seguir/{delivery:public_id}', [PublicDeliveryTrackingController::class, 'show'])->name('public.deliveries.track');
     Route::get('/entregas/seguir/{delivery:public_id}/estado', [PublicDeliveryTrackingController::class, 'status'])->name('public.deliveries.track.status');
+    // Calificación del motorizado por el destinatario, desde el mismo link
+    // firmado — sin cuenta, una sola vez por entrega (ver
+    // PublicDeliveryTrackingController::rate()).
+    Route::post('/entregas/seguir/{delivery:public_id}/calificar', [PublicDeliveryTrackingController::class, 'rate'])->name('public.deliveries.rate');
 });
 
 // "Referí a tu conductor" (pedido explícito del usuario): landing pública,

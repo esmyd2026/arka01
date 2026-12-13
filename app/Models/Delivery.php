@@ -43,6 +43,13 @@ class Delivery extends Model
     /** Estados en los que todavía no se recogió el paquete — se puede cancelar. */
     public const CANCELLABLE_STATUSES = ['created', 'searching_courier', 'courier_assigned', 'to_pickup', 'arrived_pickup'];
 
+    // Ocultos por defecto al serializar (Inertia pasa el modelo crudo en
+    // varias pantallas) — pickup_code es solo de la cajera del negocio,
+    // delivery_code es solo del destinatario; el motorizado nunca debe
+    // verlos de antemano, los pide de palabra. Cada controller que SÍ
+    // necesita mostrar uno lo revela a mano con makeVisible().
+    protected $hidden = ['pickup_code', 'delivery_code'];
+
     protected $fillable = [
         'business_id',
         'business_branch_id',
@@ -127,6 +134,11 @@ class Delivery extends Model
     {
         static::creating(function (Delivery $delivery) {
             $delivery->public_id ??= (string) Str::uuid();
+            // Códigos de confirmación: pickup_code lo dicta el negocio al
+            // llegar al local, delivery_code lo da el destinatario al
+            // recibir el pedido — nunca el mismo número entre los dos.
+            $delivery->pickup_code ??= (string) random_int(100000, 999999);
+            $delivery->delivery_code ??= (string) random_int(100000, 999999);
 
             if ($delivery->distance_km === null) {
                 $delivery->distance_km = Haversine::distanceKm(
@@ -210,6 +222,12 @@ class Delivery extends Model
     public function returnDelivery(): HasOne
     {
         return $this->hasOne(Delivery::class, 'original_delivery_id');
+    }
+
+    /** Calificación que el destinatario le dejó al motorizado, si ya la dejó. */
+    public function rating(): HasOne
+    {
+        return $this->hasOne(DeliveryRating::class);
     }
 
     /** Solo se puede pedir una devolución una vez que la entrega terminó (bien o mal). */

@@ -55,6 +55,12 @@ return [
         'token' => env('WHATSAPP_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
         'verification_template' => env('WHATSAPP_VERIFICATION_TEMPLATE', 'arka01_verificacion'),
+        // Plantilla para avisarle al destinatario de una entrega (vertical
+        // Delivery) su código de confirmación — ver
+        // App\Services\WhatsAppDeliveryCodeSender. Plantilla distinta de la
+        // de verificación: cada plantilla de Meta tiene un propósito fijo,
+        // no se puede reusar la misma para otro mensaje.
+        'delivery_code_template' => env('WHATSAPP_DELIVERY_CODE_TEMPLATE', 'arka01_codigo_entrega'),
         // Ventana de 24h de mensajes libres (pedido explícito del usuario):
         // el número tal cual lo marca la gente (ej. "593991234567", sin "+")
         // para armar el link "wa.me/<numero>?text=Hola" — distinto de

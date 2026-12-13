@@ -2,10 +2,12 @@
 
 namespace App\Services\Delivery;
 
+use App\Events\DeliveryStatusUpdated;
 use App\Models\BusinessWalletEntry;
 use App\Models\CourierWalletEntry;
 use App\Models\Delivery;
 use App\Models\User;
+use App\Services\WhatsAppDeliveryCodeSender;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -72,11 +74,15 @@ class DeliveryLifecycle
         });
     }
 
+    /** Transiciones que exigen el código de confirmación correcto antes de avanzar. */
+    private const CODE_REQUIRED_FOR = ['picked_up' => 'pickup_code', 'delivered' => 'delivery_code'];
+
     /**
      * @param  array{path: string, mime: string, original_size: int, stored_size: int}|null  $proofPhoto  foto de evidencia (ver App\Services\PrivateImageOptimizer::store()) — solo tiene efecto cuando $status === 'delivered'.
      * @param  string|null  $paymentMethod  'efectivo'|'facturado' — solo tiene efecto cuando $status === 'delivered', ver recordWalletEntries().
+     * @param  string|null  $code  código de confirmación (ver sección "Códigos de confirmación") — obligatorio y validado contra pickup_code/delivery_code solo cuando $status está en CODE_REQUIRED_FOR.
      */
-    public function advance(Delivery $delivery, string $status, User $actor, ?array $proofPhoto = null, ?string $paymentMethod = null): void
+    public function advance(Delivery $delivery, string $status, User $actor, ?array $proofPhoto = null, ?string $paymentMethod = null, ?string $code = null): void
     {
         $timestampColumn = [
             'to_pickup' => 'to_pickup_at',
@@ -87,9 +93,14 @@ class DeliveryLifecycle
             'delivered' => 'delivered_at',
         ][$status] ?? null;
 
-        DB::transaction(function () use ($delivery, $status, $actor, $timestampColumn, $proofPhoto, $paymentMethod) {
+        DB::transaction(function () use ($delivery, $status, $actor, $timestampColumn, $proofPhoto, $paymentMethod, $code) {
             $delivery->refresh();
             $previousProofPath = $delivery->proof_photo_path;
+
+            $codeColumn = self::CODE_REQUIRED_FOR[$status] ?? null;
+            if ($codeColumn !== null && $code !== $delivery->{$codeColumn}) {
+                throw ValidationException::withMessages(['code' => 'El código no coincide. Verifique con '.($status === 'picked_up' ? 'el negocio' : 'el destinatario').'.']);
+            }
 
             if ($timestampColumn) {
                 $delivery->{$timestampColumn} = now();
@@ -111,6 +122,15 @@ class DeliveryLifecycle
 
             if ($status === 'delivered') {
                 $this->recordWalletEntries($delivery);
+            }
+
+            // El motorizado ya va en camino con el paquete — momento natural
+            // para que el destinatario tenga a mano su código de entrega.
+            // No bloquea nada si WhatsApp no está configurado o falla: el
+            // mismo código también se puede ver en el link público de
+            // seguimiento (ver PublicDeliveryTrackingController).
+            if ($status === 'in_transit') {
+                WhatsAppDeliveryCodeSender::send($delivery);
             }
 
             if ($proofPhoto !== null && $previousProofPath && $previousProofPath !== $proofPhoto['path']) {
@@ -293,6 +313,11 @@ class DeliveryLifecycle
         // bloquea nada: si el negocio no tiene ningún webhook activo, la
         // consulta de endpoints sale vacía y no se encola nada.
         DeliveryWebhookNotifier::notify($delivery, $status);
+
+        // Tiempo real (vertical Delivery) — mismo punto único de enganche
+        // que el webhook de arriba, para que negocio/motorizado vean el
+        // cambio sin recargar la página (ver app/Events/DeliveryStatusUpdated.php).
+        broadcast(new DeliveryStatusUpdated($delivery))->toOthers();
     }
 
     private function recordEvent(Delivery $delivery, string $event, ?User $causedBy, array $meta = []): void

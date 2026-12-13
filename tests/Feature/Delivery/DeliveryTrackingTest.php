@@ -113,7 +113,8 @@ class DeliveryTrackingTest extends TestCase
         $delivery = $this->createDelivery($business);
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
         foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit'] as $step) {
-            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
         }
 
         $statusUrl = URL::temporarySignedRoute('public.deliveries.track.status', now()->addHours(24), ['delivery' => $delivery->public_id]);

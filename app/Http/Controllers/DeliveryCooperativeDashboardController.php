@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Delivery;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Panel operativo de la cooperativa de motorizados (vertical Delivery) —
+ * calco recortado de App\Http\Controllers\CooperativeDashboardController
+ * (pasajeros): roster de su flota con estado en vivo (disponible/ocupado/
+ * desconectado) + las entregas de su pool todavía sin motorizado, para
+ * asignarlas a mano (ver DeliveryCooperativeAssignmentController).
+ */
+class DeliveryCooperativeDashboardController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $cooperative = $request->user()->deliveryCooperative()->firstOrFail();
+
+        $memberships = $cooperative->activeMemberships()->with('courier.courierProfile')->get();
+        $courierIds = $memberships->pluck('courier_user_id');
+
+        // Una entrega en curso tiene prioridad visual sobre el switch de
+        // disponibilidad — mismo criterio que activeRidesByDriver del lado
+        // pasajeros: un motorizado con is_available=true pero ya ocupado no
+        // debe parecer libre en el panel.
+        $activeDeliveriesByCourier = Delivery::query()
+            ->whereIn('courier_user_id', $courierIds)
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->with('business:id,name')
+            ->get()
+            ->keyBy('courier_user_id');
+
+        // Entregas de ESTE pool (delivery_cooperative_id = mía, ver
+        // DeliveryDispatchAdvancer::expandSearch()) que ya tienen oferta
+        // puesta — el motorizado puntual todavía tiene que aceptarla.
+        $pendingAcceptance = Delivery::query()
+            ->where('delivery_cooperative_id', $cooperative->id)
+            ->where('status', 'searching_courier')
+            ->whereNotNull('courier_user_id')
+            ->with('business:id,name', 'courier:id,name')
+            ->latest()
+            ->get();
+
+        // Entregas de este pool sin ningún candidato (agotado o recién
+        // expandido) — las que el operador puede asignar a mano.
+        $needsAssignment = Delivery::query()
+            ->where('delivery_cooperative_id', $cooperative->id)
+            ->where('status', 'searching_courier')
+            ->whereNull('courier_user_id')
+            ->with('business:id,name')
+            ->latest()
+            ->get();
+
+        return Inertia::render('Cooperative/Delivery/Dashboard', [
+            'cooperative' => $cooperative,
+            'stats' => [
+                'couriers' => $memberships->count(),
+                'available' => $memberships->filter(fn ($membership) => $this->operationalStatus($membership, $activeDeliveriesByCourier) === 'available')->count(),
+                'busy' => $activeDeliveriesByCourier->count(),
+                'needsAssignment' => $needsAssignment->count(),
+                'pendingAcceptance' => $pendingAcceptance->count(),
+            ],
+            'couriers' => $memberships->map(function ($membership) use ($activeDeliveriesByCourier) {
+                $profile = $membership->courier->courierProfile;
+                $activeDelivery = $activeDeliveriesByCourier->get($membership->courier_user_id);
+
+                return [
+                    'membership_id' => $membership->id,
+                    'user_id' => $membership->courier_user_id,
+                    'name' => $membership->courier->full_name,
+                    'operational_status' => $this->operationalStatus($membership, $activeDeliveriesByCourier),
+                    'vehicle_type' => $profile?->vehicle_type,
+                    'vehicle_plate' => $profile?->maskedPlate(),
+                    'lat' => $profile?->current_lat,
+                    'lng' => $profile?->current_lng,
+                    'location_updated_at' => $profile?->location_updated_at?->toIso8601String(),
+                    'active_delivery' => $activeDelivery ? [
+                        'id' => $activeDelivery->id,
+                        'status' => $activeDelivery->status,
+                        'business_name' => $activeDelivery->business?->name,
+                    ] : null,
+                ];
+            })->values(),
+            'needsAssignment' => $needsAssignment,
+            'pendingAcceptance' => $pendingAcceptance,
+        ]);
+    }
+
+    /** @return 'busy'|'available'|'offline' */
+    private function operationalStatus($membership, $activeDeliveriesByCourier): string
+    {
+        if ($activeDeliveriesByCourier->has($membership->courier_user_id)) {
+            return 'busy';
+        }
+
+        $profile = $membership->courier->courierProfile;
+
+        return ($profile?->is_available && ! $profile->isStale()) ? 'available' : 'offline';
+    }
+}

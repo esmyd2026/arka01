@@ -21,9 +21,10 @@ use Illuminate\Http\Request;
  * DeliveryIncidentReporter, PrivateImageOptimizer) — ninguna regla de
  * negocio se duplica entre web y móvil.
  *
- * Sin tiempo real (WebSockets/Reverb) a propósito: Delivery nunca usó
- * broadcasting, ni siquiera el tracking público (que ya usa polling) — la
- * app detecta ofertas nuevas sondeando index() periódicamente.
+ * El backend ya transmite en vivo (app/Events/DeliveryOfferCreated.php,
+ * DeliveryStatusUpdated.php, ver routes/channels.php) — la app Flutter
+ * todavía consume por sondeo periódico de index() mientras se conecta un
+ * cliente WebSocket (Reverb) del lado móvil.
  */
 class CourierDeliveryController extends Controller
 {
@@ -108,12 +109,13 @@ class CourierDeliveryController extends Controller
                 $status === 'delivered' && $delivery->business?->hasPlatformPayout() ? 'required' : 'nullable',
                 'in:efectivo,facturado',
             ],
+            'code' => [in_array($status, ['picked_up', 'delivered'], true) ? 'required' : 'nullable', 'digits:6'],
         ]);
         $proofPhoto = $request->hasFile('proof_photo')
             ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)
             : null;
 
-        $this->lifecycle->advance($delivery, $status, $request->user(), $proofPhoto, $validated['payment_method'] ?? null);
+        $this->lifecycle->advance($delivery, $status, $request->user(), $proofPhoto, $validated['payment_method'] ?? null, $validated['code'] ?? null);
 
         return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch', 'courierWalletEntry']))]);
     }

@@ -323,10 +323,25 @@ components:
         price:
           type: number
           nullable: true
+        pickup_code:
+          type: string
+          description: Código de 6 dígitos para dictárselo al motorizado cuando llegue a recoger el paquete al local. El motorizado no lo ve de antemano en su app — lo exige el backend para avanzar la entrega a `picked_up`. No confundir con el código de entrega (ese lo recibe el destinatario, no el negocio).
+        rating:
+          type: object
+          nullable: true
+          description: Calificación que el destinatario le dejó al motorizado desde el link público de seguimiento, sin cuenta — null hasta que se envía. Solo existe una vez que `status` es `delivered`.
+          properties:
+            rating:
+              type: integer
+              minimum: 1
+              maximum: 5
+            comment:
+              type: string
+              nullable: true
         tracking_url:
           type: string
           format: uri
-          description: Enlace público de seguimiento (válido 24h) — sin login, muestra el estado y, mientras está en camino, la ubicación en vivo del motorizado.
+          description: Enlace público de seguimiento (válido 24h) — sin login, muestra el estado y, mientras está en camino, la ubicación en vivo del motorizado. El destinatario también puede ver ahí su código de entrega como respaldo si no le llegó por WhatsApp.
         courier:
           type: object
           nullable: true

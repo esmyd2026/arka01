@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Delivery;
+use App\Models\DeliveryRating;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,7 +24,7 @@ class PublicDeliveryTrackingController extends Controller
 
     public function show(Delivery $delivery): Response
     {
-        $delivery->load(['courier.courierProfile']);
+        $delivery->load(['courier.courierProfile', 'rating']);
 
         return Inertia::render('Public/DeliveryTracking', [
             'delivery' => $this->publicPayload($delivery),
@@ -30,12 +33,50 @@ class PublicDeliveryTrackingController extends Controller
                 now()->addHours(24),
                 ['delivery' => $delivery->public_id]
             ),
+            'rateUrl' => URL::temporarySignedRoute(
+                'public.deliveries.rate',
+                now()->addHours(24),
+                ['delivery' => $delivery->public_id]
+            ),
         ]);
     }
 
     public function status(Delivery $delivery): JsonResponse
     {
+        $delivery->loadMissing('rating');
+
         return response()->json($this->publicPayload($delivery));
+    }
+
+    /**
+     * Calificación del motorizado por el destinatario — sin cuenta, desde
+     * el mismo link firmado, una sola vez por entrega y solo cuando ya se
+     * entregó. El cliente la ve generada "automáticamente" en la misma
+     * pantalla de seguimiento, sin que nadie tenga que avisarle por otro
+     * canal (pedido explícito del usuario).
+     */
+    public function rate(Request $request, Delivery $delivery): JsonResponse
+    {
+        if ($delivery->status !== 'delivered') {
+            throw ValidationException::withMessages(['rating' => 'Todavía no se puede calificar esta entrega.']);
+        }
+
+        if ($delivery->rating()->exists()) {
+            throw ValidationException::withMessages(['rating' => 'Esta entrega ya fue calificada.']);
+        }
+
+        $validated = $request->validate([
+            'rating' => ['required', 'integer', 'between:1,5'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $rating = DeliveryRating::query()->create([
+            'delivery_id' => $delivery->id,
+            'rating' => $validated['rating'],
+            'comment' => $validated['comment'] ?? null,
+        ]);
+
+        return response()->json(['rating' => $rating->rating]);
     }
 
     /**
@@ -66,6 +107,15 @@ class PublicDeliveryTrackingController extends Controller
             'courier_lng' => $isLive ? $profile?->current_lng : null,
             'assigned_at' => $delivery->assigned_at,
             'delivered_at' => $delivery->delivered_at,
+            // Respaldo si WhatsApp no está configurado o el mensaje falla
+            // (ver App\Services\WhatsAppDeliveryCodeSender): el destinatario
+            // también puede ver su código acá, mientras la entrega está en
+            // vivo — nunca antes (no hace falta) ni después de entregada
+            // (ya no sirve para nada).
+            'delivery_code' => $isLive ? $delivery->delivery_code : null,
+            // Para que el frontend sepa si ya se calificó y no muestre el
+            // formulario dos veces (ver rate() más abajo).
+            'rating' => $delivery->rating?->rating,
         ];
     }
 }

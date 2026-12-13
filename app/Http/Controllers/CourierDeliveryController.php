@@ -111,12 +111,16 @@ class CourierDeliveryController extends Controller
                 $status === 'delivered' && $delivery->business?->hasPlatformPayout() ? 'required' : 'nullable',
                 'in:efectivo,facturado',
             ],
+            // Código de confirmación (pickup_code al recoger, delivery_code
+            // al entregar) — obligatorio solo en esos dos hitos, ver
+            // DeliveryLifecycle::CODE_REQUIRED_FOR.
+            'code' => [in_array($status, ['picked_up', 'delivered'], true) ? 'required' : 'nullable', 'digits:6'],
         ]);
         $proofPhoto = $request->hasFile('proof_photo')
             ? $this->imageOptimizer->store($request->file('proof_photo'), 'delivery-proofs', 'delivery-'.$delivery->public_id)
             : null;
 
-        $this->lifecycle->advance($delivery, $status, $request->user(), $proofPhoto, $validated['payment_method'] ?? null);
+        $this->lifecycle->advance($delivery, $status, $request->user(), $proofPhoto, $validated['payment_method'] ?? null, $validated['code'] ?? null);
 
         return back()->with('status', 'Entrega actualizada.');
     }

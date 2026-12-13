@@ -25,6 +25,7 @@ const form = useForm({
     token: '',
     phone_number_id: props.settings.phone_number_id ?? '',
     verification_template: props.settings.verification_template ?? '',
+    delivery_code_template: props.settings.delivery_code_template ?? '',
     business_number: props.settings.business_number ?? '',
     webhook_verify_token: '',
     app_secret: '',
@@ -192,6 +193,13 @@ const notificationGroups = ['cliente', 'conductor'].map((group) => ({
                             <InputLabel for="verification_template" value="Plantilla de verificación de teléfono" />
                             <TextInput id="verification_template" type="text" class="mt-1 block w-full" v-model="form.verification_template" />
                             <InputError class="mt-1" :message="form.errors.verification_template" />
+                        </div>
+
+                        <div>
+                            <InputLabel for="delivery_code_template" value="Plantilla de código de entrega (vertical Delivery)" />
+                            <TextInput id="delivery_code_template" type="text" class="mt-1 block w-full" v-model="form.delivery_code_template" />
+                            <p class="mt-1 text-xs text-arka-text-muted">Avisa al destinatario de una entrega su código de confirmación. Tiene que ser una plantilla distinta a la de verificación, aprobada aparte en Meta Business Manager.</p>
+                            <InputError class="mt-1" :message="form.errors.delivery_code_template" />
                         </div>
 
                         <div>

@@ -69,7 +69,8 @@ class DeliveryWalletTest extends TestCase
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
 
         foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination'] as $step) {
-            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
         }
 
         return $delivery->fresh();
@@ -81,7 +82,7 @@ class DeliveryWalletTest extends TestCase
         $courier = $this->courierInFleetOf($business);
         $delivery = $this->createAssignedDelivery($business, $courier);
 
-        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']))->assertRedirect();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => $delivery->delivery_code])->assertRedirect();
 
         $this->assertSame(0, CourierWalletEntry::query()->count());
         $this->assertSame(0, BusinessWalletEntry::query()->count());
@@ -94,7 +95,7 @@ class DeliveryWalletTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'facturado'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'facturado', 'code' => $delivery->delivery_code])
             ->assertRedirect();
 
         $this->assertSame(0, CourierWalletEntry::query()->count());
@@ -121,7 +122,7 @@ class DeliveryWalletTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'facturado'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'facturado', 'code' => $delivery->delivery_code])
             ->assertRedirect();
 
         $delivery->refresh();
@@ -143,7 +144,7 @@ class DeliveryWalletTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'efectivo'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'efectivo', 'code' => $delivery->delivery_code])
             ->assertRedirect();
 
         $this->assertSame(0, BusinessWalletEntry::query()->count());
@@ -159,7 +160,7 @@ class DeliveryWalletTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'efectivo'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'efectivo', 'code' => $delivery->delivery_code])
             ->assertRedirect();
 
         $delivery->refresh();
@@ -181,7 +182,7 @@ class DeliveryWalletTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'efectivo'])
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['payment_method' => 'efectivo', 'code' => $delivery->delivery_code])
             ->assertRedirect();
 
         $delivery->refresh();

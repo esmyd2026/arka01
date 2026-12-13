@@ -22,6 +22,7 @@ class Business extends Model
 
     protected $fillable = [
         'user_id',
+        'delivery_cooperative_id',
         'name',
         'legal_name',
         'tax_id',
@@ -81,6 +82,16 @@ class Business extends Model
     public function deliveryFleets(): HasMany
     {
         return $this->hasMany(DeliveryFleet::class);
+    }
+
+    /**
+     * Cooperativa elegida como proveedor externo de motorizados, alternativa
+     * a tener flota propia (ver App\Services\Delivery\DeliveryCooperativeDirectoryFinder).
+     * Nullable: por defecto no hay ninguna elegida.
+     */
+    public function deliveryCooperative(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryCooperative::class);
     }
 
     /**

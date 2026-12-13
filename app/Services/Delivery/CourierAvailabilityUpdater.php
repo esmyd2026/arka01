@@ -2,6 +2,7 @@
 
 namespace App\Services\Delivery;
 
+use App\Events\CourierLocationUpdated;
 use App\Models\CourierProfile;
 
 /**
@@ -27,5 +28,7 @@ class CourierAvailabilityUpdater
             'is_available' => $isAvailable,
             'location_updated_at' => now(),
         ]);
+
+        broadcast(new CourierLocationUpdated($profile))->toOthers();
     }
 }

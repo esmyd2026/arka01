@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { useForm, Head, Link } from '@inertiajs/vue3';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useForm, Head, Link, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
@@ -83,6 +83,22 @@ async function fetchQuote() {
         quoting.value = false;
     }
 }
+
+// Tiempo real (vertical Delivery) — mi propio canal personal: ahí llega
+// cada cambio de estado de cualquiera de mis entregas (ver
+// app/Events/DeliveryStatusUpdated.php), para refrescar la lista sin que
+// el negocio tenga que recargar la página a mano.
+let personalChannel = null;
+
+onMounted(() => {
+    const userId = usePage().props.auth.user.id;
+    personalChannel = window.Echo.private(`App.Models.User.${userId}`);
+    personalChannel.listen('.delivery.status.updated', () => router.reload({ only: ['deliveries'] }));
+});
+
+onBeforeUnmount(() => {
+    if (personalChannel) window.Echo.leave(`App.Models.User.${usePage().props.auth.user.id}`);
+});
 </script>
 
 <template>

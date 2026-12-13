@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Head } from '@inertiajs/vue3';
+import axios from 'axios';
 import FleetMap from '@/Components/FleetMap.vue';
 import ApplicationLogo from '@/Components/ApplicationLogo.vue';
 
@@ -9,6 +10,7 @@ import ApplicationLogo from '@/Components/ApplicationLogo.vue';
 const props = defineProps({
     delivery: { type: Object, required: true },
     statusUrl: { type: String, required: true },
+    rateUrl: { type: String, required: true },
 });
 
 const current = ref(props.delivery);
@@ -56,6 +58,33 @@ onBeforeUnmount(() => {
     if (poller) clearInterval(poller);
 });
 
+// Calificación automática del motorizado (pedido explícito del usuario) —
+// sin cuenta, desde el mismo link firmado, solo cuando ya se entregó y
+// todavía no se calificó. `current.rating` llega en null hasta que se envía.
+const selectedStars = ref(0);
+const hoveredStar = ref(0);
+const comment = ref('');
+const submittingRating = ref(false);
+const ratingError = ref('');
+
+async function submitRating() {
+    if (selectedStars.value < 1) return;
+
+    submittingRating.value = true;
+    ratingError.value = '';
+    try {
+        const { data } = await axios.post(props.rateUrl, {
+            rating: selectedStars.value,
+            comment: comment.value || null,
+        });
+        current.value = { ...current.value, rating: data.rating };
+    } catch (error) {
+        ratingError.value = error.response?.data?.errors?.rating?.[0] ?? 'No se pudo enviar la calificación.';
+    } finally {
+        submittingRating.value = false;
+    }
+}
+
 const mapMarkers = computed(() => {
     const markers = [
         { id: 'origin', lat: Number(current.value.origin_lat), lng: Number(current.value.origin_lng), label: 'Recogida' },
@@ -97,6 +126,14 @@ const mapMarkers = computed(() => {
                 <span class="text-arka-text font-medium">{{ STATUS_LABELS[current.status] ?? current.status }}</span>
             </div>
 
+            <!-- Respaldo si el código de entrega no llegó por WhatsApp (ver
+                 App\Services\WhatsAppDeliveryCodeSender) — solo visible
+                 mientras la entrega está en vivo. -->
+            <div v-if="current.delivery_code" class="p-4 bg-arka-primary/10 rounded-arka shadow text-center">
+                <p class="text-sm text-arka-text-muted">Dale este código al motorizado cuando te entregue el pedido</p>
+                <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ current.delivery_code }}</p>
+            </div>
+
             <div class="bg-arka-card rounded-arka shadow overflow-hidden">
                 <FleetMap :markers="mapMarkers" height="380px" />
             </div>
@@ -107,6 +144,50 @@ const mapMarkers = computed(() => {
             <p v-else class="text-xs text-arka-text-muted text-center">
                 Esta es la última posición registrada.
             </p>
+
+            <!-- Calificación automática del motorizado — solo cuando ya se
+                 entregó y todavía no se calificó (vertical Delivery). -->
+            <div v-if="current.status === 'delivered'" class="p-4 bg-arka-card rounded-arka shadow text-center">
+                <template v-if="current.rating">
+                    <p class="text-arka-text font-medium">¡Gracias por calificar!</p>
+                    <p class="mt-1 text-2xl">
+                        <span v-for="n in 5" :key="n" :class="n <= current.rating ? 'text-arka-primary' : 'text-arka-border'">★</span>
+                    </p>
+                </template>
+                <template v-else>
+                    <p class="text-arka-text font-medium">¿Cómo fue tu entrega?</p>
+                    <p class="mt-1 text-2xl">
+                        <button
+                            v-for="n in 5"
+                            :key="n"
+                            type="button"
+                            class="px-0.5"
+                            :class="(hoveredStar || selectedStars) >= n ? 'text-arka-primary' : 'text-arka-border'"
+                            @mouseenter="hoveredStar = n"
+                            @mouseleave="hoveredStar = 0"
+                            @click="selectedStars = n"
+                        >★</button>
+                    </p>
+                    <textarea
+                        v-if="selectedStars > 0"
+                        v-model="comment"
+                        rows="2"
+                        maxlength="1000"
+                        placeholder="Comentario (opcional)"
+                        class="mt-2 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text text-sm"
+                    ></textarea>
+                    <p v-if="ratingError" class="mt-1 text-xs text-arka-danger">{{ ratingError }}</p>
+                    <button
+                        v-if="selectedStars > 0"
+                        type="button"
+                        :disabled="submittingRating"
+                        class="mt-3 w-full py-2 rounded-arka bg-arka-primary text-white font-medium disabled:opacity-60"
+                        @click="submitRating"
+                    >
+                        {{ submittingRating ? 'Enviando…' : 'Enviar calificación' }}
+                    </button>
+                </template>
+            </div>
         </main>
     </div>
 </template>

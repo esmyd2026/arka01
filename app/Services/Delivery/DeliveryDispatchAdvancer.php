@@ -2,6 +2,8 @@
 
 namespace App\Services\Delivery;
 
+use App\Events\DeliveryCooperativeUpdated;
+use App\Events\DeliveryOfferCreated;
 use App\Jobs\ExpireDeliveryOffer;
 use App\Models\Delivery;
 use App\Models\User;
@@ -9,6 +11,7 @@ use App\Notifications\DeliveryOfferedPushNotification;
 use App\Notifications\DeliveryPoolExhaustedPushNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Despacho secuencial de una entrega (vertical Delivery, Fase 6) — calco
@@ -74,12 +77,24 @@ class DeliveryDispatchAdvancer
             return;
         }
 
-        $delivery->loadMissing('deliveryFleet.business.user', 'business.user');
+        $delivery->loadMissing('deliveryFleet.business.user', 'business.user', 'business.deliveryCooperative');
         $businessOwner = $delivery->deliveryFleet?->business?->user ?? $delivery->business->user;
+
+        $cooperative = null;
+
+        if ($pool === 'cooperative') {
+            $cooperative = $delivery->business->deliveryCooperative;
+
+            if (! $cooperative) {
+                throw ValidationException::withMessages([
+                    'pool' => 'Este negocio todavía no eligió una cooperativa de respaldo.',
+                ]);
+            }
+        }
 
         $candidates = $pool === 'cooperative'
             ? DeliveryDispatchCandidates::forCooperativePool(
-                $businessOwner, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
+                $cooperative, $businessOwner, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
                 $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
             )
             : DeliveryDispatchCandidates::forPublicPool(
@@ -87,7 +102,14 @@ class DeliveryDispatchAdvancer
                 $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
             );
 
-        $delivery->update(['dispatch_pool' => $pool, 'pool_exhausted_at' => null]);
+        // Deja la entrega vinculada a esta cooperativa puntual (hoy nunca se
+        // escribía esta columna) — es lo que le permite a su panel
+        // (DeliveryCooperativeDashboardController) encontrarla.
+        $delivery->update([
+            'dispatch_pool' => $pool,
+            'pool_exhausted_at' => null,
+            'delivery_cooperative_id' => $cooperative?->id,
+        ]);
 
         $delivery->events()->create([
             'event' => 'search_expanded',
@@ -129,6 +151,10 @@ class DeliveryDispatchAdvancer
 
         $delivery->loadMissing('business.user');
         $delivery->business->user->notify(new DeliveryPoolExhaustedPushNotification($delivery));
+
+        if ($delivery->delivery_cooperative_id !== null) {
+            broadcast(new DeliveryCooperativeUpdated($delivery, 'pool_exhausted'));
+        }
     }
 
     /**
@@ -215,6 +241,11 @@ class DeliveryDispatchAdvancer
         // tocaba el sondeo cada 20s (ver CourierDeliveryController::index()).
         $delivery->loadMissing('business');
         User::find($courierId)?->notify(new DeliveryOfferedPushNotification($delivery));
+        broadcast(new DeliveryOfferCreated($delivery));
+
+        if ($delivery->delivery_cooperative_id !== null) {
+            broadcast(new DeliveryCooperativeUpdated($delivery, 'offered'));
+        }
 
         ExpireDeliveryOffer::dispatch($delivery->id, $courierId)->delay($expiresAt);
     }

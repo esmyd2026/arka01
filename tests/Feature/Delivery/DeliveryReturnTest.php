@@ -57,8 +57,9 @@ class DeliveryReturnTest extends TestCase
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
 
+        $codeFor = ['picked_up' => $delivery->pickup_code, 'delivered' => $delivery->delivery_code];
         foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'] as $step) {
-            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), array_filter(['code' => $codeFor[$step] ?? null]));
         }
 
         return $delivery->fresh();

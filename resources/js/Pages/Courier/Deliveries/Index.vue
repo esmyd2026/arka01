@@ -1,4 +1,5 @@
 <script setup>
+import { onBeforeUnmount, onMounted } from 'vue';
 import { router, usePage, Head, Link } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
@@ -29,6 +30,21 @@ async function rejectOffer(delivery) {
     if (! (await confirmDialog('¿Rechazar esta oferta?', { danger: true }))) return;
     router.post(route('courier.deliveries.reject-offer', delivery.id));
 }
+
+// Tiempo real (vertical Delivery) — mi propio canal personal: ahí llega
+// cada oferta nueva (ver app/Events/DeliveryOfferCreated.php) y cada cambio
+// de estado de mis propias entregas, en vez de depender solo del sondeo.
+let personalChannel = null;
+
+onMounted(() => {
+    personalChannel = window.Echo.private(`App.Models.User.${myId}`);
+    personalChannel.listen('.delivery-offer.created', () => router.reload({ only: ['available', 'assigned'] }));
+    personalChannel.listen('.delivery.status.updated', () => router.reload({ only: ['available', 'assigned'] }));
+});
+
+onBeforeUnmount(() => {
+    if (personalChannel) window.Echo.leave(`App.Models.User.${myId}`);
+});
 </script>
 
 <template>

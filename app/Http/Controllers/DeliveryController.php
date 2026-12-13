@@ -57,6 +57,10 @@ class DeliveryController extends Controller
 
         $delivery->load('courier.courierProfile', 'branch', 'events.causedBy', 'incidents.reportedBy', 'returnDelivery', 'businessWalletEntry');
         $delivery->can_request_return = $delivery->canRequestReturn();
+        // El negocio es quien opera la caja — necesita ver el código de
+        // recogida para dictárselo al motorizado. delivery_code sigue
+        // oculto: es solo del destinatario (ver App\Models\Delivery::$hidden).
+        $delivery->makeVisible('pickup_code');
 
         return Inertia::render('Business/Deliveries/Show', [
             'delivery' => $delivery,

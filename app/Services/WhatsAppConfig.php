@@ -32,6 +32,12 @@ class WhatsAppConfig
         return WhatsAppSetting::current()->verification_template ?: config('services.whatsapp.verification_template');
     }
 
+    /** Plantilla para mandarle al destinatario su código de entrega (vertical Delivery). */
+    public static function deliveryCodeTemplate(): ?string
+    {
+        return WhatsAppSetting::current()->delivery_code_template ?: config('services.whatsapp.delivery_code_template');
+    }
+
     public static function businessNumber(): ?string
     {
         return WhatsAppSetting::current()->business_number ?: config('services.whatsapp.business_number');

@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { useForm, Head, Link } from '@inertiajs/vue3';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useForm, Head, Link, router } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
@@ -57,7 +57,16 @@ const failForm = useForm({ reason: '', proof_photo: null });
 // marcar "Entregado", nunca obligatoria. "¿Cómo se cobró?" (billetera de
 // pagos Delivery) solo se exige cuando el negocio tiene el pago periódico
 // activado (delivery.business_payout_enabled, ver CourierDeliveryController::show()).
-const advanceForm = useForm({ proof_photo: null, payment_method: '' });
+const advanceForm = useForm({ proof_photo: null, payment_method: '', code: '' });
+
+// Código de confirmación (vertical Delivery) — pickup_code lo tiene la
+// cajera del negocio, delivery_code lo tiene el destinatario; nunca se
+// muestran de antemano acá, el motorizado los pide de palabra.
+const CODE_LABEL = {
+    picked_up: 'Pedile el código de recogida a la cajera del local',
+    delivered: 'Pedile el código de entrega al destinatario',
+};
+const requiresCode = computed(() => nextStep && CODE_LABEL[nextStep.status] !== undefined);
 
 function advance() {
     advanceForm.post(route('courier.deliveries.advance', [props.delivery.id, nextStep.status]), { forceFormData: true });
@@ -82,6 +91,16 @@ function submitIncident() {
         },
     });
 }
+
+// Tiempo real (vertical Delivery) — canal privado de esta entrega puntual.
+onMounted(() => {
+    window.Echo.private(`delivery.${props.delivery.id}`)
+        .listen('.delivery.status.updated', () => router.reload({ only: ['delivery'] }));
+});
+
+onBeforeUnmount(() => {
+    window.Echo.leave(`delivery.${props.delivery.id}`);
+});
 </script>
 
 <template>
@@ -142,7 +161,11 @@ function submitIncident() {
                                 <input type="file" accept="image/*" class="mt-1 block w-full text-sm text-arka-text-muted" @input="advanceForm.proof_photo = $event.target.files[0]" />
                             </div>
                         </div>
-                        <PrimaryButton :disabled="advanceForm.processing" @click="advance">{{ nextStep.label }}</PrimaryButton>
+                        <div v-if="requiresCode">
+                            <InputLabel :value="CODE_LABEL[nextStep.status]" />
+                            <TextInput v-model="advanceForm.code" class="mt-1 block w-full text-center text-xl tracking-widest" inputmode="numeric" maxlength="6" placeholder="000000" />
+                        </div>
+                        <PrimaryButton :disabled="advanceForm.processing || (requiresCode && advanceForm.code.length !== 6)" @click="advance">{{ nextStep.label }}</PrimaryButton>
                     </template>
 
                     <div v-if="canFail">

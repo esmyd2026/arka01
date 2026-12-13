@@ -122,6 +122,12 @@ async function rejectJoinRequest(invitation) {
 
         <div class="py-12">
             <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                <div class="flex justify-end">
+                    <Link :href="route('business.delivery-cooperative.edit')" class="text-sm text-arka-primary hover:text-arka-primary-bright">
+                        Cooperativa de respaldo &rarr;
+                    </Link>
+                </div>
+
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">
                     <h3 class="text-lg font-medium text-arka-text">Invitar motorizado</h3>
                     <div>

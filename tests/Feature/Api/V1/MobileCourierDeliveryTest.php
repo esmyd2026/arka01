@@ -172,8 +172,9 @@ class MobileCourierDeliveryTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$token)->postJson("/api/v1/courier/deliveries/{$delivery->id}/claim")->assertOk();
 
         foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination'] as $step) {
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
             $this->withHeader('Authorization', 'Bearer '.$token)
-                ->postJson("/api/v1/courier/deliveries/{$delivery->id}/advance/{$step}")
+                ->postJson("/api/v1/courier/deliveries/{$delivery->id}/advance/{$step}", $payload)
                 ->assertOk()
                 ->assertJsonPath('delivery.status', $step);
         }
@@ -181,6 +182,7 @@ class MobileCourierDeliveryTest extends TestCase
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
             ->post("/api/v1/courier/deliveries/{$delivery->id}/advance/delivered", [
                 'proof_photo' => UploadedFile::fake()->image('entrega.jpg'),
+                'code' => $delivery->delivery_code,
             ]);
 
         $response->assertOk()->assertJsonPath('delivery.status', 'delivered');
@@ -197,7 +199,8 @@ class MobileCourierDeliveryTest extends TestCase
 
         $this->withHeader('Authorization', 'Bearer '.$token)->postJson("/api/v1/courier/deliveries/{$delivery->id}/claim")->assertOk();
         foreach (['to_pickup', 'arrived_pickup', 'picked_up'] as $step) {
-            $this->withHeader('Authorization', 'Bearer '.$token)->postJson("/api/v1/courier/deliveries/{$delivery->id}/advance/{$step}")->assertOk();
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->withHeader('Authorization', 'Bearer '.$token)->postJson("/api/v1/courier/deliveries/{$delivery->id}/advance/{$step}", $payload)->assertOk();
         }
 
         $response = $this->withHeader('Authorization', 'Bearer '.$token)

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Delivery;
 use App\Models\Fleet;
 use App\Models\Ride;
 use App\Models\SupportTicket;
@@ -49,6 +50,21 @@ Broadcast::channel('ride.{rideId}', function ($user, $rideId) {
     }
 
     return (int) $user->id === (int) $ride->client_user_id || (int) $user->id === (int) $ride->driver_user_id;
+});
+
+// Canal privado de UNA entrega puntual (vertical Delivery) — calco literal
+// de ride.{rideId}: solo el negocio dueño o el motorizado asignado pueden
+// escuchar, nadie más.
+Broadcast::channel('delivery.{deliveryId}', function ($user, $deliveryId) {
+    $delivery = Delivery::find($deliveryId);
+
+    if (! $delivery) {
+        return false;
+    }
+
+    $delivery->loadMissing('business');
+
+    return (int) $user->id === (int) $delivery->business->user_id || (int) $user->id === (int) $delivery->courier_user_id;
 });
 
 // Canal privado de un ticket de soporte (sección 12 del roadmap de mejoras):

@@ -41,7 +41,12 @@ class DeliveryController extends Controller
     {
         $this->ownedDelivery($request, $delivery);
 
-        $delivery->load('courier:id,name,phone', 'branch', 'events');
+        $delivery->load('courier:id,name,phone', 'branch', 'events', 'rating');
+        // El negocio es quien opera la caja — necesita el código de
+        // recogida para dictárselo al motorizado (mismo criterio que
+        // DeliveryController::show() del lado web). delivery_code sigue
+        // oculto: es solo del destinatario.
+        $delivery->makeVisible('pickup_code');
 
         return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)]);
     }
@@ -111,6 +116,8 @@ class DeliveryController extends Controller
             'rate_per_km_snapshot' => $quote['rate_per_km'],
             'price' => $quote['total_price'],
         ], $business->user);
+
+        $delivery->makeVisible('pickup_code');
 
         return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)], 201);
     }

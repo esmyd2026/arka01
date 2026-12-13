@@ -59,7 +59,8 @@ class DeliveryProofPhotoTest extends TestCase
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
 
         foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination'] as $step) {
-            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
         }
 
         return $delivery->fresh();
@@ -76,6 +77,7 @@ class DeliveryProofPhotoTest extends TestCase
         $this->actingAs($courier->user)
             ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), [
                 'proof_photo' => UploadedFile::fake()->image('entrega.jpg', 800, 600),
+                'code' => $delivery->delivery_code,
             ])
             ->assertRedirect();
 
@@ -92,7 +94,7 @@ class DeliveryProofPhotoTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']))
+            ->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => $delivery->delivery_code])
             ->assertRedirect();
 
         $this->assertSame('delivered', $delivery->fresh()->status);
@@ -128,6 +130,7 @@ class DeliveryProofPhotoTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
         $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']), [
             'proof_photo' => UploadedFile::fake()->image('entrega.jpg'),
+            'code' => $delivery->delivery_code,
         ]);
 
         $this->actingAs($business->user)
@@ -145,6 +148,7 @@ class DeliveryProofPhotoTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
         $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']), [
             'proof_photo' => UploadedFile::fake()->image('entrega.jpg'),
+            'code' => $delivery->delivery_code,
         ]);
 
         $this->actingAs($otherBusiness->user)
@@ -157,7 +161,7 @@ class DeliveryProofPhotoTest extends TestCase
         $business = $this->approvedBusiness();
         $courier = $this->courierInFleetOf($business);
         $delivery = $this->createAssignedDelivery($business, $courier);
-        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']), ['code' => $delivery->delivery_code]);
 
         $this->actingAs($business->user)
             ->get(route('business.deliveries.proof-photo', $delivery->fresh()))
@@ -173,6 +177,7 @@ class DeliveryProofPhotoTest extends TestCase
         $delivery = $this->createAssignedDelivery($business, $courier);
         $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'delivered']), [
             'proof_photo' => UploadedFile::fake()->image('entrega.jpg'),
+            'code' => $delivery->delivery_code,
         ]);
         $path = $delivery->fresh()->proof_photo_path;
 

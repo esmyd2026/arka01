@@ -57,6 +57,9 @@ class DeliveryController extends Controller
             'courierWalletEntry', 'businessWalletEntry',
         ]);
         $delivery->country = ($delivery->business?->user?->country() ?? Country::default())->publicPayload();
+        // El admin sí puede ver ambos códigos — hace falta para resolver
+        // disputas (ver App\Models\Delivery::$hidden).
+        $delivery->makeVisible(['pickup_code', 'delivery_code']);
 
         return Inertia::render('Admin/Deliveries/Show', ['delivery' => $delivery]);
     }

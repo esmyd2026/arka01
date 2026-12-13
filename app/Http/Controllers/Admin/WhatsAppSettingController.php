@@ -29,7 +29,7 @@ class WhatsAppSettingController extends Controller
     private const SENSITIVE_FIELDS = ['token', 'webhook_verify_token', 'app_secret'];
 
     private const ALL_FIELDS = [
-        'token', 'phone_number_id', 'verification_template',
+        'token', 'phone_number_id', 'verification_template', 'delivery_code_template',
         'business_number', 'webhook_verify_token', 'app_secret',
         'ride_notifications_enabled', 'driver_ride_actions_enabled',
         'client_ride_booking_enabled', 'privacy_notice_text',
@@ -51,6 +51,7 @@ class WhatsAppSettingController extends Controller
                 'has_webhook_verify_token' => filled($settings->webhook_verify_token),
                 'phone_number_id' => $settings->phone_number_id,
                 'verification_template' => $settings->verification_template,
+                'delivery_code_template' => $settings->delivery_code_template,
                 'business_number' => $settings->business_number,
                 'updated_at' => $settings->updated_at?->toIso8601String(),
                 'updated_by_name' => $settings->updatedBy?->name,
@@ -78,6 +79,7 @@ class WhatsAppSettingController extends Controller
                 'has_webhook_verify_token' => filled(config('services.whatsapp.webhook_verify_token')),
                 'phone_number_id' => config('services.whatsapp.phone_number_id'),
                 'verification_template' => config('services.whatsapp.verification_template'),
+                'delivery_code_template' => config('services.whatsapp.delivery_code_template'),
                 'business_number' => config('services.whatsapp.business_number'),
             ],
             // Auditoría (sección 18): único módulo con historial por ahora,
@@ -172,6 +174,7 @@ class WhatsAppSettingController extends Controller
             'token' => ['nullable', 'string', 'max:1000'],
             'phone_number_id' => ['nullable', 'string', 'max:50'],
             'verification_template' => ['nullable', 'string', 'max:100'],
+            'delivery_code_template' => ['nullable', 'string', 'max:100'],
             'business_number' => ['nullable', 'string', 'max:20'],
             'webhook_verify_token' => ['nullable', 'string', 'max:255'],
             'app_secret' => ['nullable', 'string', 'max:255'],

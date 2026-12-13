@@ -54,9 +54,14 @@ function submit() {
                             ? cooperative.rejection_reason
                             : 'Complete los datos de su cooperativa — un administrador debe aprobarla antes de que pueda operar.' }}
                     </p>
-                    <Link v-else :href="route('delivery-cooperative.couriers.index')" class="mt-2 inline-block text-sm text-arka-primary hover:text-arka-primary-bright">
-                        Ver mis motorizados &rarr;
-                    </Link>
+                    <div v-else class="mt-2 flex flex-wrap gap-4 text-sm">
+                        <Link :href="route('delivery-cooperative.couriers.index')" class="text-arka-primary hover:text-arka-primary-bright">
+                            Ver mis motorizados &rarr;
+                        </Link>
+                        <Link :href="route('delivery-cooperative.deliveries.index')" class="text-arka-primary hover:text-arka-primary-bright">
+                            Panel de entregas &rarr;
+                        </Link>
+                    </div>
                 </div>
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">

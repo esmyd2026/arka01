@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { useForm, Head, Link } from '@inertiajs/vue3';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useForm, Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import DangerButton from '@/Components/DangerButton.vue';
@@ -95,11 +95,14 @@ async function requestReturn() {
 // flota propia ya se agotó sin encontrar a nadie (pool_exhausted_at), nunca
 // automático: lo decide el negocio tocando uno de estos dos botones.
 const expandingPool = ref(null);
+const expandSearchError = ref('');
 
 function expandSearch(pool) {
     expandingPool.value = pool;
+    expandSearchError.value = '';
     useForm({ pool }).post(route('business.deliveries.expand-search', props.delivery.id), {
         preserveScroll: true,
+        onError: (errors) => (expandSearchError.value = errors.pool ?? ''),
         onFinish: () => (expandingPool.value = null),
     });
 }
@@ -141,6 +144,20 @@ function assignCourier(courier) {
         onFinish: () => (assigningUserId.value = null),
     });
 }
+
+// Tiempo real (vertical Delivery) — canal privado de esta entrega puntual
+// (ver routes/channels.php, delivery.{id}): recarga la prop `delivery` sola
+// cuando el motorizado avanza de estado o actualiza su posición, en vez de
+// depender de que el negocio recargue la página a mano.
+onMounted(() => {
+    window.Echo.private(`delivery.${props.delivery.id}`)
+        .listen('.delivery.status.updated', () => router.reload({ only: ['delivery'] }))
+        .listen('.courier.location.updated', () => router.reload({ only: ['delivery'] }));
+});
+
+onBeforeUnmount(() => {
+    window.Echo.leave(`delivery.${props.delivery.id}`);
+});
 </script>
 
 <template>
@@ -162,6 +179,15 @@ function assignCourier(courier) {
                     <p class="text-sm font-medium text-arka-primary">Estado: {{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
                     <p v-if="delivery.cancellation_reason" class="mt-1 text-xs text-arka-text-muted">Motivo: {{ delivery.cancellation_reason }}</p>
                     <p v-if="delivery.failure_reason" class="mt-1 text-xs text-arka-danger">Motivo del fallo: {{ delivery.failure_reason }}</p>
+                </div>
+
+                <!-- Código de recogida (vertical Delivery) — dictárselo de
+                     palabra al motorizado cuando llegue al local, nunca
+                     mostrárselo a él en pantalla. Deja de servir una vez
+                     recogido. -->
+                <div v-if="!['picked_up', 'in_transit', 'arrived_destination', 'delivered', 'cancelled', 'delivery_failed'].includes(delivery.status)" class="p-4 bg-arka-card shadow rounded-arka text-center">
+                    <p class="text-sm text-arka-text-muted">Código de recogida — dáselo al motorizado cuando llegue al local</p>
+                    <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ delivery.pickup_code }}</p>
                 </div>
 
                 <!-- Asignar a mano un motorizado puntual — disponible de
@@ -221,12 +247,16 @@ function assignCourier(courier) {
                     </p>
                     <div class="mt-3 flex flex-wrap gap-2">
                         <SecondaryButton :disabled="expandingPool !== null" @click="expandSearch('cooperative')">
-                            {{ expandingPool === 'cooperative' ? 'Buscando…' : 'Buscar en cooperativas' }}
+                            {{ expandingPool === 'cooperative' ? 'Buscando…' : 'Buscar en cooperativa' }}
                         </SecondaryButton>
                         <SecondaryButton :disabled="expandingPool !== null" @click="expandSearch('public')">
                             {{ expandingPool === 'public' ? 'Buscando…' : 'Buscar en motorizados públicos' }}
                         </SecondaryButton>
                     </div>
+                    <p v-if="expandSearchError" class="mt-2 text-xs text-arka-warning">
+                        {{ expandSearchError }}
+                        <Link :href="route('business.delivery-cooperative.edit')" class="underline">Elegir una cooperativa &rarr;</Link>
+                    </p>
                 </div>
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">

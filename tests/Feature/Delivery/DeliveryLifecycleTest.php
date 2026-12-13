@@ -166,10 +166,11 @@ class DeliveryLifecycleTest extends TestCase
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
 
         $steps = ['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'];
+        $codeFor = ['picked_up' => $delivery->pickup_code, 'delivered' => $delivery->delivery_code];
 
         foreach ($steps as $step) {
             $this->actingAs($courier->user)
-                ->post(route('courier.deliveries.advance', [$delivery, $step]))
+                ->post(route('courier.deliveries.advance', [$delivery, $step]), array_filter(['code' => $codeFor[$step] ?? null]))
                 ->assertRedirect();
         }
 
@@ -192,7 +193,7 @@ class DeliveryLifecycleTest extends TestCase
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
 
         $this->actingAs($courier->user)
-            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']))
+            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), ['code' => $delivery->pickup_code])
             ->assertSessionHasErrors('delivery');
 
         $this->assertSame('courier_assigned', $delivery->fresh()->status);
@@ -236,7 +237,8 @@ class DeliveryLifecycleTest extends TestCase
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
         foreach (['to_pickup', 'arrived_pickup', 'picked_up'] as $step) {
-            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
         }
 
         $this->actingAs($business->user)
@@ -254,7 +256,8 @@ class DeliveryLifecycleTest extends TestCase
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
         $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
         foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit'] as $step) {
-            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]));
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
         }
 
         $this->actingAs($courier->user)

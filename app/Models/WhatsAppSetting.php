@@ -33,6 +33,7 @@ class WhatsAppSetting extends Model
         'token',
         'phone_number_id',
         'verification_template',
+        'delivery_code_template',
         'business_number',
         'webhook_verify_token',
         'app_secret',

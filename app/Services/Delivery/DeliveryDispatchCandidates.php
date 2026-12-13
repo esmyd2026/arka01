@@ -48,23 +48,27 @@ class DeliveryDispatchCandidates
     }
 
     /**
+     * Acotado a LA cooperativa que el negocio eligió como proveedor —
+     * calco exacto de App\Services\RideDispatchCandidates::forCooperative()
+     * (pasajeros). Antes barría motorizados de TODAS las cooperativas
+     * aprobadas de la plataforma, sin distinguir cuál: un negocio no puede
+     * elegir con qué cooperativa trabajar, cualquiera le vale. Corregido —
+     * ver App\Services\Delivery\DeliveryCooperativeDirectoryFinder.
+     *
      * @return array<int, int>
      */
     public static function forCooperativePool(
+        DeliveryCooperative $cooperative,
         User $businessOwner,
         float $originLat,
         float $originLng,
         ?float $packageWeightKg = null,
     ): array {
-        $courierIds = DeliveryCooperative::query()
-            ->where('status', 'approved')
-            ->whereNull('suspended_at')
-            ->with(['activeMemberships.courier.courierProfile'])
+        $courierIds = $cooperative->activeMemberships()
+            ->with('courier.courierProfile')
             ->get()
-            ->flatMap(fn (DeliveryCooperative $cooperative) => $cooperative->activeMemberships)
             ->pluck('courier')
             ->filter()
-            ->unique('id')
             ->filter(fn (User $courier) => $businessOwner->isInSameCountryAs($courier))
             ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg));
 

@@ -91,6 +91,18 @@ class DeliveryCooperative extends Model
         return $this->memberships()->where('status', 'accepted')->whereNull('ended_at');
     }
 
+    /** Negocios que la eligieron como proveedor externo de motorizados. */
+    public function businesses(): HasMany
+    {
+        return $this->hasMany(Business::class);
+    }
+
+    /** Entregas cuyo pool de despacho es esta cooperativa (ver DeliveryDispatchAdvancer::expandSearch()). */
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(Delivery::class);
+    }
+
     /**
      * Mismo criterio que Cooperative::isWithinRangeOf(), medido desde el
      * "stand" de la cooperativa de motorizados.

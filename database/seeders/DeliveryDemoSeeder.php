@@ -5,6 +5,8 @@ namespace Database\Seeders;
 use App\Models\Business;
 use App\Models\CourierProfile;
 use App\Models\Delivery;
+use App\Models\DeliveryCooperative;
+use App\Models\DeliveryCooperativeMembership;
 use App\Models\DeliveryFleet;
 use App\Models\DeliveryFleetMember;
 use App\Models\User;
@@ -70,6 +72,18 @@ class DeliveryDemoSeeder extends Seeder
             'last_name' => 'Demo',
             'phone' => '+593990000092',
         ],
+        'cooperative' => [
+            'email' => 'cooperativa.delivery@demo.arka01.test',
+            'name' => 'Cooperativa',
+            'last_name' => 'Demo',
+            'phone' => '+593990000093',
+        ],
+        'cooperative_courier' => [
+            'email' => 'motorizado.cooperativa@demo.arka01.test',
+            'name' => 'Motorizado Cooperativa',
+            'last_name' => 'Demo',
+            'phone' => '+593990000094',
+        ],
     ];
 
     public function run(): void
@@ -77,11 +91,13 @@ class DeliveryDemoSeeder extends Seeder
         $coordinator = $this->coordinator();
         $courier = $this->courier();
         [$business, $fleet] = $this->businessWithFleet($courier);
+        [$cooperative, $cooperativeCourier] = $this->cooperativeWithCourier($business);
 
         $this->command?->info("Coordinación: {$coordinator->email} (rol: {$coordinator->role})");
         $this->command?->info("Motorizado:   {$courier->email} / {$courier->phone}");
         $this->command?->info("Negocio:      {$business->name} (flota #{$fleet->id})");
-        $this->command?->info('Contraseña de las tres: '.self::DEMO_PASSWORD);
+        $this->command?->info("Cooperativa:  {$cooperative->name} (motorizado {$cooperativeCourier->email})");
+        $this->command?->info('Contraseña de todas: '.self::DEMO_PASSWORD);
 
         if (! $this->shouldSeedDeliveries()) {
             $this->command?->warn('Entregas de prueba omitidas (DELIVERY_DEMO_WITH_DELIVERIES=false).');
@@ -183,6 +199,74 @@ class DeliveryDemoSeeder extends Seeder
     }
 
     /**
+     * Cooperativa de motorizados aprobada, elegida por el negocio demo como
+     * proveedor de respaldo (ver App\Services\Delivery\DeliveryCooperativeDirectoryFinder),
+     * con un motorizado propio activo en su roster — distinto del que está
+     * en la flota del negocio, para que el panel de la cooperativa tenga
+     * algo real que mostrar.
+     *
+     * @return array{0: DeliveryCooperative, 1: User}
+     */
+    private function cooperativeWithCourier(Business $business): array
+    {
+        $owner = $this->accountFor('cooperative');
+
+        $cooperative = DeliveryCooperative::query()->firstOrCreate(
+            ['user_id' => $owner->id],
+            [
+                'name' => 'Cooperativa Demo Arka01',
+                'legal_name' => 'Cooperativa Demo S.A.',
+                'phone' => $owner->phone,
+                'email' => $owner->email,
+                'rate_per_km' => 0.50,
+                'courier_pay_rate_per_km' => 0.30,
+            ]
+        );
+
+        if (! $cooperative->isApproved()) {
+            $cooperative->forceFill([
+                'status' => 'approved',
+                'submitted_at' => $cooperative->submitted_at ?? now(),
+                'reviewed_at' => now(),
+                'suspended_at' => null,
+            ])->save();
+        }
+
+        $courierOwner = $this->accountFor('cooperative_courier');
+
+        CourierProfile::query()->firstOrCreate(
+            ['user_id' => $courierOwner->id],
+            [
+                'vehicle_type' => 'moto',
+                'vehicle_plate' => 'DEMO-02',
+                'cargo_capacity_kg' => 15,
+                'rate_per_km' => 0.30,
+                'accepts_cash' => true,
+                'accepts_transfer' => false,
+                'verification_status' => 'approved',
+                'is_available' => true,
+                'is_public' => true,
+                'current_lat' => -2.1750,
+                'current_lng' => -79.8850,
+                'location_updated_at' => now(),
+            ]
+        );
+
+        DeliveryCooperativeMembership::query()->firstOrCreate(
+            ['delivery_cooperative_id' => $cooperative->id, 'courier_user_id' => $courierOwner->id],
+            ['invited_by_user_id' => $owner->id, 'status' => 'accepted', 'responded_at' => now()]
+        );
+
+        // El negocio demo la elige como respaldo — sin esto, expandir la
+        // búsqueda a "cooperativa" desde su panel no encontraría ninguna.
+        if ($business->delivery_cooperative_id !== $cooperative->id) {
+            $business->update(['delivery_cooperative_id' => $cooperative->id]);
+        }
+
+        return [$cooperative->refresh(), $courierOwner->refresh()];
+    }
+
+    /**
      * Tres entregas que cubren el flujo del motorizado: una para reclamar, una
      * en curso y una lista para cerrar.
      *
@@ -273,7 +357,13 @@ class DeliveryDemoSeeder extends Seeder
             }
 
             foreach ($steps as $step) {
-                $lifecycle->advance($delivery->fresh(), $step, $courier);
+                $fresh = $delivery->fresh();
+                $code = match ($step) {
+                    'picked_up' => $fresh->pickup_code,
+                    'delivered' => $fresh->delivery_code,
+                    default => null,
+                };
+                $lifecycle->advance($fresh, $step, $courier, null, null, $code);
             }
         }
 
