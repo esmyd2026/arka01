@@ -38,6 +38,22 @@ class BusinessProfileTest extends TestCase
         $this->actingAs($user)->get(route('business.profile.edit'))->assertForbidden();
     }
 
+    /**
+     * Bug real reportado por el usuario ("no tengo el módulo importante
+     * aquí al iniciar"): sin este redirect, Inicio (/dashboard) le
+     * renderizaba el Dashboard genérico de pasajeros/conductor, que para
+     * una cuenta negocio queda completamente vacío — el panel real
+     * (Entregas, Flota, Billetera…) solo vive en esta página de perfil.
+     */
+    public function test_a_business_account_landing_on_dashboard_is_redirected_to_its_profile(): void
+    {
+        $business = $this->business(['status' => 'approved']);
+
+        $this->actingAs($business->user)
+            ->get(route('dashboard'))
+            ->assertRedirect(route('business.profile.edit'));
+    }
+
     public function test_a_pending_business_can_still_complete_its_own_profile(): void
     {
         $business = $this->business();

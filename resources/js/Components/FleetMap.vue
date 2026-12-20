@@ -31,6 +31,9 @@ defineProps({
     // defecto para no volver movibles los marcadores de seguimiento, flotas
     // o administración que reutilizan este componente.
     draggableMarkerIds: { type: Array, default: () => [] },
+    // Zonas de riesgo (vertical Delivery) superpuestas en el mapa — pedido
+    // explícito del usuario. [{ id, polygon: [{lat,lng}, ...], color }].
+    zones: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(['map-click', 'user-panned', 'marker-drag-start', 'marker-drag-end']);

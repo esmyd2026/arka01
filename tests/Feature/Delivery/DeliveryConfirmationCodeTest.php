@@ -228,6 +228,40 @@ class DeliveryConfirmationCodeTest extends TestCase
         $this->assertFalse($method->invoke(null, '1234'));
     }
 
+    /**
+     * `resyncStaleConfirmationCodes()` (pedido explícito del usuario: "los
+     * códigos ahora son de 4 y no coinciden con la demo de los
+     * motorizados") — corrige entregas sembradas antes del cambio a 4
+     * dígitos, sin tocar las que ya están bien ni las ya cerradas.
+     */
+    public function test_resync_fixes_only_open_deliveries_with_the_wrong_code_length(): void
+    {
+        $business = $this->approvedBusiness();
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $stale = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $stale->forceFill(['pickup_code' => '123456', 'delivery_code' => '654321'])->save();
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $already4 = Delivery::query()->where('business_id', $business->id)->where('id', '!=', $stale->id)->firstOrFail();
+        $originalPickup = $already4->pickup_code;
+        $originalDelivery = $already4->delivery_code;
+
+        $closedStale = Delivery::factory()->for($business)->create([
+            'pickup_code' => '999999', 'delivery_code' => '888888', 'status' => 'delivered',
+        ]);
+
+        $fixed = Delivery::resyncStaleConfirmationCodes();
+
+        $this->assertSame(1, $fixed);
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $stale->fresh()->pickup_code);
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $stale->fresh()->delivery_code);
+        $this->assertNotSame($stale->fresh()->pickup_code, $stale->fresh()->delivery_code);
+        $this->assertSame($originalPickup, $already4->fresh()->pickup_code);
+        $this->assertSame($originalDelivery, $already4->fresh()->delivery_code);
+        $this->assertSame('999999', $closedStale->fresh()->pickup_code);
+    }
+
     public function test_the_public_tracking_page_exposes_the_delivery_code_only_while_live(): void
     {
         $business = $this->approvedBusiness();

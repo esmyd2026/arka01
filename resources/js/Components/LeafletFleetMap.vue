@@ -145,6 +145,14 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    // Zonas de riesgo (vertical Delivery) — igual que `minimalStyle` de
+    // arriba, declarada acá solo para que Vue no la filtre como atributo
+    // HTML crudo; el dibujo real vive en GoogleFleetMap.vue (ver `zones`
+    // ahí), que es el que de verdad corre en producción.
+    zones: {
+        type: Array,
+        default: () => [],
+    },
 });
 
 const emit = defineEmits(['map-click', 'user-panned', 'marker-drag-start', 'marker-drag-end']);

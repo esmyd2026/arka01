@@ -80,8 +80,15 @@ function settleBusiness(business) {
                     <div v-for="business in businesses" :key="business.id" class="flex flex-wrap items-center justify-between gap-3 p-4">
                         <div>
                             <p class="font-medium text-arka-text">{{ business.name }}</p>
-                            <p class="text-sm font-semibold" :class="business.balance > 0 ? 'text-amber-600' : 'text-arka-text-muted'">
-                                {{ business.balance <= 0 ? 'Sin saldo' : `Debe ${formatCurrency(business.balance, business.country)}` }}
+                            <!-- Bug real reportado por el usuario ("no deja guardar" al
+                                 registrar un cobro): SÍ se guardaba, pero un negocio sin
+                                 deuda previa pasaba a saldo negativo (a favor del negocio)
+                                 y esta etiqueta lo mostraba igual que "Sin saldo" — sin
+                                 ningún cambio visible, parecía que la acción no había
+                                 hecho nada. Mismo criterio de 3 estados que ya usa el
+                                 bloque de Motorizados de abajo. -->
+                            <p class="text-sm font-semibold" :class="business.balance > 0 ? 'text-amber-600' : business.balance < 0 ? 'text-emerald-600' : 'text-arka-text-muted'">
+                                {{ business.balance === 0 ? 'Sin saldo' : business.balance > 0 ? `Debe ${formatCurrency(business.balance, business.country)}` : `Tiene ${formatCurrency(Math.abs(business.balance), business.country)} a favor` }}
                             </p>
                         </div>
                         <div class="flex items-center gap-2">

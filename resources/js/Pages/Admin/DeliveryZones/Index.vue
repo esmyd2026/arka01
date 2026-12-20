@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useForm, router, Head } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
@@ -9,6 +9,7 @@ import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
 import PolygonMapEditor from '@/Components/PolygonMapEditor.vue';
+import FleetMap from '@/Components/FleetMap.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 
 const props = defineProps({
@@ -18,6 +19,14 @@ const props = defineProps({
 });
 
 const RISK_LABEL = { low: 'Bajo', medium: 'Medio', high: 'Alto' };
+const RISK_COLOR = { low: '#fbbf24', medium: '#f97316', high: '#ef4444' };
+
+// Mapa de resumen con TODAS las zonas trazadas a la vez (pedido explícito
+// del usuario: "que se pueda ver en un mapa trazado las zonas de riesgo") —
+// antes solo se veía una por una, al editarla, con PolygonMapEditor.vue.
+const zoneOverlays = computed(() => props.zones
+    .filter((zone) => zone.is_active && zone.polygon.length >= 3)
+    .map((zone) => ({ id: `zone-${zone.id}`, polygon: zone.polygon, color: RISK_COLOR[zone.risk_level] ?? '#ef4444' })));
 
 function emptyForm() {
     return {
@@ -94,6 +103,15 @@ function removePoint(form, index) {
                     puede crear. Si no bloquea, se le suma el recargo de la zona (el mayor entre las que matcheen,
                     nunca se suman entre sí).
                 </p>
+
+                <div v-if="zoneOverlays.length" class="overflow-hidden rounded-arka bg-arka-card shadow">
+                    <FleetMap :markers="[]" :zones="zoneOverlays" :dark="false" :auto-fit="false" height="320px" />
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-arka-border px-4 py-2.5 text-[11px] text-arka-text-muted">
+                        <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full" style="background:#fbbf24"></span>Riesgo bajo</span>
+                        <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full" style="background:#f97316"></span>Riesgo medio</span>
+                        <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full" style="background:#ef4444"></span>Riesgo alto</span>
+                    </div>
+                </div>
 
                 <div class="rounded-arka bg-arka-card p-4 shadow sm:p-6">
                     <div class="flex items-center justify-between">

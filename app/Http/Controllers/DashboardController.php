@@ -58,6 +58,23 @@ class DashboardController extends Controller
             return redirect()->route('cooperative.dashboard');
         }
 
+        // Negocio y cooperativa de motorizados (vertical Delivery) — mismo
+        // criterio que isCooperative() de arriba. Bug real reportado por el
+        // usuario ("no tengo el módulo importante aquí al iniciar"): sin
+        // esto, ninguna rama del Dashboard de abajo aplica para estas
+        // cuentas (no son admin, no tienen driverStats, no son isClient()),
+        // así que la pantalla quedaba con el saludo y nada más — mientras
+        // que Business/Profile.vue y DeliveryCooperative/Profile.vue ya
+        // tienen la grilla completa de módulos (Entregas, Flota, Billetera…)
+        // esperando, solo que nunca era la puerta de entrada.
+        if ($user->isBusiness()) {
+            return redirect()->route('business.profile.edit');
+        }
+
+        if ($user->isDeliveryCooperativeOwner()) {
+            return redirect()->route('delivery-cooperative.profile.edit');
+        }
+
         // Coordinación de Delivery (pedido explícito del usuario): es personal
         // de Arka01, no opera como pasajero, así que el inicio del panel es su
         // tablero de entregas y no el Dashboard de carreras — que para esta

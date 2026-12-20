@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\CourierProfileResource;
 use App\Http\Resources\Api\V1\CourierStatusResource;
+use App\Models\Country;
 use App\Models\CourierProfile;
+use App\Models\DeliveryZone;
+use App\Models\User;
 use App\Services\Delivery\CourierAvailabilityUpdater;
 use App\Services\Delivery\CourierProfileUpdater;
 use Illuminate\Http\JsonResponse;
@@ -32,7 +35,27 @@ class CourierController extends Controller
             return response()->json(['message' => 'Todavía no activó su perfil de motorizado.'], 403);
         }
 
-        return response()->json(['courier' => new CourierStatusResource($profile)]);
+        return response()->json([
+            'courier' => new CourierStatusResource($profile),
+            // Zonas de riesgo (pedido explícito del usuario: "que se pueda
+            // ver en un mapa trazado las zonas de riesgo... al motorizado
+            // también en su mapa") — mismo criterio de país que ya aplica
+            // DeliveryQuoteCalculator al cotizar, acá solo para pintarlas.
+            'risk_zones' => $this->riskZonesFor($request->user()),
+        ]);
+    }
+
+    private function riskZonesFor(User $user): array
+    {
+        $country = $user->country() ?? Country::default();
+
+        return DeliveryZone::query()
+            ->where('country_id', $country->id)
+            ->where('is_active', true)
+            ->get(['id', 'polygon'])
+            ->map(fn (DeliveryZone $zone) => ['id' => $zone->id, 'points' => $zone->polygon])
+            ->values()
+            ->all();
     }
 
     public function updateLocation(Request $request): JsonResponse

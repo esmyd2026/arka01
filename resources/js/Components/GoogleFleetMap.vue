@@ -34,6 +34,11 @@ const props = defineProps({
     // vistazo en un mapa con varias unidades.
     vehicleStatusRing: { type: Boolean, default: false },
     draggableMarkerIds: { type: Array, default: () => [] },
+    // Zonas de riesgo (vertical Delivery) superpuestas en el mapa — pedido
+    // explícito del usuario ("que se pueda ver en un mapa trazado las
+    // zonas de riesgo... al motorizado también en su mapa y al negocio
+    // igualmente"). [{ id, polygon: [{lat,lng}, ...], color }].
+    zones: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(['map-click', 'user-panned', 'marker-drag-start', 'marker-drag-end']);
@@ -43,6 +48,7 @@ let routeLine = null;
 let routeHalo = null;
 let routeAnimationFrame = null;
 let renderedMarkers = [];
+let renderedZones = [];
 let listeners = [];
 let lastFitSignature = null;
 
@@ -396,6 +402,29 @@ function drawRoute() {
     routeAnimationFrame = requestAnimationFrame(revealRoute);
 }
 
+// Polígonos de solo lectura — nunca editables ni clickeables acá (eso es
+// PolygonMapEditor.vue, del lado admin); este componente solo los pinta
+// para dar contexto visual en el mapa del motorizado/negocio/admin.
+function drawZones() {
+    renderedZones.forEach((polygon) => polygon.setMap(null));
+    renderedZones = [];
+    if (!map) return;
+
+    props.zones.forEach((zone) => {
+        if (!zone.polygon || zone.polygon.length < 3) return;
+        renderedZones.push(new google.maps.Polygon({
+            map,
+            paths: zone.polygon.map((point) => ({ lat: Number(point.lat), lng: Number(point.lng) })),
+            strokeColor: zone.color ?? '#ef4444',
+            strokeWeight: 1.5,
+            fillColor: zone.color ?? '#ef4444',
+            fillOpacity: 0.18,
+            clickable: false,
+            zIndex: 1,
+        }));
+    });
+}
+
 onMounted(() => {
     map = new google.maps.Map(mapEl.value, {
         center: { lat: Number(props.center.lat), lng: Number(props.center.lng) },
@@ -422,10 +451,12 @@ onMounted(() => {
 
     drawMarkers();
     drawRoute();
+    drawZones();
 });
 
 watch(() => props.markers, drawMarkers, { deep: true });
 watch(() => props.route, drawRoute, { deep: true });
+watch(() => props.zones, drawZones, { deep: true });
 watch(() => [props.center?.lat, props.center?.lng], ([lat, lng]) => applyView(lat, lng, props.zoom));
 // Bug real reportado por el usuario (captura de un iPhone: "no se nota el
 // mapa con la ubicación"): `center` casi siempre ya está fijado ANTES de que
@@ -444,6 +475,7 @@ watch(() => props.dark, (dark) => map?.setOptions({ styles: dark ? DARK_STYLES :
 onBeforeUnmount(() => {
     listeners.forEach((listener) => listener.remove());
     renderedMarkers.forEach((marker) => marker.setMap(null));
+    renderedZones.forEach((polygon) => polygon.setMap(null));
     animatedMarkers.forEach((state) => {
         if (state.raf) cancelAnimationFrame(state.raf);
         state.marker.setMap(null);

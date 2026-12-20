@@ -5,13 +5,20 @@
 // implementación que corre de verdad en producción porque la API key del
 // navegador ya está configurada (ver resources/js/Utils/googleMaps.js).
 //
-// A diferencia de Places (que ya usa `maps.importLibrary('places')`), la
-// librería "drawing" se carga igual, on-demand, sin tener que tocar el
-// script bootstrap que arma loadGoogleMaps() — así no se roza código que
-// ya funciona para el resto de los mapas de la app.
+// Dibujo manual, sin la librería "drawing" de Google Maps (pedido explícito
+// del usuario, con el error real de consola: "The DrawingManager
+// functionality is no longer available in the Maps JavaScript API as of
+// version 3.65") — Google discontinuó `google.maps.drawing.DrawingManager`
+// por completo, no era un bug de inicialización como se pensó la vez
+// anterior. El reemplazo recomendado por Google es construir el polígono a
+// mano: escuchar clics del mapa y agregar cada punto al `path`, que es
+// exactamente lo que ya hacía `drawExistingPolygon()` para un polígono ya
+// guardado — acá se generaliza ese mismo mecanismo también para dibujar uno
+// nuevo desde cero.
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { loadGoogleMaps } from '@/Utils/googleMaps';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
 
 const props = defineProps({
     modelValue: { type: Array, default: () => [] },
@@ -24,11 +31,12 @@ const emit = defineEmits(['update:modelValue']);
 
 const mapEl = ref(null);
 const unavailable = ref(false);
+const isDrawing = ref(false);
+const drawingPointCount = ref(0);
 let map = null;
-let drawingLib = null;
-let drawingManager = null;
 let polygon = null;
 let pathListeners = [];
+let mapClickListener = null;
 // Evita el loop: cuando el polígono dibujado emite su propio cambio, no
 // hace falta volver a redibujarlo al recibir ese mismo valor de vuelta por
 // `modelValue` (los inputs lat/lng de abajo son la única otra fuente real
@@ -69,13 +77,46 @@ function clearPolygon() {
     polygon = null;
 }
 
+/** Arranca un polígono vacío y entra en modo dibujo: cada clic en el mapa agrega un punto. */
 function startDrawing() {
     clearPolygon();
-    drawingManager?.setDrawingMode(drawingLib?.OverlayType.POLYGON ?? google.maps.drawing?.OverlayType.POLYGON);
+    isDrawing.value = true;
+    drawingPointCount.value = 0;
+    // No editable/draggable mientras se dibuja — si no, el primer clic
+    // podría interpretarse como un intento de arrastrar un vértice en vez
+    // de agregar uno nuevo.
+    polygon = new google.maps.Polygon({
+        map,
+        paths: [],
+        editable: false,
+        draggable: false,
+        strokeColor: '#2f9e6b',
+        fillColor: '#2f9e6b',
+        fillOpacity: 0.25,
+    });
+    map.setOptions({ draggableCursor: 'crosshair' });
+}
+
+function handleMapClick(event) {
+    if (!isDrawing.value || !polygon) return;
+    const path = polygon.getPath();
+    path.push(event.latLng);
+    drawingPointCount.value = path.getLength();
+}
+
+/** Cierra el polígono que se estaba dibujando y lo vuelve editable (arrastrar vértices). */
+function finishDrawing() {
+    if (!polygon || drawingPointCount.value < 3) return;
+    isDrawing.value = false;
+    map.setOptions({ draggableCursor: null });
+    polygon.setOptions({ editable: true, draggable: true });
+    attachPathListeners();
+    emitFromPath();
 }
 
 function drawExistingPolygon(points) {
     clearPolygon();
+    isDrawing.value = false;
     polygon = new google.maps.Polygon({
         paths: points.map((point) => ({ lat: Number(point.lat), lng: Number(point.lng) })),
         editable: true,
@@ -96,13 +137,6 @@ async function init() {
             return;
         }
 
-        // Pedido explícito del usuario: el polígono no se dibujaba al hacer
-        // clic. Orden recomendado por Google para carga modular: crear el
-        // mapa, importar la librería, y pasarle el mapa al DrawingManager
-        // DIRECTO en el constructor (la opción `map` adentro) en vez de
-        // instanciarlo sin mapa y asociarlo después con `.setMap()` — ese
-        // segundo patrón es el que trae reportes de que el DrawingManager
-        // queda "enganchado" sin escuchar los clics reales del mapa.
         map = new google.maps.Map(mapEl.value, {
             center: { lat: Number(props.center.lat), lng: Number(props.center.lng) },
             zoom: props.zoom,
@@ -112,37 +146,7 @@ async function init() {
             clickableIcons: false,
         });
 
-        drawingLib = await maps.importLibrary('drawing');
-        if (!drawingLib?.DrawingManager) {
-            console.error('Arka01: la librería "drawing" de Google Maps no devolvió DrawingManager — revise que el proyecto de Google Cloud tenga habilitada la Maps JavaScript API.');
-            unavailable.value = true;
-            return;
-        }
-
-        drawingManager = new drawingLib.DrawingManager({
-            map,
-            drawingMode: null,
-            drawingControl: false,
-            polygonOptions: {
-                editable: true,
-                draggable: true,
-                strokeColor: '#2f9e6b',
-                fillColor: '#2f9e6b',
-                fillOpacity: 0.25,
-            },
-        });
-
-        drawingManager.addListener('overlaycomplete', (event) => {
-            drawingManager.setDrawingMode(null);
-            if (event.type !== drawingLib.OverlayType.POLYGON) {
-                event.overlay.setMap(null);
-                return;
-            }
-            clearPolygon();
-            polygon = event.overlay;
-            attachPathListeners();
-            emitFromPath();
-        });
+        mapClickListener = map.addListener('click', handleMapClick);
 
         if (props.modelValue.length >= 3) {
             drawExistingPolygon(props.modelValue);
@@ -150,10 +154,10 @@ async function init() {
             startDrawing();
         }
     } catch (error) {
-        // Antes, un error acá (ej. "drawing" no habilitada, o un problema de
-        // red a mitad de carga) quedaba como una promesa rechazada sin
-        // capturar — el mapa podía llegar a verse, pero el dibujo nunca se
-        // activaba, sin ningún rastro de por qué.
+        // Antes, un error acá (ej. un problema de red a mitad de carga)
+        // quedaba como una promesa rechazada sin capturar — el mapa podía
+        // llegar a verse, pero el dibujo nunca se activaba, sin ningún
+        // rastro de por qué.
         console.error('Arka01: no se pudo inicializar el editor de polígono.', error);
         unavailable.value = true;
     }
@@ -180,8 +184,8 @@ watch(
 
 onBeforeUnmount(() => {
     pathListeners.forEach((listener) => listener.remove());
+    mapClickListener?.remove();
     polygon?.setMap(null);
-    drawingManager?.setMap(null);
 });
 </script>
 
@@ -193,10 +197,17 @@ onBeforeUnmount(() => {
         <template v-else>
             <div ref="mapEl" class="w-full rounded-arka overflow-hidden" :style="{ height }"></div>
             <div class="mt-2 flex items-center gap-2">
-                <SecondaryButton type="button" @click="startDrawing">
+                <SecondaryButton v-if="!isDrawing" type="button" @click="startDrawing">
                     {{ modelValue.length >= 3 ? 'Redibujar polígono' : 'Dibujar polígono' }}
                 </SecondaryButton>
-                <p class="text-xs text-arka-text-muted">Haga clic en el mapa para marcar cada punto, y doble clic para cerrar el polígono. Puede arrastrar los vértices después.</p>
+                <PrimaryButton v-else type="button" :disabled="drawingPointCount < 3" @click="finishDrawing">
+                    Terminar polígono ({{ drawingPointCount }}{{ drawingPointCount < 3 ? '/3 puntos mínimo' : ' puntos' }})
+                </PrimaryButton>
+                <p class="text-xs text-arka-text-muted">
+                    {{ isDrawing
+                        ? 'Haga clic en el mapa para marcar cada punto. Cuando tenga al menos 3, toque "Terminar polígono".'
+                        : 'Puede arrastrar los vértices para ajustar el polígono.' }}
+                </p>
             </div>
         </template>
     </div>

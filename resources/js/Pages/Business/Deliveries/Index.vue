@@ -9,12 +9,14 @@ import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
 import AddressAutocomplete from '@/Components/AddressAutocomplete.vue';
+import FleetMap from '@/Components/FleetMap.vue';
 import { formatCurrency } from '@/Utils/currency';
 
 const props = defineProps({
     deliveries: { type: Object, required: true },
     branches: { type: Array, required: true },
     country: { type: Object, required: true },
+    riskZones: { type: Array, default: () => [] },
 });
 
 const STATUS_LABEL = {
@@ -146,6 +148,25 @@ onBeforeUnmount(() => {
                         />
                         <InputError class="mt-1" :message="form.errors.destination_lat" />
                         <p v-if="!form.destination_lat" class="mt-1 text-xs text-arka-text-muted">Elegí una sugerencia de la lista para fijar la ubicación exacta.</p>
+                    </div>
+
+                    <!-- Zonas de riesgo (pedido explícito del usuario: "que se
+                         pueda ver en un mapa trazado las zonas de riesgo...
+                         al negocio igualmente") — de un vistazo, antes de
+                         confirmar, si el origen o destino cae cerca de una
+                         zona que bloquea o recarga el envío (misma regla que
+                         ya aplica DeliveryQuoteCalculator al cotizar). -->
+                    <div v-if="riskZones.length && (form.origin_lat || form.destination_lat)" class="overflow-hidden rounded-arka">
+                        <FleetMap
+                            :markers="[
+                                ...(form.origin_lat ? [{ id: 'origin', type: 'origin', lat: form.origin_lat, lng: form.origin_lng }] : []),
+                                ...(form.destination_lat ? [{ id: 'destination', type: 'destination', lat: form.destination_lat, lng: form.destination_lng }] : []),
+                            ]"
+                            :zones="riskZones"
+                            :dark="false"
+                            height="220px"
+                        />
+                        <p class="mt-1 text-xs text-arka-text-muted">Las áreas sombreadas son zonas de riesgo — pueden bloquear el envío o sumar un recargo.</p>
                     </div>
 
                     <div class="flex items-center gap-3">

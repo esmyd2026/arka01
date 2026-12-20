@@ -59,6 +59,24 @@ class DeliveryZoneTest extends TestCase
         $this->assertDatabaseCount('deliveries', 0);
     }
 
+    /**
+     * Pedido explícito del usuario: "que se pueda ver en un mapa trazado
+     * las zonas de riesgo... al negocio igualmente" — ver
+     * DeliveryController::index(), prop `riskZones`.
+     */
+    public function test_the_business_deliveries_index_exposes_active_risk_zones_for_the_map(): void
+    {
+        $business = $this->approvedBusiness();
+        $active = $this->squareZone(['blocks_delivery' => true]);
+        $this->squareZone(['is_active' => false]);
+
+        $response = $this->actingAs($business->user)->get(route('business.deliveries.index'));
+
+        $response->assertInertia(fn ($page) => $page
+            ->has('riskZones', 1)
+            ->where('riskZones.0.id', "zone-{$active->id}"));
+    }
+
     public function test_a_delivery_outside_any_zone_is_unaffected(): void
     {
         $business = $this->approvedBusiness();

@@ -276,6 +276,46 @@ class Delivery extends Model
             ->exists();
     }
 
+    /**
+     * Corrige entregas abiertas que se quedaron con un código del largo
+     * viejo (6 dígitos, de antes de reducirlo a 4) — pedido explícito del
+     * usuario ("los códigos ahora son de 4 y no coinciden con la demo de
+     * los motorizados"): `booted()::creating()` solo genera el código al
+     * CREAR la entrega, así que ninguna fila ya existente se corrige sola
+     * con el cambio de validación. Pensado para correrse una sola vez por
+     * SSH (`php artisan tinker --execute="App\Models\Delivery::resyncStaleConfirmationCodes();"`)
+     * tanto en datos semilla como en cualquier entrega real afectada — es
+     * seguro repetirlo, una entrega ya con código de 4 dígitos no se toca.
+     * Nunca toca entregas cerradas (su código ya no sirve para nada).
+     */
+    public static function resyncStaleConfirmationCodes(): int
+    {
+        $fixed = 0;
+
+        self::query()
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->get()
+            ->each(function (self $delivery) use (&$fixed) {
+                $changed = false;
+
+                if (strlen((string) $delivery->pickup_code) !== 4) {
+                    $delivery->pickup_code = self::generateUniqueConfirmationCode();
+                    $changed = true;
+                }
+                if (strlen((string) $delivery->delivery_code) !== 4) {
+                    $delivery->delivery_code = self::generateUniqueConfirmationCode($delivery->pickup_code);
+                    $changed = true;
+                }
+
+                if ($changed) {
+                    $delivery->save();
+                    $fixed++;
+                }
+            });
+
+        return $fixed;
+    }
+
     public function isCancellable(): bool
     {
         return in_array($this->status, self::CANCELLABLE_STATUSES, true);

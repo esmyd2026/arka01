@@ -35,6 +35,19 @@ class DeliveryCooperativeMembershipTest extends TestCase
         return CourierProfile::factory()->create();
     }
 
+    /**
+     * Mismo bug y mismo fix que BusinessProfileTest — una cooperativa de
+     * motorizados tampoco tiene nada que hacer en el Dashboard genérico.
+     */
+    public function test_a_delivery_cooperative_landing_on_dashboard_is_redirected_to_its_profile(): void
+    {
+        $cooperative = $this->approvedCooperative();
+
+        $this->actingAs($cooperative->user)
+            ->get(route('dashboard'))
+            ->assertRedirect(route('delivery-cooperative.profile.edit'));
+    }
+
     public function test_registering_as_a_delivery_cooperative_creates_the_record_and_sets_the_role(): void
     {
         $response = $this->post('/register', [

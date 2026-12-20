@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Country;
 use App\Models\CourierProfile;
 use App\Models\Delivery;
+use App\Models\DeliveryZone;
 use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryIncidentReporter;
 use App\Services\Delivery\DeliveryLifecycle;
@@ -40,13 +41,35 @@ class DeliveryController extends Controller
             ->latest()
             ->paginate(20);
 
+        $country = $business->user->country() ?? Country::default();
+
         return Inertia::render('Business/Deliveries/Index', [
             'deliveries' => $deliveries,
             'branches' => $business->activeBranches()->get(['id', 'name', 'address', 'lat', 'lng']),
             // Moneda del negocio (pedido explícito del usuario: "arka01 debe
             // funcionar en cualquier país") — mismo criterio que
             // Admin\UserProfileController::show(), nunca "$" a mano.
-            'country' => ($business->user->country() ?? Country::default())->publicPayload(),
+            'country' => $country->publicPayload(),
+            // Zonas de riesgo (pedido explícito del usuario: "que se pueda
+            // ver en un mapa trazado las zonas de riesgo... al negocio
+            // igualmente") — para que vea de un vistazo, al crear una
+            // entrega, si el origen/destino cae cerca de una zona que
+            // bloquea o recarga (ver App\Services\Delivery\DeliveryQuoteCalculator,
+            // que ya aplica esta misma regla al cotizar).
+            'riskZones' => DeliveryZone::query()
+                ->where('country_id', $country->id)
+                ->where('is_active', true)
+                ->get(['id', 'polygon', 'risk_level'])
+                ->map(fn (DeliveryZone $zone) => [
+                    'id' => "zone-{$zone->id}",
+                    'polygon' => $zone->polygon,
+                    'color' => match ($zone->risk_level) {
+                        'high' => '#ef4444',
+                        'medium' => '#f97316',
+                        default => '#fbbf24',
+                    },
+                ])
+                ->values(),
         ]);
     }
 
