@@ -23,9 +23,15 @@ class CourierSearch
     public function __construct(private readonly CourierTrustIndexCalculator $trustIndex) {}
 
     /**
+     * `$fleet` es null cuando quien busca no tiene una flota propia de
+     * referencia (ej. el admin reasignando una entrega puntual desde
+     * cualquier motorizado aprobado) — en ese caso se omite el cálculo de
+     * `status` (member/pending/not_invited), que no tiene sentido sin una
+     * flota contra la cual comparar.
+     *
      * @return Collection<int, array>
      */
-    public function search(DeliveryFleet $fleet, string $term, User $viewer): Collection
+    public function search(?DeliveryFleet $fleet, string $term, User $viewer): Collection
     {
         $term = ltrim($term, '@');
         $memberCode = ctype_digit($term) ? (int) $term : null;
@@ -47,8 +53,8 @@ class CourierSearch
             ->limit(10)
             ->get();
 
-        $activeCourierIds = $fleet->activeMembers()->pluck('courier_user_id');
-        $pendingCourierIds = $fleet->invitations()->where('status', 'pending')->pluck('courier_user_id');
+        $activeCourierIds = $fleet?->activeMembers()->pluck('courier_user_id') ?? collect();
+        $pendingCourierIds = $fleet?->invitations()->where('status', 'pending')->pluck('courier_user_id') ?? collect();
 
         $courierIds = $couriers->pluck('user_id');
 

@@ -3,9 +3,11 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\Business;
+use App\Models\CourierProfile;
 use App\Models\Delivery;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -75,5 +77,84 @@ class AdminDeliveryMonitoringTest extends TestCase
             ->get(route('admin.deliveries.index', ['status' => 'delivered']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('deliveries.data', []));
+    }
+
+    /**
+     * Reasignar a mano (pedido explícito del usuario: "el panel admin se
+     * siente corto") — mismo guard que business.deliveries.assign-courier
+     * (ver tests\Feature\Delivery\DeliveryDispatchTest), sin el chequeo de
+     * dueño: cualquier motorizado aprobado y disponible sirve, sin importar
+     * su flota o cooperativa.
+     */
+    public function test_an_admin_can_reassign_a_delivery_still_searching_for_a_courier(): void
+    {
+        Queue::fake();
+
+        $delivery = $this->approvedBusinessWithDelivery();
+        $admin = User::factory()->create(['is_admin' => true]);
+        $chosen = CourierProfile::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('admin.deliveries.reassign', $delivery), ['courier_user_id' => $chosen->user_id])
+            ->assertRedirect();
+
+        $delivery->refresh();
+        $this->assertSame($chosen->user_id, $delivery->courier_user_id);
+        $this->assertSame('searching_courier', $delivery->status);
+    }
+
+    public function test_reassigning_an_unavailable_courier_is_rejected(): void
+    {
+        $delivery = $this->approvedBusinessWithDelivery();
+        $admin = User::factory()->create(['is_admin' => true]);
+        $offline = CourierProfile::factory()->create(['is_available' => false]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.deliveries.reassign', $delivery), ['courier_user_id' => $offline->user_id])
+            ->assertSessionHasErrors('courier_user_id');
+    }
+
+    public function test_a_delivery_no_longer_searching_cannot_be_reassigned(): void
+    {
+        $delivery = $this->approvedBusinessWithDelivery();
+        $delivery->update(['status' => 'delivered']);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $chosen = CourierProfile::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('admin.deliveries.reassign', $delivery), ['courier_user_id' => $chosen->user_id]);
+
+        $this->assertSame('delivered', $delivery->fresh()->status);
+    }
+
+    public function test_a_regular_user_cannot_reassign_or_search_couriers(): void
+    {
+        $delivery = $this->approvedBusinessWithDelivery();
+        $chosen = CourierProfile::factory()->create();
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('admin.deliveries.reassign', $delivery), ['courier_user_id' => $chosen->user_id])
+            ->assertForbidden();
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('admin.deliveries.search-couriers', ['q' => 'x']))
+            ->assertForbidden();
+    }
+
+    /**
+     * Sin restricción de flota (a diferencia de la búsqueda del negocio) —
+     * el admin tiene que poder encontrar a CUALQUIER motorizado aprobado.
+     */
+    public function test_admin_courier_search_is_not_scoped_to_any_fleet(): void
+    {
+        $this->approvedBusinessWithDelivery();
+        $admin = User::factory()->create(['is_admin' => true]);
+        $courier = CourierProfile::factory()->create();
+        $courier->user()->update(['name' => 'Zoilo Buscable']);
+
+        $this->actingAs($admin)
+            ->get(route('admin.deliveries.search-couriers', ['q' => 'Zoilo']))
+            ->assertOk()
+            ->assertJsonFragment(['user_id' => $courier->user_id]);
     }
 }

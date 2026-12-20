@@ -966,7 +966,13 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     // Monitoreo operativo de entregas (vertical Delivery, Fase 9) — solo
     // lectura, mismo criterio que Admin\RideController pero sin borrar.
     Route::get('/entregas', [AdminDeliveryController::class, 'index'])->name('deliveries.index');
+    // Reasignar una entrega trabada a mano (pedido explícito del usuario:
+    // "el panel admin se siente corto") — ver Admin\DeliveryController::reassign().
+    // Tiene que ir ANTES de la ruta con {delivery} de abajo: si no, Laravel
+    // intenta hacer binding de "buscar-motorizados" como si fuera un id.
+    Route::get('/entregas/buscar-motorizados', [AdminDeliveryController::class, 'searchCouriers'])->name('deliveries.search-couriers');
     Route::get('/entregas/{delivery}', [AdminDeliveryController::class, 'show'])->name('deliveries.show');
+    Route::post('/entregas/{delivery}/reasignar', [AdminDeliveryController::class, 'reassign'])->name('deliveries.reassign');
 
     // Billetera de pagos Delivery — overview de toda la plataforma y
     // acciones de liquidación manual (transferencia real ocurrida fuera

@@ -1,9 +1,17 @@
 <script setup>
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
-import { Head } from '@inertiajs/vue3';
+import FleetMap from '@/Components/FleetMap.vue';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
+import TextInput from '@/Components/TextInput.vue';
+import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
+import { Head, router } from '@inertiajs/vue3';
 import { formatCurrency } from '@/Utils/currency';
 
-const props = defineProps({ delivery: { type: Object, required: true } });
+const props = defineProps({
+    delivery: { type: Object, required: true },
+    mapMarkers: { type: Array, required: true },
+});
 
 const INCIDENT_TYPE_LABEL = {
     paquete_danado: 'Paquete dañado',
@@ -25,12 +33,66 @@ const STATUS_LABEL = {
     cancelled: 'Cancelada',
     delivery_failed: 'Entrega fallida',
 };
+
+// Tiempo real (vertical Delivery) — mismo canal y mismos eventos que ya
+// escucha Business/Deliveries/Show.vue, para que el mapa y el estado se
+// actualicen solos sin que el admin tenga que recargar a mano.
+onMounted(() => {
+    window.Echo.private(`delivery.${props.delivery.id}`)
+        .listen('.delivery.status.updated', () => router.reload({ only: ['delivery', 'mapMarkers'] }))
+        .listen('.courier.location.updated', () => router.reload({ only: ['delivery', 'mapMarkers'] }));
+});
+
+onBeforeUnmount(() => {
+    window.Echo.leave(`delivery.${props.delivery.id}`);
+});
+
+// Reasignar a mano (pedido explícito del usuario: "el panel admin se siente
+// corto") — mismo buscador flexible que ya usa el negocio en su propia
+// pantalla de entrega, pero sin restringir a una flota: busca entre TODOS
+// los motorizados aprobados (ver Admin\DeliveryController::searchCouriers()).
+const reassignSearchTerm = ref('');
+const reassignResults = ref([]);
+const reassignSearching = ref(false);
+const reassigningUserId = ref(null);
+let reassignSearchTimeout = null;
+
+async function fetchReassignResults(term) {
+    reassignSearching.value = true;
+    try {
+        const { data } = await window.axios.get(route('admin.deliveries.search-couriers'), { params: { q: term } });
+        reassignResults.value = data.couriers;
+    } finally {
+        reassignSearching.value = false;
+    }
+}
+
+function runReassignSearch() {
+    clearTimeout(reassignSearchTimeout);
+    if (reassignSearchTerm.value.trim().length < 2) {
+        reassignResults.value = [];
+        return;
+    }
+    reassignSearchTimeout = setTimeout(() => fetchReassignResults(reassignSearchTerm.value), 300);
+}
+
+function reassignCourier(courier) {
+    reassigningUserId.value = courier.user_id;
+    router.post(route('admin.deliveries.reassign', props.delivery.id), { courier_user_id: courier.user_id }, {
+        preserveScroll: true,
+        onFinish: () => (reassigningUserId.value = null),
+    });
+}
 </script>
 
 <template>
     <Head :title="`Admin · Entrega a ${delivery.recipient_name}`" />
     <AdminLayout title="Detalle de entrega">
         <div class="py-10"><div class="mx-auto max-w-3xl space-y-6 px-4 sm:px-6">
+            <section class="overflow-hidden rounded-arka bg-arka-card shadow-xl">
+                <FleetMap :markers="mapMarkers" :dark="false" height="280px" />
+            </section>
+
             <section class="rounded-arka bg-arka-card p-6 shadow-xl">
                 <p class="text-xs uppercase text-arka-primary">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
                 <h1 class="mt-1 text-2xl font-bold text-arka-text">{{ delivery.recipient_name }}</h1>
@@ -55,6 +117,63 @@ const STATUS_LABEL = {
                 <p v-if="delivery.return_delivery" class="mt-3 text-sm text-arka-text-muted">
                     Tiene una devolución asociada: {{ delivery.return_delivery.public_id }}.
                 </p>
+            </section>
+
+            <!-- Códigos de confirmación (pedido explícito del usuario: el admin
+                 necesita verlos para resolver disputas — ver App\Models\Delivery::$hidden,
+                 acá ya vienen visibles desde el backend). -->
+            <section class="rounded-arka bg-arka-card p-6 shadow-xl">
+                <h2 class="text-lg font-semibold text-arka-text">Códigos de confirmación</h2>
+                <div class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                    <p><span class="text-arka-text-muted">Recogida (lo dicta el negocio):</span> <span class="font-semibold tracking-widest text-arka-text">{{ delivery.pickup_code }}</span></p>
+                    <p><span class="text-arka-text-muted">Entrega (lo dicta el destinatario):</span> <span class="font-semibold tracking-widest text-arka-text">{{ delivery.delivery_code }}</span></p>
+                </div>
+            </section>
+
+            <!-- Reasignar a mano — solo mientras sigue buscando motorizado. -->
+            <section v-if="delivery.status === 'searching_courier'" class="rounded-arka bg-arka-card p-6 shadow-xl space-y-3">
+                <h2 class="text-lg font-semibold text-arka-text">Reasignar a un motorizado puntual</h2>
+                <p class="text-xs text-arka-text-muted">Busca entre todos los motorizados aprobados, sin importar su flota o cooperativa.</p>
+                <TextInput
+                    class="block w-full"
+                    v-model="reassignSearchTerm"
+                    placeholder="Ej. Juan Pérez, jperez o FMRQWYPF"
+                    @input="runReassignSearch"
+                />
+                <p v-if="reassignSearching" class="text-sm text-arka-text-muted">Buscando…</p>
+                <div v-else-if="reassignResults.length" class="space-y-2">
+                    <div v-for="courier in reassignResults" :key="courier.user_id" class="flex items-center justify-between gap-4 rounded-arka bg-arka-base/30 p-3">
+                        <div class="min-w-0">
+                            <p class="truncate font-medium text-arka-text">{{ courier.name }}</p>
+                            <p class="text-sm text-arka-text-muted">
+                                {{ courier.vehicle_type }}
+                                <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
+                                <span v-if="!courier.is_available" class="text-arka-warning"> · desconectado</span>
+                            </p>
+                            <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
+                        </div>
+                        <PrimaryButton
+                            size="sm"
+                            :disabled="!courier.is_available || reassigningUserId === courier.user_id"
+                            @click="reassignCourier(courier)"
+                        >
+                            {{ reassigningUserId === courier.user_id ? 'Enviando…' : 'Enviar oferta' }}
+                        </PrimaryButton>
+                    </div>
+                </div>
+                <p v-else-if="!reassignSearching && reassignSearchTerm.trim().length >= 2" class="text-sm text-arka-text-muted">
+                    No encontramos ningún motorizado con ese dato.
+                </p>
+            </section>
+
+            <!-- Calificación que dejó el destinatario desde el link público. -->
+            <section v-if="delivery.rating" class="rounded-arka bg-arka-card p-6 shadow-xl">
+                <h2 class="text-lg font-semibold text-arka-text">Calificación del destinatario</h2>
+                <p class="mt-2 text-arka-text">
+                    <span class="text-arka-warning">{{ '★'.repeat(delivery.rating.rating) }}{{ '☆'.repeat(5 - delivery.rating.rating) }}</span>
+                    <span class="ml-2 text-sm text-arka-text-muted">({{ delivery.rating.rating }}/5)</span>
+                </p>
+                <p v-if="delivery.rating.comment" class="mt-2 text-sm text-arka-text-muted">"{{ delivery.rating.comment }}"</p>
             </section>
 
             <section v-if="delivery.courier_wallet_entry || delivery.business_wallet_entry || delivery.payment_method === 'efectivo'" class="rounded-arka bg-arka-card p-6 shadow-xl">

@@ -103,6 +103,14 @@ const showBusinessNav = computed(() => !isAdmin.value && usePage().props.auth.is
 // Cooperativa de motorizados (vertical Delivery, Fase 4) — mismo criterio
 // que showCooperativeNav/showBusinessNav.
 const showDeliveryCooperativeNav = computed(() => !isAdmin.value && usePage().props.auth.isDeliveryCooperativeOwner);
+// Ya aprobados (ver HandleInertiaRequests) — sin esto no se puede decidir si
+// mostrar los módulos reales (Entregas, Flota, Billetera...) en la nav, o
+// nada todavía porque sigue pendiente de aprobación (pedido explícito del
+// usuario: "cuando inicio como negocio no aparece en la interfaz los
+// módulos necesarios" — hoy esos módulos solo viven como tarjetas dentro de
+// Business/Profile.vue y DeliveryCooperative/Profile.vue, nunca en la nav).
+const isBusinessApproved = computed(() => usePage().props.auth.isBusinessApproved === true);
+const isDeliveryCooperativeApproved = computed(() => usePage().props.auth.isDeliveryCooperativeApproved === true);
 // Motorizado (vertical Delivery) — a diferencia de los de arriba, NO es
 // exclusivo: un cliente o un conductor de pasajeros puede tener también
 // perfil de motorizado (decisión ya confirmada por el usuario), por eso no
@@ -180,6 +188,14 @@ const QUICK_LINK_ICONS = {
     'van-trips.index': 'route',
     'van-trips.browse': 'route',
     'survey.show': 'survey',
+    // Negocio y cooperativa de motorizados (vertical Delivery) — ver nota
+    // junto a `businessOnly`/`deliveryCooperativeOnly` más abajo.
+    'business.deliveries.index': 'route',
+    'business.fleet.index': 'drivers',
+    'courier-directory.index': 'directory',
+    'business.wallet': 'bank',
+    'delivery-cooperative.couriers.index': 'drivers',
+    'delivery-cooperative.deliveries.index': 'route',
 };
 const quickLinkIcon = (routeName) => QUICK_LINK_ICONS[routeName] ?? 'settings';
 // `help` (pedido explícito del usuario: ícono "?" contextual en cada módulo,
@@ -298,6 +314,51 @@ const quickLinks = computed(() =>
             label: 'Encuesta',
             help: 'Cuentanos tu experiencia con Arka01 — menos de 2 minutos, sin necesidad de cuenta.',
         },
+        // Negocio (vertical Delivery) — pedido explícito del usuario:
+        // "cuando inicio como negocio no aparece en la interfaz los módulos
+        // necesarios". Antes solo existían como tarjetas dentro de
+        // Business/Profile.vue, nunca en ningún menú — acá quedan a un clic
+        // igual que el resto de roles. Solo una vez aprobado: mientras
+        // sigue pendiente, Business/Profile.vue ya explica por qué no hay
+        // nada que tocar todavía.
+        {
+            route: 'business.deliveries.index',
+            label: 'Entregas',
+            businessOnly: true,
+            help: 'Pida y siga sus envíos. Asigne un motorizado puntual o deje que la búsqueda automática lo encuentre.',
+        },
+        {
+            route: 'business.fleet.index',
+            label: 'Mi flota',
+            businessOnly: true,
+            help: 'Motorizados de confianza invitados a su negocio.',
+        },
+        {
+            route: 'courier-directory.index',
+            label: 'Buscar motorizados',
+            businessOnly: true,
+            help: 'Directorio público de motorizados por confianza y entregas, para cuando nadie de su flota está disponible.',
+        },
+        {
+            route: 'business.wallet',
+            label: 'Billetera',
+            businessOnly: true,
+            help: 'Saldo y movimientos de pagos con sus motorizados.',
+        },
+        // Cooperativa de motorizados (vertical Delivery, Fase 4) — mismo
+        // criterio que businessOnly de arriba.
+        {
+            route: 'delivery-cooperative.couriers.index',
+            label: 'Mis motorizados',
+            deliveryCooperativeOnly: true,
+            help: 'Invite, suspenda o retire motorizados de su cooperativa.',
+        },
+        {
+            route: 'delivery-cooperative.deliveries.index',
+            label: 'Panel de entregas',
+            deliveryCooperativeOnly: true,
+            help: 'Entregas de sus negocios clientes pendientes de asignar, y el estado de cada motorizado.',
+        },
     ].filter(
         (item) =>
             canShowQuickLink(item.route) &&
@@ -305,6 +366,10 @@ const quickLinks = computed(() =>
             (!item.driverOnly || showDriverNav.value) &&
             (!item.cooperativeOnly || showCooperativeNav.value) &&
             (!showCooperativeNav.value || item.cooperativeOnly) &&
+            (!item.businessOnly || (showBusinessNav.value && isBusinessApproved.value)) &&
+            (!showBusinessNav.value || item.businessOnly) &&
+            (!item.deliveryCooperativeOnly || (showDeliveryCooperativeNav.value && isDeliveryCooperativeApproved.value)) &&
+            (!showDeliveryCooperativeNav.value || item.deliveryCooperativeOnly) &&
             (!item.hideIfCommittedClient || canBecomeOrIsDriver.value)
     )
 );
@@ -1473,6 +1538,110 @@ onBeforeUnmount(() => {
                             <span class="text-arka-text">Encuesta</span>
                         </Link>
                         <HelpTip text="Cuentanos tu experiencia con Arka01 — menos de 2 minutos, sin necesidad de cuenta." />
+                    </div>
+
+                    <!-- Negocio (vertical Delivery) — pedido explícito del usuario:
+                         "cuando inicio como negocio no aparece en la interfaz los
+                         módulos necesarios". Mismo contenido que la grilla de
+                         escritorio (quickLinks), escrito a mano porque este cajón
+                         no reutiliza ese array (divergencia que ya existía antes
+                         de esto, ver comentario de `quickLinks` más arriba). Solo
+                         una vez aprobado: mientras sigue pendiente, Business/Profile.vue
+                         ya explica por qué no hay nada que tocar todavía. -->
+                    <div v-if="canShowQuickLink('business.deliveries.index') && showBusinessNav && isBusinessApproved" class="flex items-center gap-1">
+                        <Link
+                            :href="route('business.deliveries.index')"
+                            @click="showingQuickActions = false"
+                            class="flex-1 flex items-center gap-3 px-3 py-3 rounded-arka hover:bg-arka-base min-h-[44px]"
+                        >
+                            <svg class="h-6 w-6 text-arka-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 8 12 3 3 8l9 5 9-5Z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 8v8l9 5 9-5V8M12 13v8" />
+                            </svg>
+                            <span class="text-arka-text">Entregas</span>
+                        </Link>
+                        <HelpTip text="Pida y siga sus envíos. Asigne un motorizado puntual o deje que la búsqueda automática lo encuentre." />
+                    </div>
+
+                    <div v-if="canShowQuickLink('business.fleet.index') && showBusinessNav && isBusinessApproved" class="flex items-center gap-1">
+                        <Link
+                            :href="route('business.fleet.index')"
+                            @click="showingQuickActions = false"
+                            class="flex-1 flex items-center gap-3 px-3 py-3 rounded-arka hover:bg-arka-base min-h-[44px]"
+                        >
+                            <svg class="h-6 w-6 text-arka-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="9" cy="9" r="3" stroke-linecap="round" stroke-linejoin="round" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+                                <circle cx="17" cy="9" r="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.5 13.5c2.4 0 4.5 1.9 5 5" />
+                            </svg>
+                            <span class="text-arka-text">Mi flota</span>
+                        </Link>
+                        <HelpTip text="Motorizados de confianza invitados a su negocio." />
+                    </div>
+
+                    <div v-if="canShowQuickLink('courier-directory.index') && showBusinessNav && isBusinessApproved" class="flex items-center gap-1">
+                        <Link
+                            :href="route('courier-directory.index')"
+                            @click="showingQuickActions = false"
+                            class="flex-1 flex items-center gap-3 px-3 py-3 rounded-arka hover:bg-arka-base min-h-[44px]"
+                        >
+                            <svg class="h-6 w-6 text-arka-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="8.5" stroke-linecap="round" stroke-linejoin="round" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 12h17M12 3.5c2.5 2.3 3.8 5.3 3.8 8.5s-1.3 6.2-3.8 8.5c-2.5-2.3-3.8-5.3-3.8-8.5S9.5 5.8 12 3.5Z" />
+                            </svg>
+                            <span class="text-arka-text">Buscar motorizados</span>
+                        </Link>
+                        <HelpTip text="Directorio público de motorizados por confianza y entregas, para cuando nadie de su flota está disponible." />
+                    </div>
+
+                    <div v-if="canShowQuickLink('business.wallet') && showBusinessNav && isBusinessApproved" class="flex items-center gap-1">
+                        <Link
+                            :href="route('business.wallet')"
+                            @click="showingQuickActions = false"
+                            class="flex-1 flex items-center gap-3 px-3 py-3 rounded-arka hover:bg-arka-base min-h-[44px]"
+                        >
+                            <svg class="h-6 w-6 text-arka-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="6" width="18" height="13" rx="2" stroke-linecap="round" stroke-linejoin="round" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M16 14.5h.01" />
+                            </svg>
+                            <span class="text-arka-text">Billetera</span>
+                        </Link>
+                        <HelpTip text="Saldo y movimientos de pagos con sus motorizados." />
+                    </div>
+
+                    <!-- Cooperativa de motorizados (vertical Delivery, Fase 4) —
+                         mismo criterio que los bloques de negocio de arriba. -->
+                    <div v-if="canShowQuickLink('delivery-cooperative.couriers.index') && showDeliveryCooperativeNav && isDeliveryCooperativeApproved" class="flex items-center gap-1">
+                        <Link
+                            :href="route('delivery-cooperative.couriers.index')"
+                            @click="showingQuickActions = false"
+                            class="flex-1 flex items-center gap-3 px-3 py-3 rounded-arka hover:bg-arka-base min-h-[44px]"
+                        >
+                            <svg class="h-6 w-6 text-arka-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="9" cy="9" r="3" stroke-linecap="round" stroke-linejoin="round" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+                                <circle cx="17" cy="9" r="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.5 13.5c2.4 0 4.5 1.9 5 5" />
+                            </svg>
+                            <span class="text-arka-text">Mis motorizados</span>
+                        </Link>
+                        <HelpTip text="Invite, suspenda o retire motorizados de su cooperativa." />
+                    </div>
+
+                    <div v-if="canShowQuickLink('delivery-cooperative.deliveries.index') && showDeliveryCooperativeNav && isDeliveryCooperativeApproved" class="flex items-center gap-1">
+                        <Link
+                            :href="route('delivery-cooperative.deliveries.index')"
+                            @click="showingQuickActions = false"
+                            class="flex-1 flex items-center gap-3 px-3 py-3 rounded-arka hover:bg-arka-base min-h-[44px]"
+                        >
+                            <svg class="h-6 w-6 text-arka-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 19c2-4 3-6 3-9a5 5 0 0 1 10 0c0 3 1 5 3 9" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19h6M12 6v.01" />
+                            </svg>
+                            <span class="text-arka-text">Panel de entregas</span>
+                        </Link>
+                        <HelpTip text="Entregas de sus negocios clientes pendientes de asignar, y el estado de cada motorizado." />
                     </div>
                 </div>
             </div>

@@ -186,7 +186,13 @@ onBeforeUnmount(() => {
                 <div class="bg-arka-card shadow rounded-arka divide-y divide-arka-border">
                     <Link v-for="delivery in deliveries.data" :key="delivery.id" :href="route('business.deliveries.show', delivery.id)" class="flex items-center justify-between gap-4 p-4 hover:bg-arka-base/30">
                         <div>
-                            <p class="text-arka-text font-medium">{{ delivery.recipient_name }}</p>
+                            <p class="text-arka-text font-medium">
+                                {{ delivery.recipient_name }}
+                                <!-- Pedido de integración (ej. Piqueo): para reconocer de un
+                                     vistazo a qué pedido externo corresponde cada fila, sin
+                                     tener que entrar al detalle. -->
+                                <span v-if="delivery.external_order_number" class="text-xs font-normal text-arka-text-muted">· {{ delivery.external_order_number }}</span>
+                            </p>
                             <p class="text-sm text-arka-text-muted">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</p>
                             <p class="text-xs text-arka-text-muted">{{ delivery.distance_km }} km<span v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</span></p>
                         </div>

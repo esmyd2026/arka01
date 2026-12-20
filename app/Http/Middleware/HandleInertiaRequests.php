@@ -120,6 +120,15 @@ class HandleInertiaRequests extends Middleware
                 // cuenta organizacional exclusiva, mismo criterio que
                 // isBusiness/isCooperative.
                 'isDeliveryCooperativeOwner' => $user?->isDeliveryCooperativeOwner() ?? false,
+                // Si ya puede operar (negocio/cooperativa aprobados) — sin
+                // esto la nav no puede decidir si mostrar los módulos reales
+                // (Entregas, Flota, Billetera...) o el aviso de "pendiente de
+                // aprobación" (pedido explícito del usuario: "cuando inicio
+                // como negocio no aparece en la interfaz los módulos
+                // necesarios" — hoy esos módulos solo viven como tarjetas
+                // dentro de Business/Profile.vue, nunca en la nav).
+                'isBusinessApproved' => $user?->isBusiness() ? $user->business?->status === 'approved' : null,
+                'isDeliveryCooperativeApproved' => $user?->isDeliveryCooperativeOwner() ? $user->deliveryCooperative?->status === 'approved' : null,
                 // Motorizado (vertical Delivery) — CAPACIDAD compatible con
                 // cliente o conductor, decisión ya confirmada por el
                 // usuario (comparar con isBusiness/isCooperative, que sí
