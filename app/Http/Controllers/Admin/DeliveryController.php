@@ -8,6 +8,7 @@ use App\Models\CourierProfile;
 use App\Models\Delivery;
 use App\Services\Delivery\CourierSearch;
 use App\Services\Delivery\DeliveryDispatchAdvancer;
+use App\Services\Delivery\DeliveryStatusBucket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
@@ -28,9 +29,22 @@ class DeliveryController extends Controller
 
     public function index(Request $request): Response
     {
+        // Reporte dividido (pedido explícito del usuario: "las entregas
+        // debería existir un reporte dividido por lo entregado, lo que
+        // está en gestión y las nuevas solicitudes") — reemplaza el filtro
+        // libre de estado por las 4 categorías de DeliveryStatusBucket,
+        // compartidas con negocio/cooperativa/motorizado.
+        $bucket = $request->string('bucket')->toString();
+        if (! DeliveryStatusBucket::isValid($bucket)) {
+            $bucket = DeliveryStatusBucket::NEW;
+        }
+
+        $bucketCounts = collect(DeliveryStatusBucket::STATUSES)
+            ->map(fn (array $statuses) => Delivery::query()->whereIn('status', $statuses)->count());
+
         $deliveries = Delivery::query()
+            ->whereIn('status', DeliveryStatusBucket::statusesFor($bucket))
             ->with(['business:id,name,user_id', 'business.user:id,phone', 'courier:id,name,phone'])
-            ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
             ->when($request->filled('q'), function ($query) use ($request) {
                 $term = $request->string('q');
                 $query->where(function ($query) use ($term) {
@@ -53,7 +67,10 @@ class DeliveryController extends Controller
 
         return Inertia::render('Admin/Deliveries/Index', [
             'deliveries' => $deliveries,
-            'filters' => $request->only(['q', 'status']),
+            'filters' => $request->only(['q', 'bucket']),
+            'bucket' => $bucket,
+            'bucketCounts' => $bucketCounts,
+            'bucketLabels' => DeliveryStatusBucket::LABELS,
         ]);
     }
 

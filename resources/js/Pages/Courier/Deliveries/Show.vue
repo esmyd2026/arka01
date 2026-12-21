@@ -8,6 +8,7 @@ import DangerButton from '@/Components/DangerButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatCurrency } from '@/Utils/currency';
+import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
 
 const props = defineProps({
     delivery: { type: Object, required: true },
@@ -181,11 +182,26 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
 
+                <!-- Calificación del destinatario (pedido explícito del usuario: "las
+                     entregas no me muestras la calificación y el comentario del
+                     cliente") — solo tiene sentido una vez entregada. -->
+                <div v-if="delivery.status === 'delivered'" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">Calificación del destinatario</h3>
+                    <template v-if="delivery.rating">
+                        <p class="text-arka-text">
+                            <span class="text-arka-warning">{{ '★'.repeat(delivery.rating.rating) }}{{ '☆'.repeat(5 - delivery.rating.rating) }}</span>
+                            <span class="ml-2 text-sm text-arka-text-muted">({{ delivery.rating.rating }}/5)</span>
+                        </p>
+                        <p v-if="delivery.rating.comment" class="mt-2 text-sm text-arka-text-muted">"{{ delivery.rating.comment }}"</p>
+                    </template>
+                    <p v-else class="text-sm text-arka-text-muted">El destinatario todavía no calificó esta entrega.</p>
+                </div>
+
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
                     <h3 class="text-lg font-medium text-arka-text mb-3">Historial</h3>
                     <ul class="space-y-2 text-sm">
                         <li v-for="event in delivery.events" :key="event.id" class="flex justify-between">
-                            <span class="text-arka-text">{{ STATUS_LABEL[event.event] ?? event.event }}</span>
+                            <span class="text-arka-text">{{ deliveryEventLabel(event, STATUS_LABEL) }}</span>
                             <span class="text-arka-text-muted">{{ new Date(event.created_at).toLocaleString('es-EC') }}</span>
                         </li>
                     </ul>

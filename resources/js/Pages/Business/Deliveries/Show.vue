@@ -9,8 +9,10 @@ import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
+import UserAvatar from '@/Components/UserAvatar.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 import { formatCurrency } from '@/Utils/currency';
+import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
 
 const props = defineProps({
     delivery: { type: Object, required: true },
@@ -213,10 +215,19 @@ onBeforeUnmount(() => {
                     <div v-else-if="assignResults.length" class="space-y-2">
                         <div v-for="courier in assignResults" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
                             <div class="min-w-0">
-                                <p class="text-arka-text font-medium truncate">{{ courier.name }}</p>
+                                <p class="text-arka-text font-medium truncate flex items-center gap-2">
+                                    {{ courier.name }}
+                                    <!-- Pedido explícito del usuario ("confunde mucho lo de buscar un
+                                         motorizado"): este buscador no se limita a tu flota — ahora
+                                         queda claro si el resultado es de confianza (ya en tu flota)
+                                         o alguien afuera a quien recién le estarías mandando la oferta. -->
+                                    <span v-if="courier.status === 'member'" class="shrink-0 rounded-full bg-arka-primary/15 px-2 py-0.5 text-[11px] font-medium text-arka-primary-bright">De tu flota</span>
+                                    <span v-else-if="courier.status === 'pending'" class="shrink-0 rounded-full bg-arka-warning/15 px-2 py-0.5 text-[11px] font-medium text-arka-warning">Invitación pendiente</span>
+                                    <span v-else class="shrink-0 rounded-full bg-arka-text-muted/15 px-2 py-0.5 text-[11px] font-medium text-arka-text-muted">Fuera de tu flota</span>
+                                </p>
                                 <p class="text-sm text-arka-text-muted">
                                     {{ courier.vehicle_type }}
-                                    <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
+                                    <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entrega{{ courier.deliveries_count === 1 ? '' : 's' }}</span>
                                     <span v-if="!courier.is_available" class="text-arka-warning"> · desconectado</span>
                                 </p>
                                 <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
@@ -280,7 +291,11 @@ onBeforeUnmount(() => {
                     <p v-if="delivery.price != null"><span class="text-arka-text-muted">Costo de envío:</span> <span class="text-arka-text">{{ formatCurrency(delivery.price, country) }}</span></p>
                     <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span></p>
                     <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
-                    <p v-if="delivery.courier"><span class="text-arka-text-muted">Motorizado:</span> <span class="text-arka-text">{{ delivery.courier.full_name }}</span></p>
+                    <div v-if="delivery.courier" class="flex items-center gap-2">
+                        <span class="text-arka-text-muted">Motorizado:</span>
+                        <UserAvatar :user="delivery.courier" size-class="h-6 w-6 text-xs" />
+                        <span class="text-arka-text">{{ delivery.courier.full_name }}</span>
+                    </div>
                     <p v-if="delivery.is_return"><span class="text-arka-warning">Esta es una devolución</span> de la entrega original.</p>
                     <p v-if="delivery.return_delivery">
                         <Link :href="route('business.deliveries.show', delivery.return_delivery.id)" class="text-arka-primary">
@@ -302,11 +317,26 @@ onBeforeUnmount(() => {
                     <img :src="route('business.deliveries.proof-photo', delivery.id)" alt="Evidencia de la entrega" class="max-w-full rounded-arka" />
                 </div>
 
+                <!-- Calificación del destinatario (pedido explícito del usuario: "las
+                     entregas no me muestras la calificación y el comentario del
+                     cliente") — solo tiene sentido una vez entregada. -->
+                <div v-if="delivery.status === 'delivered'" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">Calificación del destinatario</h3>
+                    <template v-if="delivery.rating">
+                        <p class="text-arka-text">
+                            <span class="text-arka-warning">{{ '★'.repeat(delivery.rating.rating) }}{{ '☆'.repeat(5 - delivery.rating.rating) }}</span>
+                            <span class="ml-2 text-sm text-arka-text-muted">({{ delivery.rating.rating }}/5)</span>
+                        </p>
+                        <p v-if="delivery.rating.comment" class="mt-2 text-sm text-arka-text-muted">"{{ delivery.rating.comment }}"</p>
+                    </template>
+                    <p v-else class="text-sm text-arka-text-muted">El destinatario todavía no calificó esta entrega.</p>
+                </div>
+
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
                     <h3 class="text-lg font-medium text-arka-text mb-3">Historial</h3>
                     <ul class="space-y-2 text-sm">
                         <li v-for="event in delivery.events" :key="event.id" class="flex justify-between">
-                            <span class="text-arka-text">{{ STATUS_LABEL[event.event] ?? event.event }}</span>
+                            <span class="text-arka-text">{{ deliveryEventLabel(event, STATUS_LABEL) }}</span>
                             <span class="text-arka-text-muted">{{ new Date(event.created_at).toLocaleString('es-EC') }}</span>
                         </li>
                     </ul>

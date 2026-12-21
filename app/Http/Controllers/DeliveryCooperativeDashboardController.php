@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Delivery;
+use App\Services\Delivery\DeliveryStatusBucket;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -55,6 +56,28 @@ class DeliveryCooperativeDashboardController extends Controller
             ->latest()
             ->get();
 
+        // Reporte dividido (pedido explícito del usuario: "las entregas
+        // debería existir un reporte dividido por lo entregado, lo que
+        // está en gestión y las nuevas solicitudes... en todas [las
+        // pantallas]") — acotado SIEMPRE a `delivery_cooperative_id = mía`,
+        // igual que needsAssignment/pendingAcceptance de arriba: un
+        // motorizado de esta flota puede estar ocupado con una entrega de
+        // OTRO negocio que no pasó por este pool, eso no es asunto de esta
+        // cooperativa.
+        $managing = Delivery::query()
+            ->where('delivery_cooperative_id', $cooperative->id)
+            ->whereIn('status', DeliveryStatusBucket::statusesFor(DeliveryStatusBucket::MANAGING))
+            ->with('business:id,name', 'courier:id,name')
+            ->latest()
+            ->get();
+
+        $delivered = Delivery::query()
+            ->where('delivery_cooperative_id', $cooperative->id)
+            ->whereIn('status', DeliveryStatusBucket::statusesFor(DeliveryStatusBucket::DELIVERED))
+            ->with('business:id,name', 'courier:id,name')
+            ->latest()
+            ->paginate(10, pageName: 'delivered_page');
+
         return Inertia::render('Cooperative/Delivery/Dashboard', [
             'cooperative' => $cooperative,
             'stats' => [
@@ -63,7 +86,11 @@ class DeliveryCooperativeDashboardController extends Controller
                 'busy' => $activeDeliveriesByCourier->count(),
                 'needsAssignment' => $needsAssignment->count(),
                 'pendingAcceptance' => $pendingAcceptance->count(),
+                'managing' => $managing->count(),
+                'delivered' => $delivered->total(),
             ],
+            'managing' => $managing,
+            'delivered' => $delivered,
             'couriers' => $memberships->map(function ($membership) use ($activeDeliveriesByCourier) {
                 $profile = $membership->courier->courierProfile;
                 $activeDelivery = $activeDeliveriesByCourier->get($membership->courier_user_id);

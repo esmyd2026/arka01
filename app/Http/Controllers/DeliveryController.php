@@ -10,6 +10,7 @@ use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryIncidentReporter;
 use App\Services\Delivery\DeliveryLifecycle;
 use App\Services\Delivery\DeliveryQuoteCalculator;
+use App\Services\Delivery\DeliveryStatusBucket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,15 +37,33 @@ class DeliveryController extends Controller
     {
         $business = $request->user()->business()->firstOrFail();
 
+        // Reporte dividido (pedido explícito del usuario: "las entregas
+        // debería existir un reporte dividido por lo entregado, lo que
+        // está en gestión y las nuevas solicitudes") — ver
+        // App\Services\Delivery\DeliveryStatusBucket, compartido con
+        // admin/cooperativa/motorizado.
+        $bucket = $request->string('bucket')->toString();
+        if (! DeliveryStatusBucket::isValid($bucket)) {
+            $bucket = DeliveryStatusBucket::NEW;
+        }
+
+        $bucketCounts = collect(DeliveryStatusBucket::STATUSES)
+            ->map(fn (array $statuses) => $business->deliveries()->whereIn('status', $statuses)->count());
+
         $deliveries = $business->deliveries()
+            ->whereIn('status', DeliveryStatusBucket::statusesFor($bucket))
             ->with('courier', 'branch')
             ->latest()
-            ->paginate(20);
+            ->paginate(20)
+            ->withQueryString();
 
         $country = $business->user->country() ?? Country::default();
 
         return Inertia::render('Business/Deliveries/Index', [
             'deliveries' => $deliveries,
+            'bucket' => $bucket,
+            'bucketCounts' => $bucketCounts,
+            'bucketLabels' => DeliveryStatusBucket::LABELS,
             'branches' => $business->activeBranches()->get(['id', 'name', 'address', 'lat', 'lng']),
             // Moneda del negocio (pedido explícito del usuario: "arka01 debe
             // funcionar en cualquier país") — mismo criterio que
@@ -78,7 +97,10 @@ class DeliveryController extends Controller
         $business = $request->user()->business()->firstOrFail();
         abort_unless($delivery->business_id === $business->id, 403);
 
-        $delivery->load('courier.courierProfile', 'branch', 'events.causedBy', 'incidents.reportedBy', 'returnDelivery', 'businessWalletEntry');
+        // 'rating' (pedido explícito del usuario: "las entregas no me
+        // muestras la calificación y el comentario del cliente") — ver
+        // Business/Deliveries/Show.vue.
+        $delivery->load('courier.courierProfile', 'branch', 'events.causedBy', 'incidents.reportedBy', 'returnDelivery', 'businessWalletEntry', 'rating');
         $delivery->can_request_return = $delivery->canRequestReturn();
         // El negocio es quien opera la caja — necesita ver el código de
         // recogida para dictárselo al motorizado. delivery_code sigue

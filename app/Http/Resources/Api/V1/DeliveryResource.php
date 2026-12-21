@@ -55,6 +55,13 @@ class DeliveryResource extends JsonResource
                 'direction' => $this->courierWalletEntry->direction,
                 'amount' => (float) $this->courierWalletEntry->amount,
             ] : null),
+            // Calificación del destinatario (pedido explícito del usuario:
+            // "las entregas no me muestras la calificación y el comentario
+            // del cliente") — null hasta que se envía desde el link público.
+            'rating' => $this->whenLoaded('rating', fn () => $this->rating ? [
+                'rating' => $this->rating->rating,
+                'comment' => $this->rating->comment,
+            ] : null),
             'is_return' => (bool) $this->is_return,
             'cancellation_reason' => $this->cancellation_reason,
             'failure_reason' => $this->failure_reason,
@@ -73,6 +80,12 @@ class DeliveryResource extends JsonResource
                 'event' => $event->event,
                 'caused_by' => $event->causedBy?->name,
                 'created_at' => $event->created_at,
+                // Pedido explícito del usuario ("mejora esas etiquetas y ese
+                // historial, esos nombres no suenan bien") — hace falta para
+                // distinguir "rechazó" de "no respondió a tiempo" en los
+                // eventos de despacho automático (ver DeliveryEventLabels en
+                // el lado Dart).
+                'meta' => $event->meta,
             ])),
         ];
     }

@@ -175,6 +175,51 @@ class DeliveryDispatchTest extends TestCase
         $this->assertSame($near->user_id, $delivery->courier_user_id);
     }
 
+    /**
+     * Bug real reportado por el usuario ("el negocio le siguió enviando
+     * [la oferta] pero al motorizado no le siguió saliendo"): reenviar la
+     * MISMA entrega al MISMO motorizado (ej. tras perder la primera
+     * ventana de 30s) encola un ExpireDeliveryOffer nuevo sin invalidar el
+     * del intento anterior — los dos apuntan al mismo motorizado, así que
+     * el chequeo de "¿sigue siendo el mismo?" no bastaba para distinguirlos.
+     */
+    public function test_a_stale_expiry_job_does_not_cancel_a_freshly_resent_offer_to_the_same_courier(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $near = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        $this->courierInFleetAt($business, -0.3500, -78.5500);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $staleExpiresAt = $delivery->fresh()->current_offer_expires_at;
+
+        // El negocio reenvía la oferta a mano al mismo motorizado — pisa el
+        // vencimiento con uno nuevo, 5s más tarde.
+        $this->travel(5)->seconds();
+        DeliveryDispatchAdvancer::offerToSpecificCourier($delivery, $near->user_id);
+        $freshExpiresAt = $delivery->fresh()->current_offer_expires_at;
+        $this->assertFalse($staleExpiresAt->equalTo($freshExpiresAt));
+
+        // El job del PRIMER intento corre con el vencimiento viejo — no debe
+        // tocar la oferta fresca que ya está vigente.
+        DeliveryDispatchAdvancer::advanceOrExpire($delivery->id, $near->user_id, 'timeout', $staleExpiresAt);
+
+        $delivery->refresh();
+        $this->assertSame('searching_courier', $delivery->status);
+        $this->assertSame($near->user_id, $delivery->courier_user_id);
+        $this->assertTrue($delivery->current_offer_expires_at->equalTo($freshExpiresAt));
+
+        // El job del SEGUNDO intento (el de verdad vigente) sí debe
+        // expirarla — una oferta puntual no tiene a quién más ofrecérsela.
+        DeliveryDispatchAdvancer::advanceOrExpire($delivery->id, $near->user_id, 'timeout', $freshExpiresAt);
+
+        $delivery->refresh();
+        $this->assertNull($delivery->courier_user_id);
+        $this->assertNotNull($delivery->pool_exhausted_at);
+    }
+
     public function test_with_no_eligible_couriers_the_delivery_stays_open_for_manual_claim(): void
     {
         Queue::fake();

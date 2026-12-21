@@ -162,10 +162,22 @@ class DeliveryDispatchAdvancer
      *                                               la entrega ya avanzó desde que se encoló este chequeo
      *                                               (protege contra una carrera entre el Job y una respuesta real).
      * @param  string  $reason  "timeout" (ExpireDeliveryOffer) o "rejected" (CourierDeliveryController::rejectOffer()).
+     * @param  \Illuminate\Support\Carbon|null  $expectedExpiresAt  bug real reportado por el usuario ("el negocio le
+     *                                               siguió enviando [la oferta] pero al motorizado no le siguió saliendo"):
+     *                                               si el negocio reasigna la MISMA entrega al MISMO motorizado más de una
+     *                                               vez (ej. reenviar la oferta a mano tras un rechazo), cada intento
+     *                                               encola su propio ExpireDeliveryOffer con el mismo $expectedCurrentCourierId
+     *                                               — sin este chequeo, el job del intento VIEJO (su ventana de 30s vence
+     *                                               antes) expiraba la oferta fresca que recién se había reenviado, porque
+     *                                               "¿sigue siendo el mismo motorizado?" daba que sí. Comparando también
+     *                                               contra el vencimiento que tenía la entrega CUANDO SE ENCOLÓ este job
+     *                                               puntual, un reenvío más nuevo (que ya pisó ese vencimiento) deja al job
+     *                                               viejo sin nada que hacer — el job del reenvío nuevo es el que de verdad
+     *                                               va a expirarlo, en su propio momento.
      */
-    public static function advanceOrExpire(int $deliveryId, ?int $expectedCurrentCourierId = null, string $reason = 'timeout'): void
+    public static function advanceOrExpire(int $deliveryId, ?int $expectedCurrentCourierId = null, string $reason = 'timeout', $expectedExpiresAt = null): void
     {
-        DB::transaction(function () use ($deliveryId, $expectedCurrentCourierId, $reason) {
+        DB::transaction(function () use ($deliveryId, $expectedCurrentCourierId, $reason, $expectedExpiresAt) {
             $delivery = Delivery::query()->lockForUpdate()->with('deliveryFleet.business.user')->find($deliveryId);
 
             if (! $delivery || $delivery->status !== 'searching_courier' || $delivery->courier_user_id === null) {
@@ -173,6 +185,12 @@ class DeliveryDispatchAdvancer
             }
 
             if ($expectedCurrentCourierId !== null && $delivery->courier_user_id !== $expectedCurrentCourierId) {
+                return;
+            }
+
+            if ($expectedExpiresAt !== null
+                && $delivery->current_offer_expires_at !== null
+                && ! $delivery->current_offer_expires_at->equalTo($expectedExpiresAt)) {
                 return;
             }
 
@@ -229,6 +247,16 @@ class DeliveryDispatchAdvancer
             'current_offer_expires_at' => $expiresAt,
         ]);
 
+        // La columna es un `timestamp` SQL (sin microsegundos) — el objeto
+        // Carbon de arriba sí los tiene en memoria. Si se le pasara ese
+        // mismo objeto al job de abajo, su comparación en advanceOrExpire()
+        // nunca daría igual contra el valor que se vuelve a leer de la base
+        // (ya truncado), y el chequeo anti-carrera de un reenvío (ver esa
+        // función) rechazaría CUALQUIER expiración, no solo las de un
+        // reenvío viejo. Releer de la base ahora iguala la precisión de los
+        // dos lados de esa comparación.
+        $expiresAt = $delivery->refresh()->current_offer_expires_at;
+
         $delivery->events()->create([
             'event' => 'offered',
             'caused_by_user_id' => null,
@@ -247,6 +275,6 @@ class DeliveryDispatchAdvancer
             broadcast(new DeliveryCooperativeUpdated($delivery, 'offered'));
         }
 
-        ExpireDeliveryOffer::dispatch($delivery->id, $courierId)->delay($expiresAt);
+        ExpireDeliveryOffer::dispatch($delivery->id, $courierId, $expiresAt)->delay($expiresAt);
     }
 }

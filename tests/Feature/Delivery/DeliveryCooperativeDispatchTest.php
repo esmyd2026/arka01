@@ -145,6 +145,57 @@ class DeliveryCooperativeDispatchTest extends TestCase
             ->has('needsAssignment', 1));
     }
 
+    /**
+     * Reporte dividido (pedido explícito del usuario: "las entregas
+     * debería existir un reporte dividido por lo entregado, lo que está en
+     * gestión y las nuevas solicitudes... en todas [las pantallas]").
+     */
+    public function test_the_cooperative_dashboard_reports_managing_and_delivered_buckets(): void
+    {
+        Queue::fake();
+        $cooperative = $this->approvedCooperative('Cooperativa Norte');
+        $courier = $this->courierInCooperative($cooperative, -0.1810, -78.4680);
+
+        // Cada entrega de una business DISTINTA — openDelivery() busca la
+        // primera entrega de la business por id, no la última creada, así
+        // que reusar la misma business para varias entregas en un mismo
+        // test mezclaría las filas entre sí.
+        $managingBusiness = $this->approvedBusiness();
+        $managingBusiness->update(['delivery_cooperative_id' => $cooperative->id]);
+        $managingDelivery = $this->openDelivery($managingBusiness);
+        $managingDelivery->forceFill([
+            'delivery_cooperative_id' => $cooperative->id,
+            'courier_user_id' => $courier->user_id,
+            'status' => 'in_transit',
+        ])->save();
+
+        $deliveredBusiness = $this->approvedBusiness();
+        $deliveredBusiness->update(['delivery_cooperative_id' => $cooperative->id]);
+        $deliveredDelivery = $this->openDelivery($deliveredBusiness);
+        $deliveredDelivery->forceFill([
+            'delivery_cooperative_id' => $cooperative->id,
+            'courier_user_id' => $courier->user_id,
+            'status' => 'delivered',
+        ])->save();
+
+        // De otra cooperativa — no debe contarse acá.
+        $otherCooperative = $this->approvedCooperative('Cooperativa Sur');
+        $otherBusiness = $this->approvedBusiness();
+        $otherBusiness->update(['delivery_cooperative_id' => $otherCooperative->id]);
+        $otherDelivery = $this->openDelivery($otherBusiness);
+        $otherDelivery->forceFill(['delivery_cooperative_id' => $otherCooperative->id, 'status' => 'delivered'])->save();
+
+        $response = $this->actingAs($cooperative->user)->get(route('delivery-cooperative.deliveries.index'));
+
+        $response->assertOk()->assertInertia(fn ($page) => $page
+            ->where('stats.managing', 1)
+            ->where('stats.delivered', 1)
+            ->has('managing', 1)
+            ->where('managing.0.id', $managingDelivery->id)
+            ->has('delivered.data', 1)
+            ->where('delivered.data.0.id', $deliveredDelivery->id));
+    }
+
     public function test_the_cooperative_can_manually_assign_an_unassigned_delivery_to_its_own_courier(): void
     {
         Queue::fake();

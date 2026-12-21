@@ -7,6 +7,7 @@ import TextInput from '@/Components/TextInput.vue';
 import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
 import { Head, router } from '@inertiajs/vue3';
 import { formatCurrency } from '@/Utils/currency';
+import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
 
 const props = defineProps({
     delivery: { type: Object, required: true },
@@ -147,7 +148,7 @@ function reassignCourier(courier) {
                             <p class="truncate font-medium text-arka-text">{{ courier.name }}</p>
                             <p class="text-sm text-arka-text-muted">
                                 {{ courier.vehicle_type }}
-                                <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
+                                <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entrega{{ courier.deliveries_count === 1 ? '' : 's' }}</span>
                                 <span v-if="!courier.is_available" class="text-arka-warning"> · desconectado</span>
                             </p>
                             <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
@@ -166,14 +167,24 @@ function reassignCourier(courier) {
                 </p>
             </section>
 
-            <!-- Calificación que dejó el destinatario desde el link público. -->
-            <section v-if="delivery.rating" class="rounded-arka bg-arka-card p-6 shadow-xl">
+            <!-- Calificación que dejó el destinatario desde el link público — pedido
+                 explícito del usuario: "las entregas no me muestras la calificación y
+                 el comentario del cliente". Siempre visible (no solo si hay
+                 calificación) para que quede claro que la sección existe y no se ve
+                 "rota" en una entrega que el destinatario todavía no calificó — mismo
+                 criterio que "Problemas reportados" de abajo. -->
+            <section class="rounded-arka bg-arka-card p-6 shadow-xl">
                 <h2 class="text-lg font-semibold text-arka-text">Calificación del destinatario</h2>
-                <p class="mt-2 text-arka-text">
-                    <span class="text-arka-warning">{{ '★'.repeat(delivery.rating.rating) }}{{ '☆'.repeat(5 - delivery.rating.rating) }}</span>
-                    <span class="ml-2 text-sm text-arka-text-muted">({{ delivery.rating.rating }}/5)</span>
+                <template v-if="delivery.rating">
+                    <p class="mt-2 text-arka-text">
+                        <span class="text-arka-warning">{{ '★'.repeat(delivery.rating.rating) }}{{ '☆'.repeat(5 - delivery.rating.rating) }}</span>
+                        <span class="ml-2 text-sm text-arka-text-muted">({{ delivery.rating.rating }}/5)</span>
+                    </p>
+                    <p v-if="delivery.rating.comment" class="mt-2 text-sm text-arka-text-muted">"{{ delivery.rating.comment }}"</p>
+                </template>
+                <p v-else class="mt-2 text-sm text-arka-text-muted">
+                    {{ delivery.status === 'delivered' ? 'El destinatario todavía no calificó esta entrega.' : 'Se podrá calificar una vez entregada.' }}
                 </p>
-                <p v-if="delivery.rating.comment" class="mt-2 text-sm text-arka-text-muted">"{{ delivery.rating.comment }}"</p>
             </section>
 
             <section v-if="delivery.courier_wallet_entry || delivery.business_wallet_entry || delivery.payment_method === 'efectivo'" class="rounded-arka bg-arka-card p-6 shadow-xl">
@@ -209,7 +220,7 @@ function reassignCourier(courier) {
                 <h2 class="text-lg font-semibold text-arka-text">Historial</h2>
                 <ul class="mt-3 space-y-2 text-sm">
                     <li v-for="event in delivery.events" :key="event.id" class="flex justify-between">
-                        <span class="text-arka-text">{{ STATUS_LABEL[event.event] ?? event.event }} <span v-if="event.caused_by" class="text-arka-text-muted">— {{ event.caused_by.name }}</span></span>
+                        <span class="text-arka-text">{{ deliveryEventLabel(event, STATUS_LABEL) }} <span v-if="event.caused_by" class="text-arka-text-muted">— {{ event.caused_by.name }}</span></span>
                         <span class="text-arka-text-muted">{{ new Date(event.created_at).toLocaleString('es-EC') }}</span>
                     </li>
                 </ul>

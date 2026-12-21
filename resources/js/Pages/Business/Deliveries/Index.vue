@@ -10,6 +10,7 @@ import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
 import AddressAutocomplete from '@/Components/AddressAutocomplete.vue';
 import FleetMap from '@/Components/FleetMap.vue';
+import UserAvatar from '@/Components/UserAvatar.vue';
 import { formatCurrency } from '@/Utils/currency';
 
 const props = defineProps({
@@ -17,7 +18,14 @@ const props = defineProps({
     branches: { type: Array, required: true },
     country: { type: Object, required: true },
     riskZones: { type: Array, default: () => [] },
+    bucket: { type: String, required: true },
+    bucketCounts: { type: Object, required: true },
+    bucketLabels: { type: Object, required: true },
 });
+
+function goToBucket(bucket) {
+    router.get(route('business.deliveries.index'), { bucket }, { preserveState: true, replace: true });
+}
 
 const STATUS_LABEL = {
     created: 'Creada',
@@ -204,6 +212,22 @@ onBeforeUnmount(() => {
                     </div>
                 </form>
 
+                <!-- Reporte dividido (pedido explícito del usuario: "las entregas
+                     debería existir un reporte dividido por lo entregado, lo que
+                     está en gestión y las nuevas solicitudes"). -->
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        v-for="(label, key) in bucketLabels"
+                        :key="key"
+                        type="button"
+                        class="rounded-full px-4 py-2 text-sm font-medium transition"
+                        :class="bucket === key ? 'bg-arka-primary text-white' : 'bg-arka-card text-arka-text-muted hover:text-arka-text'"
+                        @click="goToBucket(key)"
+                    >
+                        {{ label }} <span class="ml-1 opacity-80">({{ bucketCounts[key] ?? 0 }})</span>
+                    </button>
+                </div>
+
                 <div class="bg-arka-card shadow rounded-arka divide-y divide-arka-border">
                     <Link v-for="delivery in deliveries.data" :key="delivery.id" :href="route('business.deliveries.show', delivery.id)" class="flex items-center justify-between gap-4 p-4 hover:bg-arka-base/30">
                         <div>
@@ -217,7 +241,13 @@ onBeforeUnmount(() => {
                             <p class="text-sm text-arka-text-muted">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</p>
                             <p class="text-xs text-arka-text-muted">{{ delivery.distance_km }} km<span v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</span></p>
                         </div>
-                        <span class="text-sm text-arka-text-muted">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <template v-if="delivery.courier">
+                                <UserAvatar :user="delivery.courier" size-class="h-7 w-7 text-xs" />
+                                <span class="text-sm text-arka-text-muted">{{ delivery.courier.name }}</span>
+                            </template>
+                            <span class="text-sm text-arka-text-muted">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</span>
+                        </div>
                     </Link>
                     <p v-if="!deliveries.data.length" class="p-8 text-center text-sm text-arka-text-muted">Todavía no tiene entregas.</p>
                 </div>

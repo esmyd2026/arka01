@@ -64,9 +64,24 @@ class CourierDeliveryController extends Controller
             ->latest()
             ->get();
 
+        // Reporte dividido (pedido explícito del usuario: "las entregas
+        // debería existir un reporte dividido por lo entregado, lo que
+        // está en gestión y las nuevas solicitudes... hasta en la del
+        // motorizado en la app") — las últimas, no todo el histórico, para
+        // no mandar una respuesta cada vez más pesada con el tiempo (mismo
+        // criterio simple que $available/$assigned, sin paginar).
+        $delivered = Delivery::query()
+            ->where('courier_user_id', $courierId)
+            ->where('status', 'delivered')
+            ->with('business', 'branch')
+            ->latest()
+            ->limit(30)
+            ->get();
+
         return response()->json([
             'available' => DeliveryResource::collection($available),
             'assigned' => DeliveryResource::collection($assigned),
+            'delivered' => DeliveryResource::collection($delivered),
         ]);
     }
 
@@ -74,7 +89,9 @@ class CourierDeliveryController extends Controller
     {
         $this->assertVisible($request, $delivery);
 
-        $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry');
+        // 'rating' (pedido explícito del usuario: "las entregas no me
+        // muestras la calificación y el comentario del cliente").
+        $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry', 'rating');
 
         return response()->json(['delivery' => new DeliveryResource($delivery)]);
     }

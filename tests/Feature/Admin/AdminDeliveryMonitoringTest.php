@@ -63,20 +63,36 @@ class AdminDeliveryMonitoringTest extends TestCase
         $this->assertDatabaseHas('delivery_events', ['delivery_id' => $delivery->id, 'event' => 'created']);
     }
 
-    public function test_admin_can_filter_deliveries_by_status(): void
+    /**
+     * Reporte dividido (pedido explícito del usuario: "las entregas debería
+     * existir un reporte dividido por lo entregado, lo que está en gestión
+     * y las nuevas solicitudes") — reemplaza el viejo filtro libre de
+     * estado por las 4 categorías de DeliveryStatusBucket.
+     */
+    public function test_admin_can_filter_deliveries_by_bucket(): void
     {
         $delivery = $this->approvedBusinessWithDelivery();
         $admin = User::factory()->create(['is_admin' => true]);
 
         $this->actingAs($admin)
-            ->get(route('admin.deliveries.index', ['status' => 'searching_courier']))
+            ->get(route('admin.deliveries.index', ['bucket' => 'new']))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('deliveries.data.0.id', $delivery->id));
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('deliveries.data.0.id', $delivery->id)
+                ->where('bucket', 'new')
+                ->where('bucketCounts.new', 1)
+                ->where('bucketCounts.delivered', 0));
 
         $this->actingAs($admin)
-            ->get(route('admin.deliveries.index', ['status' => 'delivered']))
+            ->get(route('admin.deliveries.index', ['bucket' => 'delivered']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('deliveries.data', []));
+
+        // Un valor inválido no rompe la pantalla — cae al bucket por defecto.
+        $this->actingAs($admin)
+            ->get(route('admin.deliveries.index', ['bucket' => 'algo-inventado']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('bucket', 'new'));
     }
 
     /**

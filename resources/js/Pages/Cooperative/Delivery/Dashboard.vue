@@ -14,10 +14,25 @@ const props = defineProps({
     couriers: { type: Array, required: true },
     needsAssignment: { type: Array, required: true },
     pendingAcceptance: { type: Array, required: true },
+    // Reporte dividido (pedido explícito del usuario: "las entregas debería
+    // existir un reporte dividido por lo entregado, lo que está en gestión
+    // y las nuevas solicitudes... en todas [las pantallas]") — "nuevas
+    // solicitudes" ya vivía acá repartida en needsAssignment/pendingAcceptance,
+    // solo faltaban estas dos.
+    managing: { type: Array, required: true },
+    delivered: { type: Object, required: true },
 });
 
 const STATUS_COLOR = { available: '#19B982', busy: '#f59e0b', offline: '#94a3b8' };
 const STATUS_LABEL = { available: 'Disponible', busy: 'En una entrega', offline: 'Desconectado' };
+const DELIVERY_STATUS_LABEL = {
+    courier_assigned: 'Motorizado asignado',
+    to_pickup: 'En camino a recoger',
+    arrived_pickup: 'Llegó a recoger',
+    picked_up: 'Paquete recogido',
+    in_transit: 'En camino al destino',
+    arrived_destination: 'Llegó al destino',
+};
 
 const selectedCourier = reactive({});
 const assigning = reactive({});
@@ -52,7 +67,7 @@ let poller = null;
 let channel = null;
 
 function refresh() {
-    router.reload({ only: ['stats', 'couriers', 'needsAssignment', 'pendingAcceptance'] });
+    router.reload({ only: ['stats', 'couriers', 'needsAssignment', 'pendingAcceptance', 'managing', 'delivered'] });
 }
 
 onMounted(() => {
@@ -80,7 +95,7 @@ onBeforeUnmount(() => {
 
         <div class="py-8">
             <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
                     <div class="p-4 bg-arka-card shadow rounded-arka text-center">
                         <p class="text-2xl font-bold text-arka-text">{{ stats.couriers }}</p>
                         <p class="text-xs text-arka-text-muted">Motorizados</p>
@@ -100,6 +115,15 @@ onBeforeUnmount(() => {
                     <div class="p-4 bg-arka-card shadow rounded-arka text-center">
                         <p class="text-2xl font-bold text-arka-danger">{{ stats.needsAssignment }}</p>
                         <p class="text-xs text-arka-text-muted">Sin asignar</p>
+                    </div>
+                    <!-- Reporte dividido (pedido explícito del usuario). -->
+                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
+                        <p class="text-2xl font-bold text-arka-text">{{ stats.managing }}</p>
+                        <p class="text-xs text-arka-text-muted">En gestión</p>
+                    </div>
+                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
+                        <p class="text-2xl font-bold text-arka-primary">{{ stats.delivered }}</p>
+                        <p class="text-xs text-arka-text-muted">Entregadas</p>
                     </div>
                 </div>
 
@@ -139,6 +163,40 @@ onBeforeUnmount(() => {
                             <span class="text-arka-text-muted">Ofrecida a {{ delivery.courier?.name }}</span>
                         </li>
                     </ul>
+                </div>
+
+                <!-- En gestión: entregas de este pool que ya tienen un
+                     motorizado trabajando en ellas (pedido explícito del
+                     usuario). -->
+                <div v-if="managing.length" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">En gestión</h3>
+                    <ul class="space-y-2 text-sm">
+                        <li v-for="delivery in managing" :key="delivery.id" class="flex justify-between gap-3">
+                            <span class="text-arka-text">{{ delivery.business?.name }} — {{ delivery.recipient_name }}</span>
+                            <span class="text-arka-text-muted text-right shrink-0">
+                                {{ delivery.courier?.name ?? '—' }} · {{ DELIVERY_STATUS_LABEL[delivery.status] ?? delivery.status }}
+                            </span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Entregadas (pedido explícito del usuario: "un reporte
+                     dividido por lo entregado, lo que está en gestión y las
+                     nuevas solicitudes"). -->
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">Entregadas</h3>
+                    <p v-if="!delivered.data.length" class="text-sm text-arka-text-muted">Todavía no hay entregas completadas por tu pool.</p>
+                    <ul v-else class="space-y-2 text-sm">
+                        <li v-for="delivery in delivered.data" :key="delivery.id" class="flex justify-between gap-3">
+                            <span class="text-arka-text">{{ delivery.business?.name }} — {{ delivery.recipient_name }}</span>
+                            <span class="text-arka-text-muted shrink-0">{{ delivery.courier?.name ?? '—' }}</span>
+                        </li>
+                    </ul>
+                    <div class="mt-3 flex justify-between text-sm">
+                        <button v-if="delivered.prev_page_url" type="button" class="text-arka-primary" @click="router.get(delivered.prev_page_url, {}, { preserveState: true })">← Anterior</button>
+                        <span v-else />
+                        <button v-if="delivered.next_page_url" type="button" class="text-arka-primary" @click="router.get(delivered.next_page_url, {}, { preserveState: true })">Siguiente →</button>
+                    </div>
                 </div>
 
                 <!-- Roster de la flota. -->

@@ -56,6 +56,18 @@ class CourierDeliveryController extends Controller
                 ->with('business', 'branch')
                 ->latest()
                 ->get(),
+            // Reporte dividido (pedido explícito del usuario: "las entregas
+            // debería existir un reporte dividido por lo entregado, lo que
+            // está en gestión y las nuevas solicitudes... en todas [las
+            // pantallas]... hasta en la del motorizado en la app") — el
+            // historial de entregadas no existía en ningún lado para el
+            // motorizado, ni web ni Flutter.
+            'delivered' => Delivery::query()
+                ->where('courier_user_id', $courierId)
+                ->where('status', 'delivered')
+                ->with('business', 'branch')
+                ->latest()
+                ->paginate(10, pageName: 'delivered_page'),
         ]);
     }
 
@@ -63,7 +75,10 @@ class CourierDeliveryController extends Controller
     {
         $this->assertVisible($request, $delivery);
 
-        $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry');
+        // 'rating' (pedido explícito del usuario: "las entregas no me
+        // muestras la calificación y el comentario del cliente") — el
+        // motorizado también quiere ver cómo lo calificó el destinatario.
+        $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry', 'rating');
         // Billetera de pagos Delivery: el select "¿cómo se cobró?" solo
         // tiene sentido mostrarlo si el negocio está en modo pago
         // periódico (ver DeliveryLifecycle::recordWalletEntries()).
