@@ -188,8 +188,8 @@ function removePoint(form, index) {
                             <details class="mt-3">
                                 <summary class="cursor-pointer text-xs text-arka-text-muted">Ajustar puntos a mano (opcional)</summary>
                                 <div v-for="(point, index) in createForm.polygon" :key="index" class="mt-2 flex items-center gap-2">
-                                    <TextInput type="number" step="0.0000001" placeholder="Latitud" class="block w-full" v-model="point.lat" required />
-                                    <TextInput type="number" step="0.0000001" placeholder="Longitud" class="block w-full" v-model="point.lng" required />
+                                    <TextInput type="number" step="0.0000001" placeholder="Latitud" class="block w-full" v-model="point.lat" />
+                                    <TextInput type="number" step="0.0000001" placeholder="Longitud" class="block w-full" v-model="point.lng" />
                                     <DangerButton type="button" :disabled="createForm.polygon.length <= 3" @click="removePoint(createForm, index)">×</DangerButton>
                                 </div>
                                 <SecondaryButton type="button" class="mt-2" @click="addPoint(createForm)">Agregar punto</SecondaryButton>
@@ -270,8 +270,8 @@ function removePoint(form, index) {
                                 <details class="mt-3">
                                     <summary class="cursor-pointer text-xs text-arka-text-muted">Ajustar puntos a mano (opcional)</summary>
                                     <div v-for="(point, index) in editForm.polygon" :key="index" class="mt-2 flex items-center gap-2">
-                                        <TextInput type="number" step="0.0000001" placeholder="Latitud" class="block w-full" v-model="point.lat" required />
-                                        <TextInput type="number" step="0.0000001" placeholder="Longitud" class="block w-full" v-model="point.lng" required />
+                                        <TextInput type="number" step="0.0000001" placeholder="Latitud" class="block w-full" v-model="point.lat" />
+                                        <TextInput type="number" step="0.0000001" placeholder="Longitud" class="block w-full" v-model="point.lng" />
                                         <DangerButton type="button" :disabled="editForm.polygon.length <= 3" @click="removePoint(editForm, index)">×</DangerButton>
                                     </div>
                                     <SecondaryButton type="button" class="mt-2" @click="addPoint(editForm)">Agregar punto</SecondaryButton>
