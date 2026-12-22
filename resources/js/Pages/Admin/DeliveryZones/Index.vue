@@ -28,6 +28,23 @@ const zoneOverlays = computed(() => props.zones
     .filter((zone) => zone.is_active && zone.polygon.length >= 3)
     .map((zone) => ({ id: `zone-${zone.id}`, polygon: zone.polygon, color: RISK_COLOR[zone.risk_level] ?? '#ef4444' })));
 
+// Centro reactivo del editor de polígono según la ciudad elegida arriba
+// (pedido explícito del usuario: "coloco país y ciudad y el mapa sigue
+// estando en Quito") — si no hay ciudad seleccionada, cae al mismo default
+// que ya trae PolygonMapEditor.vue (Quito).
+const DEFAULT_CENTER = { lat: -0.1807, lng: -78.4678 };
+
+function centerForCity(cityId) {
+    const city = props.cities.find((c) => c.id === cityId);
+    if (city?.lat != null && city?.lng != null) {
+        return { lat: Number(city.lat), lng: Number(city.lng) };
+    }
+    return DEFAULT_CENTER;
+}
+
+const createCenter = computed(() => centerForCity(createForm.city_id));
+const editCenter = computed(() => centerForCity(editForm.city_id));
+
 function emptyForm() {
     return {
         country_id: '',
@@ -165,7 +182,7 @@ function removePoint(form, index) {
 
                         <div>
                             <InputLabel value="Polígono de la zona" />
-                            <PolygonMapEditor v-model="createForm.polygon" class="mt-1" />
+                            <PolygonMapEditor v-model="createForm.polygon" :center="createCenter" class="mt-1" />
                             <InputError class="mt-1" :message="createForm.errors.polygon" />
 
                             <details class="mt-3">
@@ -247,7 +264,7 @@ function removePoint(form, index) {
 
                             <div>
                                 <InputLabel value="Polígono de la zona" />
-                                <PolygonMapEditor v-model="editForm.polygon" class="mt-1" />
+                                <PolygonMapEditor v-model="editForm.polygon" :center="editCenter" class="mt-1" />
                                 <InputError class="mt-1" :message="editForm.errors.polygon" />
 
                                 <details class="mt-3">

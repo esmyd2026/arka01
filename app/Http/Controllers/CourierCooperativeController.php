@@ -74,4 +74,11 @@ class CourierCooperativeController extends Controller
 
         return back()->with('status', 'Salió de la cooperativa.');
     }
+
+    public function toggleRequests(Request $request, DeliveryCooperativeMembership $membership): RedirectResponse
+    {
+        $this->membershipManager->toggleRequests($membership, $request->user());
+
+        return back();
+    }
 }

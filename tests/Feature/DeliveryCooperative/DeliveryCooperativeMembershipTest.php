@@ -238,6 +238,47 @@ class DeliveryCooperativeMembershipTest extends TestCase
         $this->assertDatabaseHas('delivery_cooperative_memberships', ['id' => $membership->id, 'status' => 'removed']);
     }
 
+    /**
+     * Pedido explícito del usuario: "un motorizado puede pertenecer a
+     * varias cooperativas... si pone las de una, le va a llegar solo las de
+     * una" — calco de test_a_courier_can_leave_a_fleet_and_toggle_its_own_requests
+     * (negocios), ahora para cooperativas.
+     */
+    public function test_a_courier_can_toggle_requests_from_a_specific_cooperative_without_leaving_it(): void
+    {
+        $cooperative = $this->approvedCooperative();
+        $courier = $this->courier();
+
+        $this->actingAs($cooperative->user)->post(route('delivery-cooperative.couriers.invite'), ['invite_code' => $courier->invite_code]);
+        $membership = DeliveryCooperativeMembership::query()->where('courier_user_id', $courier->user_id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.cooperatives.accept', $membership));
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.cooperatives.toggle-requests', $membership))
+            ->assertRedirect();
+        $this->assertDatabaseHas('delivery_cooperative_memberships', ['id' => $membership->id, 'requests_disabled' => true]);
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.cooperatives.toggle-requests', $membership))
+            ->assertRedirect();
+        $this->assertDatabaseHas('delivery_cooperative_memberships', ['id' => $membership->id, 'requests_disabled' => false]);
+    }
+
+    public function test_a_stranger_cannot_toggle_someone_elses_cooperative_membership(): void
+    {
+        $cooperative = $this->approvedCooperative();
+        $courier = $this->courier();
+        $this->actingAs($cooperative->user)->post(route('delivery-cooperative.couriers.invite'), ['invite_code' => $courier->invite_code]);
+        $membership = DeliveryCooperativeMembership::query()->where('courier_user_id', $courier->user_id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.cooperatives.accept', $membership));
+
+        $stranger = User::factory()->create();
+
+        $this->actingAs($stranger)
+            ->post(route('courier.cooperatives.toggle-requests', $membership))
+            ->assertForbidden();
+    }
+
     public function test_a_courier_who_is_also_a_driver_can_still_join_a_delivery_cooperative(): void
     {
         $cooperative = $this->approvedCooperative();

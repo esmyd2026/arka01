@@ -203,7 +203,18 @@ onBeforeUnmount(() => {
 
                     <div>
                         <InputLabel value="Qué estás enviando (opcional)" />
-                        <TextInput class="mt-1 block w-full" v-model="form.package_description" placeholder="Ej: 2 hamburguesas y una Coca-Cola" />
+                        <!-- Pedido explícito del usuario: "tiene que ser un text area...
+                             que tenga bastante longitud, porque puede ir toda la
+                             descripción del pedido" — un campo de una sola línea se
+                             quedaba corto para un pedido con varios ítems. -->
+                        <textarea
+                            v-model="form.package_description"
+                            rows="4"
+                            maxlength="2000"
+                            placeholder="Ej: 2 hamburguesas, una Coca-Cola grande, sin cebolla en una de las hamburguesas…"
+                            class="mt-1 block w-full rounded-arka border-arka-text-muted/30 bg-arka-card text-arka-text shadow-sm placeholder:text-arka-text-muted focus:border-arka-primary focus:ring-arka-primary"
+                        ></textarea>
+                        <InputError class="mt-1" :message="form.errors.package_description" />
                     </div>
 
                     <div class="flex gap-2">

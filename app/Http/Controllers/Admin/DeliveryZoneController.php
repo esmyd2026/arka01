@@ -24,7 +24,11 @@ class DeliveryZoneController extends Controller
         return Inertia::render('Admin/DeliveryZones/Index', [
             'zones' => DeliveryZone::query()->with('country', 'city')->orderBy('country_id')->orderBy('name')->get(),
             'countries' => Country::active()->values(),
-            'cities' => City::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            // lat/lng (pedido explícito del usuario: "si selecciono arriba
+            // la ciudad... el mapa se pueda establecer en esas
+            // coordenadas") — antes solo iba el nombre y el mapa del
+            // editor se quedaba siempre en su centro por defecto.
+            'cities' => City::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'lat', 'lng']),
         ]);
     }
 

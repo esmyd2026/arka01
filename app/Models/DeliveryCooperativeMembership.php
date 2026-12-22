@@ -21,12 +21,14 @@ class DeliveryCooperativeMembership extends Model
         'courier_user_id',
         'invited_by_user_id',
         'status',
+        'requests_disabled',
         'responded_at',
         'suspended_at',
         'ended_at',
     ];
 
     protected $casts = [
+        'requests_disabled' => 'boolean',
         'responded_at' => 'datetime',
         'suspended_at' => 'datetime',
         'ended_at' => 'datetime',

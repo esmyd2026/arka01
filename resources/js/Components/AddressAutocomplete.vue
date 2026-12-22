@@ -366,37 +366,41 @@ onBeforeUnmount(() => {
 
         <!-- Lugares ya usados antes (pedido explícito del usuario) — solo
              antes de escribir nada, como "lugares recientes". -->
+        <!-- Bug real reportado por el usuario ("se ven las cosas como encima de
+             otras y no se nota muy bien"): sin línea divisoria entre ítems, una
+             dirección larga que ocupa 2 líneas quedaba pegada a la siguiente, sin
+             ningún espacio que marque dónde termina una y empieza otra. -->
         <ul
             v-if="showFavorites"
-            class="absolute z-[1500] mt-1 hidden w-full max-h-56 overflow-y-auto rounded-arka border shadow-lg py-1 sm:block"
-            :class="light || flat ? 'border-arka-ink/10 bg-white' : 'border-arka-border bg-arka-card'"
+            class="absolute z-[1500] mt-1 hidden w-full max-h-56 overflow-y-auto rounded-arka border shadow-lg py-1 divide-y sm:block"
+            :class="light || flat ? 'border-arka-ink/10 bg-white divide-arka-ink/10' : 'border-arka-border bg-arka-card divide-arka-border'"
         >
             <li v-for="place in favorites" :key="place.address">
                 <button
                     type="button"
-                    class="w-full px-3 py-2 text-start text-sm flex items-center gap-2"
+                    class="w-full px-3 py-2.5 text-start text-sm flex items-start gap-2"
                     :class="light || flat ? 'text-arka-ink hover:bg-arka-cream' : 'text-arka-text hover:bg-arka-base'"
                     @click="selectFavorite(place)"
                 >
                     <span class="text-arka-primary-bright shrink-0">★</span>
-                    <span class="truncate">{{ place.address }}</span>
+                    <span class="line-clamp-2 leading-snug">{{ place.address }}</span>
                 </button>
             </li>
         </ul>
 
         <ul
             v-else-if="showSuggestions"
-            class="absolute z-[1500] mt-1 hidden w-full max-h-56 overflow-y-auto rounded-arka border shadow-lg py-1 sm:block"
-            :class="light || flat ? 'border-arka-ink/10 bg-white' : 'border-arka-border bg-arka-card'"
+            class="absolute z-[1500] mt-1 hidden w-full max-h-56 overflow-y-auto rounded-arka border shadow-lg py-1 divide-y sm:block"
+            :class="light || flat ? 'border-arka-ink/10 bg-white divide-arka-ink/10' : 'border-arka-border bg-arka-card divide-arka-border'"
         >
             <li v-for="suggestion in suggestions" :key="suggestion.placePrediction.placeId">
                 <button
                     type="button"
-                    class="w-full px-3 py-2 text-start text-sm"
+                    class="w-full px-3 py-2.5 text-start text-sm"
                     :class="light || flat ? 'text-arka-ink hover:bg-arka-cream' : 'text-arka-text hover:bg-arka-base'"
                     @click="selectSuggestion(suggestion)"
                 >
-                    {{ suggestion.placePrediction.text.text }}
+                    <span class="line-clamp-2 leading-snug">{{ suggestion.placePrediction.text.text }}</span>
                 </button>
             </li>
         </ul>

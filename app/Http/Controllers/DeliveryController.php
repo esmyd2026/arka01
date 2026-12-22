@@ -128,7 +128,7 @@ class DeliveryController extends Controller
             'destination_address' => ['nullable', 'string', 'max:255'],
             'recipient_name' => ['required', 'string', 'max:150'],
             'recipient_phone' => ['nullable', 'string', 'max:30'],
-            'package_description' => ['nullable', 'string', 'max:255'],
+            'package_description' => ['nullable', 'string', 'max:2000'],
             'package_weight_kg' => ['nullable', 'numeric', 'min:0'],
         ]);
 

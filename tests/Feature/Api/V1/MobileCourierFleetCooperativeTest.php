@@ -159,6 +159,69 @@ class MobileCourierFleetCooperativeTest extends TestCase
             ->assertJsonPath('active_memberships.0.cooperative_name', 'Cooperativa Veloz');
     }
 
+    /** Pedido explícito del usuario: "que vea también asimismo los reportes". */
+    public function test_the_courier_sees_a_delivery_count_per_cooperative(): void
+    {
+        $business = $this->approvedBusiness();
+        $cooperative = DeliveryCooperative::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Cooperativa Veloz']);
+        $cooperative->forceFill(['status' => 'approved'])->save();
+        $courier = CourierProfile::factory()->create();
+
+        app(DeliveryCooperativeMembershipManager::class)->invite($cooperative, $courier->user_id, $cooperative->user_id);
+        $membership = $cooperative->memberships()->where('courier_user_id', $courier->user_id)->firstOrFail();
+        $membership->update(['status' => 'accepted', 'responded_at' => now()]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+        $delivery = app(DeliveryLifecycle::class)->create([
+            'business_id' => $business->id,
+            'delivery_fleet_id' => $business->primaryDeliveryFleet()->id,
+            'origin_lat' => -0.1807, 'origin_lng' => -78.4678,
+            'destination_lat' => -0.2100, 'destination_lng' => -78.5000,
+            'recipient_name' => 'Juan Pérez',
+            'distance_km' => $quote['distance_km'],
+            'rate_per_km_snapshot' => $quote['rate_per_km'],
+            'price' => $quote['total_price'],
+        ], $business->user);
+        $delivery->forceFill([
+            'courier_user_id' => $courier->user_id,
+            'delivery_cooperative_id' => $cooperative->id,
+            'status' => 'delivered',
+        ])->save();
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->tokenFor($courier->user))
+            ->getJson('/api/v1/courier/cooperatives');
+
+        $response->assertOk()->assertJsonPath('active_memberships.0.deliveries_count', 1);
+    }
+
+    /**
+     * Pedido explícito del usuario: "un motorizado puede pertenecer a
+     * varias cooperativas... si pone las de una, le va a llegar solo las de
+     * una" — desde la app Flutter.
+     */
+    public function test_the_courier_can_toggle_requests_from_a_cooperative(): void
+    {
+        $cooperative = DeliveryCooperative::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Cooperativa Veloz']);
+        $cooperative->forceFill(['status' => 'approved'])->save();
+        $courier = CourierProfile::factory()->create();
+
+        app(DeliveryCooperativeMembershipManager::class)->invite($cooperative, $courier->user_id, $cooperative->user_id);
+        $membership = $cooperative->memberships()->where('courier_user_id', $courier->user_id)->firstOrFail();
+        $membership->update(['status' => 'accepted', 'responded_at' => now()]);
+
+        $token = $this->tokenFor($courier->user);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson("/api/v1/courier/cooperatives/memberships/{$membership->id}/toggle-requests")
+            ->assertOk();
+        $this->assertTrue($membership->fresh()->requests_disabled);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson("/api/v1/courier/cooperatives/memberships/{$membership->id}/toggle-requests")
+            ->assertOk();
+        $this->assertFalse($membership->fresh()->requests_disabled);
+    }
+
     public function test_it_requires_a_token(): void
     {
         $this->getJson('/api/v1/courier/fleets')->assertUnauthorized();

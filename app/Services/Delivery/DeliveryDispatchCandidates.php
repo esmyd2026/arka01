@@ -65,6 +65,11 @@ class DeliveryDispatchCandidates
         ?float $packageWeightKg = null,
     ): array {
         $courierIds = $cooperative->activeMemberships()
+            // Pedido explícito del usuario: "un motorizado puede pertenecer
+            // a varias cooperativas... si pone las de una, le va a llegar
+            // solo las de una" — mismo criterio que fleetMembers() de abajo
+            // (requests_disabled), acá replicado para cooperativas.
+            ->where('requests_disabled', false)
             ->with('courier.courierProfile')
             ->get()
             ->pluck('courier')

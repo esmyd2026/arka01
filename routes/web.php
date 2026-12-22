@@ -430,6 +430,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/motorizado/cooperativas/{membership}/aceptar', [CourierCooperativeController::class, 'accept'])->name('courier.cooperatives.accept');
     Route::post('/motorizado/cooperativas/{membership}/rechazar', [CourierCooperativeController::class, 'reject'])->name('courier.cooperatives.reject');
     Route::post('/motorizado/cooperativas/{membership}/salir', [CourierCooperativeController::class, 'leave'])->name('courier.cooperatives.leave');
+    Route::post('/motorizado/cooperativas/{membership}/pausar-solicitudes', [CourierCooperativeController::class, 'toggleRequests'])->name('courier.cooperatives.toggle-requests');
 
     // Entregas del lado del motorizado (vertical Delivery, Fase 5) —
     // reclamar una disponible de cualquier flota propia, y avanzar sus

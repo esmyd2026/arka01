@@ -214,6 +214,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('/courier/cooperatives/memberships/{membership}/accept', [CourierCooperativeController::class, 'accept'])->name('courier.cooperatives.memberships.accept');
         Route::post('/courier/cooperatives/memberships/{membership}/reject', [CourierCooperativeController::class, 'reject'])->name('courier.cooperatives.memberships.reject');
         Route::post('/courier/cooperatives/memberships/{membership}/leave', [CourierCooperativeController::class, 'leave'])->name('courier.cooperatives.memberships.leave');
+        Route::post('/courier/cooperatives/memberships/{membership}/toggle-requests', [CourierCooperativeController::class, 'toggleRequests'])->name('courier.cooperatives.memberships.toggle-requests');
 
         // Directorio de conductores (sección 3.4) — a diferencia del perfil
         // público puntual, este sí se deja atrás de un token (listar a

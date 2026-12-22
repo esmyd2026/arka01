@@ -39,6 +39,13 @@ async function leave(membership) {
     if (! (await confirmDialog(`¿Salir de ${membership.delivery_cooperative?.name}?`, { danger: true }))) return;
     router.post(route('courier.cooperatives.leave', membership.id));
 }
+
+// Pausar/reanudar ofertas de ESTA cooperativa puntual sin salir de ella —
+// pedido explícito del usuario: "un motorizado puede pertenecer a varias
+// cooperativas... si pone las de una, le va a llegar solo las de una".
+function toggleRequests(membership) {
+    router.post(route('courier.cooperatives.toggle-requests', membership.id));
+}
 </script>
 
 <template>
@@ -70,8 +77,14 @@ async function leave(membership) {
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">
                     <h3 class="text-lg font-medium text-arka-text">Cooperativas activas</h3>
                     <div v-for="membership in activeMemberships" :key="membership.id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
-                        <p class="text-arka-text font-medium">{{ membership.delivery_cooperative?.name }}</p>
-                        <DangerButton @click="leave(membership)">Salir</DangerButton>
+                        <div>
+                            <p class="text-arka-text font-medium">{{ membership.delivery_cooperative?.name }}</p>
+                            <p v-if="membership.requests_disabled" class="text-sm text-arka-warning">Solicitudes pausadas</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <SecondaryButton @click="toggleRequests(membership)">{{ membership.requests_disabled ? 'Reanudar' : 'Pausar' }}</SecondaryButton>
+                            <DangerButton @click="leave(membership)">Salir</DangerButton>
+                        </div>
                     </div>
                     <p v-if="!activeMemberships.length" class="text-sm text-arka-text-muted">Todavía no forma parte de ninguna cooperativa.</p>
                 </div>

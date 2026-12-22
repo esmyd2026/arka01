@@ -87,6 +87,19 @@ class DeliveryCooperativeMembershipManager
         $membership->update(['status' => 'removed', 'ended_at' => now()]);
     }
 
+    /**
+     * Pausar/reanudar ofertas de ESTA cooperativa puntual sin salir de ella
+     * — pedido explícito del usuario ("un motorizado puede pertenecer a
+     * varias cooperativas... si pone las de una, le va a llegar solo las de
+     * una"). Calco exacto de DeliveryFleetInvitationManager::toggleRequests().
+     */
+    public function toggleRequests(DeliveryCooperativeMembership $membership, User $actingUser): void
+    {
+        abort_unless($membership->courier_user_id === $actingUser->id, 403);
+
+        $membership->update(['requests_disabled' => ! $membership->requests_disabled]);
+    }
+
     public function suspend(DeliveryCooperativeMembership $membership): void
     {
         $membership->forceFill(['status' => 'suspended', 'suspended_at' => now()])->save();

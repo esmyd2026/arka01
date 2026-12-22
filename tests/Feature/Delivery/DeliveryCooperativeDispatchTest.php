@@ -104,6 +104,36 @@ class DeliveryCooperativeDispatchTest extends TestCase
         $this->assertNotSame($courierInOther->user_id, $delivery->courier_user_id);
     }
 
+    /**
+     * Pedido explícito del usuario: "un motorizado puede pertenecer a
+     * varias cooperativas... si pone las de una, le va a llegar solo las de
+     * una" — un motorizado que pausó las ofertas de ESTA cooperativa no
+     * debe recibir nada de su pool, aunque siga siendo miembro activo.
+     */
+    public function test_a_courier_who_paused_requests_from_a_cooperative_is_not_offered_its_deliveries(): void
+    {
+        Queue::fake();
+        $business = $this->approvedBusiness();
+        $cooperative = $this->approvedCooperative('Cooperativa Norte');
+        $paused = $this->courierInCooperative($cooperative, -0.1810, -78.4680);
+        $available = $this->courierInCooperative($cooperative, -0.1811, -78.4681);
+
+        DeliveryCooperativeMembership::query()
+            ->where('courier_user_id', $paused->user_id)
+            ->update(['requests_disabled' => true]);
+
+        $business->update(['delivery_cooperative_id' => $cooperative->id]);
+
+        $delivery = $this->openDelivery($business);
+        $delivery->forceFill(['pool_exhausted_at' => now()])->save();
+
+        $this->actingAs($business->user)
+            ->post(route('business.deliveries.expand-search', $delivery), ['pool' => 'cooperative'])
+            ->assertRedirect();
+
+        $this->assertSame($available->user_id, $delivery->fresh()->courier_user_id);
+    }
+
     public function test_the_business_can_choose_and_clear_a_cooperative(): void
     {
         $business = $this->approvedBusiness();
