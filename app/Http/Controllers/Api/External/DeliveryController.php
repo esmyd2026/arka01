@@ -80,7 +80,18 @@ class DeliveryController extends Controller
             'destination_lng' => ['required', 'numeric', 'between:-180,180'],
             'destination_address' => ['nullable', 'string', 'max:255'],
             'recipient_name' => ['required', 'string', 'max:150'],
+            // Siempre quien RECIBE en la puerta — si el pedido es "para
+            // otra persona" (alguien pide y paga por WhatsApp, pero
+            // entrega a un tercero), acá va el teléfono de ese tercero,
+            // nunca el de quien escribió. Es con quien el motorizado
+            // coordina al llegar.
             'recipient_phone' => ['nullable', 'string', 'max:30'],
+            // Respaldo cuando el destinatario no contesta — típicamente
+            // quien hizo y pagó el pedido (pedido explícito de un
+            // integrador externo: "que el motorizado tenga a quién llamar
+            // si el destinatario no responde").
+            'secondary_contact_name' => ['nullable', 'string', 'max:150'],
+            'secondary_contact_phone' => ['nullable', 'string', 'max:30'],
             'package_description' => ['nullable', 'string', 'max:2000'],
             'package_weight_kg' => ['nullable', 'numeric', 'min:0'],
             // Lo que vale el PEDIDO (comida/productos) — informativo, nunca

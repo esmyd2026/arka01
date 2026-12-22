@@ -104,6 +104,10 @@ function reassignCourier(courier) {
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
                     <p><span class="text-arka-text-muted">Precio:</span> <span class="text-arka-text">{{ delivery.price != null ? formatCurrency(delivery.price, delivery.country) : '—' }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
+                    <p v-if="delivery.secondary_contact_phone">
+                        <span class="text-arka-text-muted">Contacto secundario:</span>
+                        <span class="text-arka-text">{{ delivery.secondary_contact_name || 'Quien hizo el pedido' }} · {{ delivery.secondary_contact_phone }}</span>
+                    </p>
                     <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado al negocio' }}</span></p>
                 </div>
                 <div class="mt-4 grid gap-3 text-sm sm:grid-cols-2">

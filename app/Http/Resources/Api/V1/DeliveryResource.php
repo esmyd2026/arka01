@@ -37,6 +37,14 @@ class DeliveryResource extends JsonResource
             'destination_address' => $this->destination_address,
             'recipient_name' => $this->recipient_name,
             'recipient_phone' => $this->recipient_phone,
+            // Respaldo cuando el destinatario no contesta — típicamente
+            // quien hizo y pagó el pedido en un pedido "para otra persona"
+            // (pedido de un integrador externo). Antes este Resource no
+            // mandaba ni siquiera `notes` a la app del motorizado — se
+            // armaba y se guardaba, pero nunca llegaba al Dart.
+            'secondary_contact_name' => $this->secondary_contact_name,
+            'secondary_contact_phone' => $this->secondary_contact_phone,
+            'notes' => $this->notes,
             'package_description' => $this->package_description,
             'package_weight_kg' => $this->package_weight_kg !== null ? (float) $this->package_weight_kg : null,
             'distance_km' => $this->distance_km !== null ? (float) $this->distance_km : null,

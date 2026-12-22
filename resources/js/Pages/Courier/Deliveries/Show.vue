@@ -128,6 +128,10 @@ onBeforeUnmount(() => {
                     <p><span class="text-arka-text-muted">Recoger en:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Entregar en:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
+                    <p v-if="delivery.secondary_contact_phone">
+                        <span class="text-arka-text-muted">Si no contesta, llamar a:</span>
+                        <span class="text-arka-text">{{ delivery.secondary_contact_name || 'Quien hizo el pedido' }} · {{ delivery.secondary_contact_phone }}</span>
+                    </p>
                     <p v-if="delivery.package_description"><span class="text-arka-text-muted">Paquete:</span> <span class="text-arka-text">{{ delivery.package_description }}</span></p>
                     <div v-if="delivery.order_items?.length">
                         <span class="text-arka-text-muted">Pedido:</span>

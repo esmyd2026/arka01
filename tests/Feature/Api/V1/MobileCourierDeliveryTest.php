@@ -99,6 +99,45 @@ class MobileCourierDeliveryTest extends TestCase
     }
 
     /**
+     * Pedido de un integrador externo (dpikeos): antes `notes` se guardaba
+     * pero DeliveryResource nunca lo mandaba a la app del motorizado (solo
+     * llegaba al lado web) — y el contacto secundario (respaldo cuando el
+     * destinatario no contesta, en un pedido "para otra persona") tiene que
+     * llegar también.
+     */
+    public function test_the_courier_sees_notes_and_the_secondary_contact(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+
+        app(DeliveryLifecycle::class)->create([
+            'business_id' => $business->id,
+            'delivery_fleet_id' => $business->primaryDeliveryFleet()->id,
+            'origin_lat' => -0.1807,
+            'origin_lng' => -78.4678,
+            'destination_lat' => -0.2100,
+            'destination_lng' => -78.5000,
+            'recipient_name' => 'Juan Pérez',
+            'recipient_phone' => '0991111111',
+            'secondary_contact_name' => 'María (hizo el pedido)',
+            'secondary_contact_phone' => '0992222222',
+            'notes' => 'Tocar el timbre dos veces',
+            'distance_km' => $quote['distance_km'],
+            'rate_per_km_snapshot' => $quote['rate_per_km'],
+            'price' => $quote['total_price'],
+        ], $business->user);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->tokenFor($courier->user))
+            ->getJson('/api/v1/courier/deliveries');
+
+        $response->assertOk();
+        $this->assertSame('Tocar el timbre dos veces', $response->json('available.0.notes'));
+        $this->assertSame('María (hizo el pedido)', $response->json('available.0.secondary_contact_name'));
+        $this->assertSame('0992222222', $response->json('available.0.secondary_contact_phone'));
+    }
+
+    /**
      * Pedido explícito del usuario: "el motorizado... tiene un tiempo" — el
      * cronómetro de la oferta (`current_offer_expires_at`) tiene que llegar
      * a la app, y la oferta puntual NUNCA debe aparecer duplicada (antes

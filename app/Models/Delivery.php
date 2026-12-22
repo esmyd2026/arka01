@@ -69,6 +69,8 @@ class Delivery extends Model
         'destination_address',
         'recipient_name',
         'recipient_phone',
+        'secondary_contact_name',
+        'secondary_contact_phone',
         'package_description',
         'package_weight_kg',
         'distance_km',

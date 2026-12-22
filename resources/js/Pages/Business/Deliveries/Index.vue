@@ -52,6 +52,8 @@ const form = useForm({
     destination_address: '',
     recipient_name: '',
     recipient_phone: '',
+    secondary_contact_name: '',
+    secondary_contact_phone: '',
     package_description: '',
 });
 
@@ -198,6 +200,20 @@ onBeforeUnmount(() => {
                         <div>
                             <InputLabel value="Teléfono del destinatario (opcional)" />
                             <TextInput class="mt-1 block w-full" v-model="form.recipient_phone" />
+                        </div>
+                    </div>
+
+                    <!-- Si el pedido es para otra persona (ej. un regalo) y quien
+                         recibe no contesta, el motorizado necesita a quién más
+                         llamar — pedido de un integrador externo (dpikeos). -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <InputLabel value="Contacto secundario (opcional)" />
+                            <TextInput class="mt-1 block w-full" placeholder="Quien hizo el pedido" v-model="form.secondary_contact_name" />
+                        </div>
+                        <div>
+                            <InputLabel value="Teléfono del contacto secundario" />
+                            <TextInput class="mt-1 block w-full" v-model="form.secondary_contact_phone" />
                         </div>
                     </div>
 

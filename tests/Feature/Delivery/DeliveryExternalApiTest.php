@@ -152,6 +152,35 @@ class DeliveryExternalApiTest extends TestCase
         $this->assertCount(2, $delivery->order_items);
     }
 
+    /**
+     * Pedido de un integrador externo (dpikeos, bot de pedidos por
+     * WhatsApp): cuando el pedido es "para otra persona", recipient_phone
+     * debe seguir siendo de quien recibe (con quien el motorizado
+     * coordina), y secondary_contact_phone queda de respaldo (típicamente
+     * quien hizo y pagó el pedido) para cuando el destinatario no contesta.
+     */
+    public function test_a_valid_key_can_create_a_delivery_with_a_secondary_contact(): void
+    {
+        [, $plainTextKey] = $this->approvedBusinessWithKey();
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'recipient_phone' => '0991111111',
+                'secondary_contact_name' => 'María (hizo el pedido)',
+                'secondary_contact_phone' => '0992222222',
+            ])
+            ->assertCreated();
+
+        $response->assertJsonPath('secondary_contact_name', 'María (hizo el pedido)');
+        $response->assertJsonPath('secondary_contact_phone', '0992222222');
+
+        $delivery = Delivery::query()->where('public_id', $response->json('public_id'))->firstOrFail();
+        $this->assertSame('0991111111', $delivery->recipient_phone);
+        $this->assertSame('María (hizo el pedido)', $delivery->secondary_contact_name);
+        $this->assertSame('0992222222', $delivery->secondary_contact_phone);
+    }
+
     public function test_showing_a_delivery_includes_a_tracking_url(): void
     {
         [, $plainTextKey] = $this->approvedBusinessWithKey();

@@ -218,9 +218,20 @@ components:
         recipient_name:
           type: string
           maxLength: 150
+          description: Siempre quien RECIBE en la puerta. Si el pedido es "para otra persona" (alguien pide y paga, pero entrega a un tercero), acá va el nombre de ese tercero — no el de quien hizo el pedido.
         recipient_phone:
           type: string
           nullable: true
+          description: Teléfono de quien RECIBE — es con quien el motorizado coordina al llegar. Si el pedido es "para otra persona", use acá el teléfono real del destinatario (no el de quien pidió y pagó) — use `secondary_contact_phone` para ese otro contacto.
+        secondary_contact_name:
+          type: string
+          nullable: true
+          maxLength: 150
+          description: Contacto de respaldo si el destinatario no responde — típicamente quien hizo y pagó el pedido en un pedido "para otra persona". Opcional.
+        secondary_contact_phone:
+          type: string
+          nullable: true
+          maxLength: 30
         package_description:
           type: string
           nullable: true
@@ -304,6 +315,15 @@ components:
           nullable: true
         recipient_name:
           type: string
+        recipient_phone:
+          type: string
+          nullable: true
+        secondary_contact_name:
+          type: string
+          nullable: true
+        secondary_contact_phone:
+          type: string
+          nullable: true
         external_order_number:
           type: string
           nullable: true
