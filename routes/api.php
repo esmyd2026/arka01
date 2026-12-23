@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\External\DeliveryController as ExternalDeliveryController;
+use App\Http\Controllers\Api\External\DeliveryFleetController as ExternalDeliveryFleetController;
 use App\Http\Controllers\Api\External\DeliveryQuoteController as ExternalDeliveryQuoteController;
 use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -381,6 +382,11 @@ Route::prefix('external/v1')->name('api.external.')->middleware(['business_api_k
     Route::get('/deliveries/{delivery:public_id}', [ExternalDeliveryController::class, 'show'])->name('deliveries.show');
     Route::post('/deliveries/{delivery:public_id}/cancel', [ExternalDeliveryController::class, 'cancel'])->name('deliveries.cancel');
     Route::post('/quotes', [ExternalDeliveryQuoteController::class, 'store'])->name('quotes.store');
+    // Pedido de un integrador externo: "saber quiénes van a manejar su
+    // pedido y poder decidir si es una cooperativa o un motorizado en su
+    // flota" — ver DeliveryFleetController y los campos nuevos de
+    // POST /deliveries (assign_courier_user_id / dispatch_pool).
+    Route::get('/fleet', [ExternalDeliveryFleetController::class, 'index'])->name('fleet.index');
 });
 
 // Webhook entrante de WhatsApp Cloud API (pedido explícito del usuario): sin

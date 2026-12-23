@@ -11,6 +11,12 @@ info:
     puede configurar webhooks salientes (`/negocio/webhooks`) para recibir
     un aviso cada vez que una de sus entregas cambia de estado, en vez de
     tener que consultar la API a cada rato.
+
+    Por defecto el despacho es automático (flota propia → el negocio decide
+    ampliar a cooperativa/público desde el panel web si se agota) — para
+    integraciones que necesitan elegir de antemano, `GET /fleet` muestra
+    quién está disponible y `POST /deliveries` acepta `assign_courier_user_id`
+    o `dispatch_pool: "cooperative"` para dirigir la entrega directamente.
   version: "1.0.0"
 servers:
   - url: https://{host}/api/external/v1
@@ -65,11 +71,68 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: El negocio todavía no está aprobado para operar, o el origen/destino cae en una zona que bloquea entregas.
+          description: El negocio todavía no está aprobado para operar.
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: >
+            Datos inválidos, o la entrega no se puede crear tal como se pidió. Claves de `errors` a revisar:
+            `destination_lat`/`origin_lat` (origen o destino cae en una zona que bloquea entregas),
+            `distance_km` (supera la distancia máxima configurada — "fuera de alcance"),
+            `assign_courier_user_id` (ese motorizado no pertenece a la flota o no está disponible),
+            `dispatch_pool` (pidió `cooperative` pero el negocio no tiene una configurada).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorBody"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+  /fleet:
+    get:
+      summary: Consultar quiénes pueden manejar un pedido — flota propia y cooperativa de respaldo
+      description: >
+        Pensado para decidir ANTES de crear la entrega (pedido explícito de
+        un integrador externo: "saber quiénes son los que van a manejar su
+        pedido y poder decidir si es una cooperativa o un motorizado en su
+        flota"). `fleet_couriers` solo lista motorizados aprobados y no
+        pausados de la flota propia del negocio — para usar uno puntual, se
+        manda su `courier_user_id` como `assign_courier_user_id` en
+        `POST /deliveries`. No expone el roster de la cooperativa (es de
+        ella, no del negocio) — solo confirma si hay una configurada, para
+        poder mandar `dispatch_pool: "cooperative"`.
+      operationId: getFleet
+      tags: [Flota]
+      responses:
+        "200":
+          description: Flota propia disponible y cooperativa de respaldo configurada (si hay).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fleet_couriers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        courier_user_id:
+                          type: integer
+                        name:
+                          type: string
+                        phone:
+                          type: string
+                          nullable: true
+                        is_available:
+                          type: boolean
+                  cooperative:
+                    type: object
+                    nullable: true
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /deliveries/{public_id}:
     parameters:
@@ -141,9 +204,15 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: El negocio todavía no está aprobado, o el origen/destino cae en una zona que bloquea entregas.
+          description: El negocio todavía no está aprobado para operar.
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: >
+            Claves de `errors` a revisar: `destination_lat`/`origin_lat` (origen o destino cae en una zona que
+            bloquea entregas), `distance_km` (supera la distancia máxima configurada — "fuera de alcance").
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorBody"
 
 components:
   securitySchemes:
@@ -174,20 +243,23 @@ components:
       content:
         application/json:
           schema:
-            type: object
-            properties:
-              message:
-                type: string
-              errors:
-                type: object
-                additionalProperties:
-                  type: array
-                  items:
-                    type: string
+            $ref: "#/components/schemas/ValidationErrorBody"
     TooManyRequests:
       description: Más de 60 solicitudes por minuto para este negocio — reintente más adelante.
 
   schemas:
+    ValidationErrorBody:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+
     CreateDeliveryRequest:
       type: object
       required: [destination_lat, destination_lng, recipient_name]
@@ -272,6 +344,21 @@ components:
           nullable: true
           maxLength: 500
           description: Notas generales del pedido (ej. "tocar el timbre dos veces"), separado de `package_description`.
+        assign_courier_user_id:
+          type: integer
+          nullable: true
+          description: >
+            Para dirigir la entrega a UN motorizado puntual de su propia flota en vez del despacho automático
+            (consulte `GET /fleet` para ver quiénes están disponibles). Es una oferta, no una asignación forzada —
+            el motorizado todavía debe aceptarla antes de que venza. No se puede mandar junto con `dispatch_pool`.
+        dispatch_pool:
+          type: string
+          nullable: true
+          enum: [cooperative]
+          description: >
+            `cooperative` salta directo a la cooperativa de respaldo configurada por el negocio (ver
+            `/negocio/cooperativa-delivery`), sin pasar primero por la flota propia. No se puede mandar junto con
+            `assign_courier_user_id`.
 
     CreateQuoteRequest:
       type: object

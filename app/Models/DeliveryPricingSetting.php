@@ -19,6 +19,7 @@ class DeliveryPricingSetting extends Model
         'business_id',
         'delivery_cooperative_id',
         'rate_per_km',
+        'max_distance_km',
         'minimum_fare',
         'base_fee',
         'night_surcharge_percent',
@@ -28,6 +29,7 @@ class DeliveryPricingSetting extends Model
 
     protected $casts = [
         'rate_per_km' => 'decimal:2',
+        'max_distance_km' => 'decimal:2',
         'minimum_fare' => 'decimal:2',
         'base_fee' => 'decimal:2',
         'night_surcharge_percent' => 'integer',

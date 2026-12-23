@@ -13,6 +13,7 @@ const props = defineProps({
 
 const form = useForm({
     rate_per_km: props.settings.rate_per_km,
+    max_distance_km: props.settings.max_distance_km,
     minimum_fare: props.settings.minimum_fare,
     base_fee: props.settings.base_fee,
     night_surcharge_percent: props.settings.night_surcharge_percent,
@@ -46,6 +47,16 @@ const submit = () => {
                             <InputLabel :value="`Tarifa por km (${country.currency_code})`" />
                             <TextInput type="number" :step="1 / 10 ** country.decimal_digits" min="0" class="mt-1 block w-full" v-model="form.rate_per_km" />
                             <InputError class="mt-1" :message="form.errors.rate_per_km" />
+                        </div>
+
+                        <div>
+                            <InputLabel value="Distancia máxima (km, opcional)" />
+                            <TextInput type="number" step="0.1" min="0" class="mt-1 block w-full" v-model="form.max_distance_km" />
+                            <p class="mt-1 text-xs text-arka-text-muted">
+                                Vacío = sin límite. Si se configura, una cotización/entrega que supere esta distancia
+                                se rechaza como "fuera de alcance" (pedido de integradores externos como dpikeos).
+                            </p>
+                            <InputError class="mt-1" :message="form.errors.max_distance_km" />
                         </div>
 
                         <div>

@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api\External;
 
 use App\Http\Controllers\Controller;
 use App\Models\Business;
+use App\Models\CourierProfile;
 use App\Models\Delivery;
+use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryLifecycle;
 use App\Services\Delivery\DeliveryQuoteCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * API externa de Delivery (negocios B2B, autenticados por API-key — ver
@@ -103,9 +106,33 @@ class DeliveryController extends Controller
             'order_items.*.quantity' => ['nullable', 'numeric', 'min:0'],
             'order_items.*.notes' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],
+            // Pedido explícito de un integrador externo: "poder decidir si
+            // es una cooperativa o un motorizado en su flota" — ver
+            // GET /fleet para consultar antes quiénes están disponibles.
+            // Mutuamente excluyentes: uno apunta a UN motorizado puntual de
+            // la flota propia, el otro salta directo a la cooperativa de
+            // respaldo configurada (ver DeliveryDispatchAdvancer::expandSearch()).
+            // Si no se manda ninguno, sigue el despacho automático de
+            // siempre (flota → el negocio decide ampliar después).
+            'assign_courier_user_id' => ['nullable', 'integer', 'prohibits:dispatch_pool'],
+            'dispatch_pool' => ['nullable', 'string', Rule::in(['cooperative']), 'prohibits:assign_courier_user_id'],
         ]);
 
+        $assignCourierId = $validated['assign_courier_user_id'] ?? null;
+        $dispatchPool = $validated['dispatch_pool'] ?? null;
+        unset($validated['assign_courier_user_id'], $validated['dispatch_pool']);
+
         $fleet = $business->primaryDeliveryFleet();
+
+        // Se valida la elegibilidad ANTES de crear la entrega — si se
+        // dejara para después, un rechazo acá dejaría una entrega ya creada
+        // (y ya despachada a la flota por defecto) huérfana en la base,
+        // mientras el integrador ve un 422 y probablemente reintenta.
+        if ($assignCourierId !== null) {
+            $this->ensureCourierIsAssignable($fleet, $assignCourierId);
+        } elseif ($dispatchPool === 'cooperative') {
+            $this->ensureCooperativeIsConfigured($business);
+        }
 
         if ($validated['business_branch_id'] ?? null) {
             $branch = $business->branches()->findOrFail($validated['business_branch_id']);
@@ -128,9 +155,53 @@ class DeliveryController extends Controller
             'price' => $quote['total_price'],
         ], $business->user);
 
-        $delivery->makeVisible('pickup_code');
+        // Pisa la primera oferta automática (siempre a la flota) con la
+        // que pidió el integrador — mismo mecanismo que ya usa el negocio
+        // desde el panel web (DeliveryDispatchAdvancer::offerToSpecificCourier()/
+        // expandSearch()), solo que invocado de una vez al crear en vez de
+        // esperar a que la flota se agote.
+        if ($assignCourierId !== null) {
+            DeliveryDispatchAdvancer::offerToSpecificCourier($delivery, $assignCourierId);
+        } elseif ($dispatchPool === 'cooperative') {
+            DeliveryDispatchAdvancer::expandSearch($delivery, 'cooperative');
+        }
+
+        $delivery->refresh()->makeVisible('pickup_code');
 
         return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)], 201);
+    }
+
+    /**
+     * Mismas reglas que DeliveryController::assignCourier() del lado web
+     * (negocio, panel): el motorizado tiene que ser parte de la flota
+     * propia (ni pausado, ver DeliveryFleet::isActiveMember()), aprobado y
+     * disponible en este momento.
+     */
+    private function ensureCourierIsAssignable($fleet, int $courierId): void
+    {
+        $isEligible = $fleet->isActiveMember($courierId) && CourierProfile::query()
+            ->where('user_id', $courierId)
+            ->where('verification_status', 'approved')
+            ->whereNull('deactivated_at')
+            ->where('is_available', true)
+            ->exists();
+
+        if (! $isEligible) {
+            throw ValidationException::withMessages([
+                'assign_courier_user_id' => 'Ese motorizado no pertenece a su flota o no está disponible en este momento — consulte GET /fleet.',
+            ]);
+        }
+    }
+
+    private function ensureCooperativeIsConfigured(Business $business): void
+    {
+        $business->loadMissing('deliveryCooperative');
+
+        if (! $business->deliveryCooperative) {
+            throw ValidationException::withMessages([
+                'dispatch_pool' => 'Todavía no configuró una cooperativa de respaldo (ver /negocio/cooperativa-delivery).',
+            ]);
+        }
     }
 
     private function trackingUrl(Delivery $delivery): string

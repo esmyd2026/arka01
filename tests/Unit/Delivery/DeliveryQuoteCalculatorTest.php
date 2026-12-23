@@ -88,6 +88,41 @@ class DeliveryQuoteCalculatorTest extends TestCase
         $this->assertSame(0.05, $quote['rate_per_km']);
     }
 
+    /**
+     * Pedido de un integrador externo (dpikeos): "si está fuera de
+     * alcance" — antes se cotizaba cualquier distancia sin ningún tope.
+     */
+    public function test_a_delivery_beyond_the_configured_max_distance_is_rejected(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0, 'max_distance_km' => 3]);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+
+        // -0.1807,-78.4678 a -0.2100,-78.5000 ≈ 4.84 km — supera el máximo de 3.
+        DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+    }
+
+    public function test_a_delivery_within_the_configured_max_distance_is_allowed(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0, 'max_distance_km' => 10]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+
+        $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
+    }
+
+    public function test_a_null_max_distance_never_blocks_anything(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0, 'max_distance_km' => null]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
+
+        $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
+    }
+
     public function test_total_price_is_rounded_up_to_a_dime_never_down(): void
     {
         $business = $this->approvedBusiness();

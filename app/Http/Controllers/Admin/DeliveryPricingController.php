@@ -39,6 +39,9 @@ class DeliveryPricingController extends Controller
     {
         $validated = $request->validate([
             'rate_per_km' => ['required', 'numeric', 'min:0'],
+            // Pedido de un integrador externo (dpikeos): que la cotización
+            // pueda responder "fuera de alcance" — vacío/null = sin límite.
+            'max_distance_km' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'minimum_fare' => ['required', 'numeric', 'min:0'],
             'base_fee' => ['required', 'numeric', 'min:0'],
             'night_surcharge_percent' => ['required', 'integer', 'min:0', 'max:200'],

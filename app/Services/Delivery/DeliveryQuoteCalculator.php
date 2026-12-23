@@ -34,6 +34,19 @@ class DeliveryQuoteCalculator
         $settings = DeliveryPricingResolver::forBusiness($business);
         $distanceKm = Haversine::distanceKm($originLat, $originLng, $destinationLat, $destinationLng);
 
+        // Pedido de un integrador externo (dpikeos): la cotización debe
+        // poder responder "está fuera de alcance" con un mensaje claro, no
+        // calcular un precio para cualquier distancia. Nulo = sin límite
+        // (default — nadie lo pierde hasta que un admin lo configure).
+        if ($settings->max_distance_km !== null && $distanceKm > (float) $settings->max_distance_km) {
+            throw ValidationException::withMessages([
+                'distance_km' => sprintf(
+                    'Esta entrega está fuera de alcance — la distancia (%.2f km) supera el máximo configurado (%.2f km).',
+                    $distanceKm, (float) $settings->max_distance_km,
+                ),
+            ]);
+        }
+
         $basePrice = max(
             round($distanceKm * (float) $settings->rate_per_km, 2) + (float) $settings->base_fee,
             (float) $settings->minimum_fare,

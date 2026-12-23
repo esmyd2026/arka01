@@ -4,6 +4,16 @@ Esta guía es para quien programe el lado de Piqueos (o de cualquier otro sistem
 
 Referencia técnica completa (todos los campos, todos los errores posibles): `docs/openapi/delivery-api.yaml`.
 
+## 0. La cuenta de Arka01 es la unidad de trazabilidad
+
+Todo lo que sigue cuelga de UNA cuenta de negocio en Arka01 — no hay forma de integrarse sin ella, porque la API-key del paso 1 siempre resuelve a esa cuenta, y es ahí donde vive toda la trazabilidad (flota, billetera, historial, reportes).
+
+1. En `tu-dominio-arka01.com/register`, elegir tipo de cuenta **"negocio"** — esto crea el registro y redirige a completar el perfil.
+2. Completar los datos del negocio en `/negocio/perfil`.
+3. Esperar a que un admin de Arka01 **apruebe** la cuenta — hasta entonces no se puede crear ninguna entrega, ni por panel ni por API (pasos 4 en adelante quedan bloqueados).
+
+Una vez aprobado, seguir con el paso 1.
+
 ## 1. Generar la API-key
 
 Desde el panel de Arka01, el dueño del negocio entra a **Entregas → Billetera/API keys** (`/negocio/api-keys`) y crea una API-key. Se muestra en texto plano **una sola vez** — hay que guardarla en ese momento, no se puede volver a ver después.
@@ -14,9 +24,26 @@ Esa key va en cada request a la API externa, en el header:
 X-Api-Key: <la key generada>
 ```
 
-## 2. (Opcional) Elegir una cooperativa de respaldo
+## 2. (Opcional) Armar la flota propia y/o elegir una cooperativa de respaldo
 
-Si el negocio quiere que, cuando su propia flota de motorizados no dé abasto, Arka01 pueda buscar en una cooperativa externa de motorizados, el dueño del negocio la elige desde `/negocio/cooperativa-delivery`. Esto no lo controla Piqueos — es una decisión que toma el negocio una sola vez desde su panel.
+Si el negocio tiene sus propios motorizados de confianza, los invita a su flota desde `/negocio/flota`. Si además quiere que, cuando esa flota no dé abasto, Arka01 pueda buscar en una cooperativa externa de motorizados, la elige desde `/negocio/cooperativa-delivery`. Ninguna de las dos la controla Piqueos — son decisiones que toma el negocio desde su panel.
+
+Antes de crear un pedido, Piqueos puede consultar quién está disponible en ese momento:
+
+```
+GET /api/external/v1/fleet
+```
+
+```json
+{
+  "fleet_couriers": [
+    { "courier_user_id": 12, "name": "Carlos Andrade", "phone": "0991234567", "is_available": true }
+  ],
+  "cooperative": { "id": 3, "name": "Cooperativa Norte" }
+}
+```
+
+`cooperative` sale `null` si el negocio no configuró ninguna. No se expone el roster interno de la cooperativa — solo que existe, para poder usarla en el paso 3.
 
 ## 3. Crear una entrega cuando Piqueos recibe un pedido
 
@@ -31,12 +58,17 @@ Campos que Piqueos manda (ver `CreateDeliveryRequest` en el OpenAPI para la list
 | Número de tu pedido | `external_order_number` | **Clave para correlacionar** — viaja de vuelta en la respuesta y en cada webhook. Nunca uses el id de Arka01 como tu propia referencia. |
 | Dirección del local | `business_branch_id` (si ya registraste la sucursal) **o** `origin_lat`/`origin_lng`/`origin_address` | Si tienes varias sucursales, regístralas una vez en `/negocio/perfil` y después solo mandas el id. |
 | Dirección del cliente | `destination_lat`, `destination_lng`, `destination_address` | |
-| Nombre del cliente | `recipient_name` | |
-| Teléfono del cliente | `recipient_phone` | Opcional, pero sin esto el motorizado no puede llamarlo si no encuentra la dirección. |
+| Nombre del cliente | `recipient_name` | Siempre quien RECIBE en la puerta. |
+| Teléfono del cliente | `recipient_phone` | El motorizado llama a ESTE número al llegar. Si el pedido es "para otra persona" (alguien pide y paga, pero el destinatario es otro), acá va el teléfono real de quien recibe — nunca el de quien escribió. |
+| Teléfono de quien hizo/pagó el pedido (si es distinto del destinatario) | `secondary_contact_name`, `secondary_contact_phone` | Respaldo para cuando el destinatario no contesta. Opcional. |
 | Detalle del pedido | `package_description`, `package_weight_kg` | |
 | Total del pedido (productos) | `order_total` | Informativo — nunca es lo que Arka01 cobra por el envío. |
 | Ítems del pedido | `order_items` (array de `{name, quantity, notes}`) | Hasta 50 ítems. |
 | Notas generales | `notes` | Ej. "tocar el timbre dos veces". |
+| Motorizado puntual de la flota (si Piqueos ya eligió uno con el paso 2) | `assign_courier_user_id` | Es una oferta, no una asignación forzada — el motorizado todavía debe aceptarla. No se puede mandar junto con `dispatch_pool`. |
+| Saltar directo a la cooperativa de respaldo | `dispatch_pool: "cooperative"` | Sin esto, el despacho es automático: primero la flota propia, y si se agota, el negocio decide ampliar la búsqueda desde su panel. No se puede mandar junto con `assign_courier_user_id`. |
+
+Si no se manda `assign_courier_user_id` ni `dispatch_pool`, el despacho sigue siendo 100% automático (igual que siempre).
 
 **Respuesta** (201): trae `public_id` (guárdalo, es el identificador de esta entrega en Arka01), `pickup_code` (el código de 4 dígitos que tu cajero le dicta al motorizado cuando llega a recoger — mantenlo visible en tu propio sistema de caja) y, lo más importante para el cliente final:
 
@@ -46,7 +78,19 @@ Campos que Piqueos manda (ver `CreateDeliveryRequest` en el OpenAPI para la list
 
 Ese `tracking_url` es el feedback al cliente final que pediste: un link público (válido 24h, sin necesidad de cuenta) que muestra en vivo si el pedido fue asignado, si el motorizado llegó al local, si va en camino, y cuándo se entregó — con una calificación automática al final. **Mándaselo a tu cliente apenas lo recibas** (SMS, WhatsApp, la pantalla de confirmación de tu propio pedido, donde prefieras).
 
-Si quieres cotizar el envío ANTES de confirmarle el pedido al cliente (por ejemplo, para mostrarle el costo de envío antes de que pague), usa `POST /api/external/v1/quotes` con el mismo origen/destino — no crea ninguna entrega, solo devuelve el precio.
+Si quieres cotizar el envío ANTES de confirmarle el pedido al cliente (por ejemplo, para mostrarle el costo de envío antes de que pague), usa `POST /api/external/v1/quotes` con el mismo origen/destino — no crea ninguna entrega, solo devuelve el precio. Es libre: se puede llamar cuantas veces haga falta (al cambiar la dirección del cliente, por ejemplo) para integrarlo a tu propia lógica de costo de envío.
+
+Si el origen o destino cae fuera del alcance configurado, o dentro de una zona donde no se hacen entregas, la respuesta es `422` con un mensaje claro y predecible:
+
+```json
+{ "errors": { "distance_km": ["Esta entrega está fuera de alcance — la distancia (18.40 km) supera el máximo configurado (15.00 km)."] } }
+```
+
+```json
+{ "errors": { "destination_lat": ["El origen o el destino cae dentro de una zona donde no se hacen entregas por ahora."] } }
+```
+
+Revisa la clave de `errors` (no el texto) para ramificar tu lógica: `distance_km` = fuera de alcance, `destination_lat`/`origin_lat` = zona de riesgo bloqueada.
 
 ## 4. Guardar el registro en tu lado
 

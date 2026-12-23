@@ -4,9 +4,14 @@ namespace Tests\Feature\Delivery;
 
 use App\Models\Business;
 use App\Models\BusinessApiKey;
+use App\Models\CourierProfile;
 use App\Models\Delivery;
+use App\Models\DeliveryCooperative;
+use App\Models\DeliveryFleetInvitation;
+use App\Models\DeliveryFleetMember;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 /**
@@ -26,6 +31,24 @@ class DeliveryExternalApiTest extends TestCase
         ['plainTextKey' => $plainTextKey] = BusinessApiKey::generate($business->id, 'Integración');
 
         return [$business->fresh(), $plainTextKey];
+    }
+
+    private function addCourierToFleet(Business $business): CourierProfile
+    {
+        $courier = CourierProfile::factory()->create();
+        $fleet = $business->primaryDeliveryFleet();
+
+        $invitation = DeliveryFleetInvitation::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $courier->user_id,
+            'invited_by' => $business->user_id, 'initiated_by' => 'business', 'status' => 'pending',
+        ]);
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $courier->user_id,
+            'added_by' => $business->user_id, 'joined_at' => now(),
+        ]);
+        $invitation->update(['status' => 'accepted', 'responded_at' => now()]);
+
+        return $courier;
     }
 
     private function deliveryPayload(): array
@@ -124,6 +147,27 @@ class DeliveryExternalApiTest extends TestCase
         $this->assertDatabaseCount('deliveries', 0);
     }
 
+    /**
+     * Pedido explícito de un integrador externo (dpikeos): "libre esta
+     * cotización y retornar los mensajes debidos... si está fuera de
+     * alcance, si es una zona peligrosa" — la respuesta tiene que ser un
+     * 422 con un mensaje claro bajo una clave previsible (`distance_km`),
+     * para que la otra empresa pueda ramificar su propia lógica.
+     */
+    public function test_a_quote_beyond_the_configured_max_distance_is_rejected_with_a_clear_message(): void
+    {
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        \App\Services\Delivery\DeliveryPricingResolver::forBusiness($business)->update(['max_distance_km' => 1]);
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.quotes.store'), $this->deliveryPayload())
+            ->assertStatus(422);
+
+        $response->assertJsonValidationErrors('distance_km');
+        $this->assertStringContainsString('fuera de alcance', $response->json('errors.distance_km.0'));
+        $this->assertDatabaseCount('deliveries', 0);
+    }
+
     public function test_a_valid_key_can_create_a_delivery_with_order_details_and_gets_a_tracking_url(): void
     {
         [, $plainTextKey] = $this->approvedBusinessWithKey();
@@ -201,5 +245,124 @@ class DeliveryExternalApiTest extends TestCase
         $this->withHeaders(['X-Api-Key' => $plainTextKey])
             ->postJson(route('api.external.deliveries.store'), $this->deliveryPayload())
             ->assertForbidden();
+    }
+
+    /**
+     * Pedido de un integrador externo: "saber quiénes son los que van a
+     * manejar su pedido" — GET /fleet lista la flota propia (motorizados
+     * aprobados y no pausados) y si hay una cooperativa de respaldo
+     * configurada, sin exponer el roster de ESA cooperativa (no es del
+     * negocio).
+     */
+    public function test_it_can_list_its_fleet_and_backup_cooperative(): void
+    {
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        $courier = $this->addCourierToFleet($business);
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->getJson(route('api.external.fleet.index'))
+            ->assertOk();
+
+        $response->assertJsonCount(1, 'fleet_couriers');
+        $this->assertSame($courier->user_id, $response->json('fleet_couriers.0.courier_user_id'));
+        $this->assertTrue($response->json('fleet_couriers.0.is_available'));
+        $this->assertNull($response->json('cooperative'));
+
+        $cooperative = DeliveryCooperative::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Cooperativa Norte']);
+        $business->update(['delivery_cooperative_id' => $cooperative->id]);
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->getJson(route('api.external.fleet.index'))
+            ->assertOk();
+
+        $this->assertSame('Cooperativa Norte', $response->json('cooperative.name'));
+    }
+
+    /**
+     * Pedido de un integrador externo: "poder decidir si es... un
+     * motorizado en su flota" — reemplaza el despacho automático (que
+     * siempre arranca ofreciéndole al primer candidato de la flota) por
+     * una oferta directa al motorizado puntual que eligió.
+     */
+    public function test_it_can_assign_a_delivery_to_a_specific_fleet_courier(): void
+    {
+        Queue::fake();
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        $courier = $this->addCourierToFleet($business);
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'assign_courier_user_id' => $courier->user_id,
+            ])
+            ->assertCreated();
+
+        $delivery = Delivery::query()->where('public_id', $response->json('public_id'))->firstOrFail();
+        $this->assertSame($courier->user_id, $delivery->courier_user_id);
+        $this->assertSame('searching_courier', $delivery->status);
+    }
+
+    public function test_it_rejects_assigning_to_a_courier_outside_the_fleet(): void
+    {
+        [, $plainTextKey] = $this->approvedBusinessWithKey();
+        $outsider = CourierProfile::factory()->create();
+
+        $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'assign_courier_user_id' => $outsider->user_id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assign_courier_user_id');
+
+        $this->assertDatabaseCount('deliveries', 0);
+    }
+
+    public function test_it_can_route_a_delivery_directly_to_the_backup_cooperative(): void
+    {
+        Queue::fake();
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        $cooperative = DeliveryCooperative::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Cooperativa Norte']);
+        $business->update(['delivery_cooperative_id' => $cooperative->id]);
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'dispatch_pool' => 'cooperative',
+            ])
+            ->assertCreated();
+
+        $delivery = Delivery::query()->where('public_id', $response->json('public_id'))->firstOrFail();
+        $this->assertSame('cooperative', $delivery->dispatch_pool);
+        $this->assertSame($cooperative->id, $delivery->delivery_cooperative_id);
+    }
+
+    public function test_it_rejects_routing_to_a_cooperative_when_none_is_configured(): void
+    {
+        [, $plainTextKey] = $this->approvedBusinessWithKey();
+
+        $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'dispatch_pool' => 'cooperative',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('dispatch_pool');
+
+        $this->assertDatabaseCount('deliveries', 0);
+    }
+
+    public function test_it_rejects_sending_both_a_courier_and_a_pool_at_once(): void
+    {
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        $courier = $this->addCourierToFleet($business);
+
+        $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'assign_courier_user_id' => $courier->user_id,
+                'dispatch_pool' => 'cooperative',
+            ])
+            ->assertStatus(422);
     }
 }
