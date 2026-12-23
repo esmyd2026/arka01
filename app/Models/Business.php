@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Negocio de la vertical Delivery (documento de producto, Fase 3 "Core
@@ -92,6 +93,26 @@ class Business extends Model
     public function deliveryCooperative(): BelongsTo
     {
         return $this->belongsTo(DeliveryCooperative::class);
+    }
+
+    /**
+     * Mismo chequeo que ya hacía DeliveryDispatchAdvancer::expandSearch()
+     * al pedir 'pool' => 'cooperative' — se extrae acá para que la API
+     * externa pueda validarlo ANTES de crear la entrega o cotizar (pedido
+     * explícito del usuario: "dispatch_pool: cooperative"), sin duplicar el
+     * mensaje en cada controlador que lo necesite.
+     */
+    public function requireDeliveryCooperative(string $errorKey = 'dispatch_pool'): DeliveryCooperative
+    {
+        $this->loadMissing('deliveryCooperative');
+
+        if (! $this->deliveryCooperative) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Todavía no configuró una cooperativa de respaldo (ver /negocio/cooperativa-delivery).',
+            ]);
+        }
+
+        return $this->deliveryCooperative;
     }
 
     /**

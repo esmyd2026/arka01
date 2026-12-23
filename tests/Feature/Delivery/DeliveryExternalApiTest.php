@@ -337,6 +337,44 @@ class DeliveryExternalApiTest extends TestCase
         $this->assertSame($cooperative->id, $delivery->delivery_cooperative_id);
     }
 
+    /**
+     * Pedido explícito del usuario: "las cooperativas [puedan] construir
+     * su tabla de costos... y que no sea directamente el costo por cada
+     * km" — tanto al crear como al cotizar, si se dirige a esa cooperativa,
+     * el precio tiene que salir de SU tabla, no de la tarifa del negocio.
+     */
+    public function test_routing_to_a_cooperative_with_its_own_rate_tiers_uses_its_price(): void
+    {
+        Queue::fake();
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        \App\Services\Delivery\DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
+
+        $cooperative = DeliveryCooperative::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Cooperativa Norte',
+            'rate_tiers' => [
+                ['from_km' => 0, 'to_km' => 5, 'price' => 2.5],
+                ['from_km' => 5, 'to_km' => null, 'price' => 6],
+            ],
+        ]);
+        $business->update(['delivery_cooperative_id' => $cooperative->id]);
+
+        // La distancia de deliveryPayload() es ≈4.84 km — con la tarifa
+        // plana del negocio costaría 4.84, pero la tabla de la cooperativa
+        // dice 2.5 para ese tramo.
+        $quoteResponse = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.quotes.store'), [...$this->deliveryPayload(), 'dispatch_pool' => 'cooperative'])
+            ->assertCreated();
+        $this->assertSame(2.5, (float) $quoteResponse->json('base_price'));
+
+        $deliveryResponse = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [...$this->deliveryPayload(), 'dispatch_pool' => 'cooperative'])
+            ->assertCreated();
+
+        $delivery = Delivery::query()->where('public_id', $deliveryResponse->json('public_id'))->firstOrFail();
+        $this->assertSame(2.5, (float) $delivery->price);
+    }
+
     public function test_it_rejects_routing_to_a_cooperative_when_none_is_configured(): void
     {
         [, $plainTextKey] = $this->approvedBusinessWithKey();

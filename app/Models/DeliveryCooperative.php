@@ -34,6 +34,7 @@ class DeliveryCooperative extends Model
         'stand_lng',
         'max_request_distance_km',
         'rate_per_km',
+        'rate_tiers',
         'courier_pay_rate_per_km',
     ];
 
@@ -42,6 +43,7 @@ class DeliveryCooperative extends Model
         'stand_lng' => 'decimal:7',
         'max_request_distance_km' => 'integer',
         'rate_per_km' => 'decimal:2',
+        'rate_tiers' => 'array',
         'courier_pay_rate_per_km' => 'decimal:2',
         'submitted_at' => 'datetime',
         'reviewed_at' => 'datetime',
@@ -121,6 +123,41 @@ class DeliveryCooperative extends Model
     public function isApproved(): bool
     {
         return $this->status === 'approved' && $this->suspended_at === null;
+    }
+
+    /**
+     * Precio que esta cooperativa cobra al negocio por una entrega de
+     * $distanceKm — pedido explícito del usuario: "las cooperativas
+     * [puedan] construir su tabla de costos... parametrizados y que no sea
+     * directamente el costo por cada km". Prioridad: tabla de tramos (si la
+     * armó) > tarifa plana por km (`rate_per_km`, ya existente) > null (sin
+     * tarifa propia — quien llama debe caer a la del negocio/país, ver
+     * DeliveryQuoteCalculator::calculate()). Cada tramo es un precio PLANO
+     * para ese rango completo (confirmado con el usuario: no es una tarifa
+     * que se acumula km a km dentro del tramo).
+     */
+    public function priceForDistance(float $distanceKm): ?float
+    {
+        if (! empty($this->rate_tiers)) {
+            foreach ($this->rate_tiers as $tier) {
+                $from = (float) $tier['from_km'];
+                $to = $tier['to_km'] !== null ? (float) $tier['to_km'] : null;
+
+                if ($distanceKm >= $from && ($to === null || $distanceKm < $to)) {
+                    return (float) $tier['price'];
+                }
+            }
+
+            // Ningún tramo cubrió esta distancia (ej. tabla armada sin un
+            // último tramo abierto) — no inventamos un precio.
+            return null;
+        }
+
+        if ($this->rate_per_km !== null) {
+            return $distanceKm * (float) $this->rate_per_km;
+        }
+
+        return null;
     }
 
     public function getLogoUrlAttribute(): ?string

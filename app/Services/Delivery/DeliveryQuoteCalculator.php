@@ -4,6 +4,7 @@ namespace App\Services\Delivery;
 
 use App\Models\Business;
 use App\Models\Country;
+use App\Models\DeliveryCooperative;
 use App\Models\DeliveryQuote;
 use App\Services\Haversine;
 use App\Services\PriceCalculator;
@@ -19,6 +20,14 @@ use Illuminate\Validation\ValidationException;
 class DeliveryQuoteCalculator
 {
     /**
+     * @param  DeliveryCooperative|null  $cooperative  Pedido explícito del usuario: "las cooperativas [puedan]
+     *                                                   construir su tabla de costos... parametrizados". Si se pasa Y
+     *                                                   tiene tarifa propia configurada (tabla de tramos o tarifa
+     *                                                   plana por km, ver DeliveryCooperative::priceForDistance()),
+     *                                                   reemplaza SOLO el cálculo de distancia × tarifa — el resto
+     *                                                   (tarifa mínima, recargo nocturno, recargo de zona) sigue
+     *                                                   viniendo de la tarifa del negocio/país de siempre. Si la
+     *                                                   cooperativa no tiene tarifa propia, no cambia nada.
      * @return array{distance_km: float, base_price: float, night_surcharge: float, risk_surcharge: float, total_price: float, is_night: bool, rate_per_km: float}
      */
     public static function calculate(
@@ -28,6 +37,7 @@ class DeliveryQuoteCalculator
         float $destinationLat,
         float $destinationLng,
         ?Carbon $at = null,
+        ?DeliveryCooperative $cooperative = null,
     ): array {
         $at ??= now();
         $business->loadMissing('user');
@@ -47,10 +57,22 @@ class DeliveryQuoteCalculator
             ]);
         }
 
-        $basePrice = max(
-            round($distanceKm * (float) $settings->rate_per_km, 2) + (float) $settings->base_fee,
-            (float) $settings->minimum_fare,
-        );
+        $cooperativePrice = $cooperative?->priceForDistance($distanceKm);
+        $effectiveRatePerKm = (float) $settings->rate_per_km;
+
+        if ($cooperativePrice !== null) {
+            $basePrice = max($cooperativePrice, (float) $settings->minimum_fare);
+            // No hay un "por km" único cuando el precio sale de una tabla de
+            // tramos (es plano para todo el rango) — se deriva uno
+            // equivalente solo para que `rate_per_km_snapshot` (auditoría)
+            // siga teniendo un número que tenga sentido.
+            $effectiveRatePerKm = $distanceKm > 0 ? round($cooperativePrice / $distanceKm, 4) : 0.0;
+        } else {
+            $basePrice = max(
+                round($distanceKm * (float) $settings->rate_per_km, 2) + (float) $settings->base_fee,
+                (float) $settings->minimum_fare,
+            );
+        }
 
         $isNight = self::isNightTime($at, (int) $settings->night_starts_at, (int) $settings->night_ends_at);
         $nightSurcharge = $isNight ? round($basePrice * ($settings->night_surcharge_percent / 100), 2) : 0.0;
@@ -71,7 +93,7 @@ class DeliveryQuoteCalculator
 
         return [
             'distance_km' => round($distanceKm, 2),
-            'rate_per_km' => (float) $settings->rate_per_km,
+            'rate_per_km' => $effectiveRatePerKm,
             'base_price' => $basePrice,
             'night_surcharge' => $nightSurcharge,
             'risk_surcharge' => $riskSurcharge,
@@ -89,8 +111,9 @@ class DeliveryQuoteCalculator
         float $destinationLng,
         ?string $destinationAddress,
         ?int $businessBranchId = null,
+        ?DeliveryCooperative $cooperative = null,
     ): DeliveryQuote {
-        $breakdown = self::calculate($business, $originLat, $originLng, $destinationLat, $destinationLng);
+        $breakdown = self::calculate($business, $originLat, $originLng, $destinationLat, $destinationLng, cooperative: $cooperative);
 
         return DeliveryQuote::query()->create([
             'business_id' => $business->id,

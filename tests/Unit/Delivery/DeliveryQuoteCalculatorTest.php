@@ -3,6 +3,7 @@
 namespace Tests\Unit\Delivery;
 
 use App\Models\Business;
+use App\Models\DeliveryCooperative;
 use App\Models\DeliveryPricingSetting;
 use App\Models\User;
 use App\Services\Delivery\DeliveryPricingResolver;
@@ -121,6 +122,60 @@ class DeliveryQuoteCalculatorTest extends TestCase
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
 
         $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
+    }
+
+    /**
+     * Pedido explícito del usuario: "las cooperativas [puedan] construir
+     * su tabla de costos... parametrizados" — al pasar una cooperativa con
+     * tramos configurados, el precio base sale de su tabla, no de la
+     * tarifa plana del negocio/país.
+     */
+    public function test_a_cooperatives_tiered_price_overrides_the_business_rate(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
+
+        $cooperative = DeliveryCooperative::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Cooperativa Norte',
+            'rate_tiers' => [
+                ['from_km' => 0, 'to_km' => 5, 'price' => 2.5],
+                ['from_km' => 5, 'to_km' => null, 'price' => 6],
+            ],
+        ]);
+
+        // ≈ 4.84 km — cae en el tramo [0,5) = 2.5, no en 4.84 × 1.0 = 4.84.
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, cooperative: $cooperative);
+
+        $this->assertSame(2.5, $quote['base_price']);
+    }
+
+    public function test_a_cooperatives_flat_rate_overrides_the_business_rate_when_there_are_no_tiers(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
+
+        $cooperative = DeliveryCooperative::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Cooperativa Norte',
+            'rate_per_km' => 2.0,
+        ]);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, cooperative: $cooperative);
+
+        $this->assertEqualsWithDelta(4.84 * 2.0, $quote['base_price'], 0.2);
+    }
+
+    public function test_it_falls_back_to_the_business_rate_when_the_cooperative_has_no_rate_configured(): void
+    {
+        $business = $this->approvedBusiness();
+        DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
+
+        $cooperative = DeliveryCooperative::query()->create(['user_id' => User::factory()->create()->id, 'name' => 'Cooperativa Norte']);
+
+        $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, cooperative: $cooperative);
+
+        $this->assertEqualsWithDelta(4.84 * 1.0, $quote['base_price'], 0.2);
     }
 
     public function test_total_price_is_rounded_up_to_a_dime_never_down(): void

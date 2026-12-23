@@ -45,6 +45,8 @@ GET /api/external/v1/fleet
 
 `cooperative` sale `null` si el negocio no configuró ninguna. No se expone el roster interno de la cooperativa — solo que existe, para poder usarla en el paso 3.
 
+Si esa cooperativa armó su propia tarifa (una tabla de tramos por distancia, o una tarifa plana por km — lo configura ella desde su propio panel), el precio que se cotiza/cobra cuando se manda `dispatch_pool: "cooperative"` usa SU tarifa, no la del negocio/país — así que conviene cotizar primero con ese mismo `dispatch_pool` (paso 3) para saber el precio real antes de confirmarle el pedido al cliente.
+
 ## 3. Crear una entrega cuando Piqueos recibe un pedido
 
 ```

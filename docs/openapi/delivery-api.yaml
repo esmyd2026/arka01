@@ -385,6 +385,16 @@ components:
         destination_address:
           type: string
           nullable: true
+        dispatch_pool:
+          type: string
+          nullable: true
+          enum: [cooperative]
+          description: >
+            `cooperative` cotiza como si se fuera a despachar directo a la cooperativa de respaldo configurada —
+            si esa cooperativa armó su propia tarifa (tabla de tramos por distancia, o una tarifa plana por km),
+            el precio devuelto usa esa tarifa en vez de la del negocio/país. Mismo campo que acepta
+            `POST /deliveries`: para que el precio cotizado coincida con el que se cobrará de verdad, use el mismo
+            valor en ambas llamadas.
 
     Delivery:
       type: object

@@ -30,6 +30,11 @@ class DeliveryQuoteController extends Controller
             'destination_lat' => ['required', 'numeric', 'between:-90,90'],
             'destination_lng' => ['required', 'numeric', 'between:-180,180'],
             'destination_address' => ['nullable', 'string', 'max:255'],
+            // Pedido explícito del usuario: si va a terminar despachada a
+            // la cooperativa de respaldo, la cotización debe reflejar SU
+            // tarifa propia (tabla de tramos o tarifa plana por km), no la
+            // del negocio/país — mismo campo que ya acepta POST /deliveries.
+            'dispatch_pool' => ['nullable', 'string', Rule::in(['cooperative'])],
         ]);
 
         if ($validated['business_branch_id'] ?? null) {
@@ -39,11 +44,16 @@ class DeliveryQuoteController extends Controller
             $validated['origin_address'] = $branch->address;
         }
 
+        $cooperative = ($validated['dispatch_pool'] ?? null) === 'cooperative'
+            ? $business->requireDeliveryCooperative()
+            : null;
+
         $quote = DeliveryQuoteCalculator::quote(
             $business,
             (float) $validated['origin_lat'], (float) $validated['origin_lng'], $validated['origin_address'] ?? null,
             (float) $validated['destination_lat'], (float) $validated['destination_lng'], $validated['destination_address'] ?? null,
             $validated['business_branch_id'] ?? null,
+            $cooperative,
         );
 
         return response()->json($quote, 201);

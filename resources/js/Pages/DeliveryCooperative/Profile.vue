@@ -2,6 +2,8 @@
 import { useForm, Head, Link } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
+import SecondaryButton from '@/Components/SecondaryButton.vue';
+import DangerButton from '@/Components/DangerButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
@@ -30,9 +32,24 @@ const form = useForm({
     stand_lng: props.cooperative.stand_lng ?? '',
     max_request_distance_km: props.cooperative.max_request_distance_km ?? '',
     rate_per_km: props.cooperative.rate_per_km ?? '',
+    // Pedido explícito del usuario: "las cooperativas [puedan] construir
+    // su tabla de costos... parametrizados, no directamente el costo por
+    // cada km" — alternativa a la tarifa plana de arriba.
+    rate_tiers: (props.cooperative.rate_tiers ?? []).map((tier) => ({
+        from_km: tier.from_km, to_km: tier.to_km ?? '', price: tier.price,
+    })),
     courier_pay_rate_per_km: props.cooperative.courier_pay_rate_per_km ?? '',
     logo: null,
 });
+
+function addTier() {
+    const last = form.rate_tiers[form.rate_tiers.length - 1];
+    form.rate_tiers.push({ from_km: last?.to_km ?? '', to_km: '', price: '' });
+}
+
+function removeTier(index) {
+    form.rate_tiers.splice(index, 1);
+}
 
 function submit() {
     form.post(route('delivery-cooperative.profile.update'), { forceFormData: true });
@@ -118,13 +135,34 @@ function submit() {
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <InputLabel value="Tarifa al negocio por km (opcional)" />
-                                <TextInput type="number" step="0.01" min="0" class="mt-1 block w-full" v-model="form.rate_per_km" />
+                                <TextInput type="number" step="0.01" min="0" class="mt-1 block w-full" v-model="form.rate_per_km" :disabled="form.rate_tiers.length > 0" />
+                                <p v-if="form.rate_tiers.length" class="mt-1 text-xs text-arka-text-muted">Reemplazada por la tabla de tramos de abajo.</p>
                             </div>
                             <div>
                                 <InputLabel value="Pago al motorizado por km (opcional)" />
                                 <TextInput type="number" step="0.01" min="0" class="mt-1 block w-full" v-model="form.courier_pay_rate_per_km" />
                             </div>
                         </div>
+
+                        <div class="pt-2 border-t border-arka-border">
+                            <InputLabel value="Tabla de tramos por distancia (opcional)" />
+                            <p class="mt-1 text-xs text-arka-text-muted">
+                                Desde qué km hasta qué km cuesta cuánto. Dejar "hasta" vacío = "en adelante". Si arma
+                                esta tabla, reemplaza la tarifa plana por km de arriba al cotizar una entrega que se
+                                despache directo a su cooperativa.
+                            </p>
+                            <div class="mt-3 space-y-2">
+                                <div v-for="(tier, index) in form.rate_tiers" :key="index" class="flex items-center gap-2">
+                                    <TextInput type="number" step="0.1" min="0" placeholder="Desde (km)" class="block w-full" v-model="tier.from_km" />
+                                    <TextInput type="number" step="0.1" min="0" placeholder="Hasta (km)" class="block w-full" v-model="tier.to_km" />
+                                    <TextInput type="number" step="0.01" min="0" placeholder="Precio" class="block w-full" v-model="tier.price" />
+                                    <DangerButton type="button" @click="removeTier(index)">×</DangerButton>
+                                </div>
+                            </div>
+                            <SecondaryButton type="button" class="mt-2" @click="addTier">+ Agregar tramo</SecondaryButton>
+                            <InputError class="mt-1" :message="form.errors.rate_tiers" />
+                        </div>
+
                         <div>
                             <InputLabel value="Logo (opcional)" />
                             <input type="file" accept="image/*" class="mt-1 block w-full text-sm text-arka-text-muted" @input="form.logo = $event.target.files[0]" />

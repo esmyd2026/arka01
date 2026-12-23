@@ -128,10 +128,11 @@ class DeliveryController extends Controller
         // dejara para después, un rechazo acá dejaría una entrega ya creada
         // (y ya despachada a la flota por defecto) huérfana en la base,
         // mientras el integrador ve un 422 y probablemente reintenta.
+        $targetCooperative = null;
         if ($assignCourierId !== null) {
             $this->ensureCourierIsAssignable($fleet, $assignCourierId);
         } elseif ($dispatchPool === 'cooperative') {
-            $this->ensureCooperativeIsConfigured($business);
+            $targetCooperative = $business->requireDeliveryCooperative();
         }
 
         if ($validated['business_branch_id'] ?? null) {
@@ -141,9 +142,15 @@ class DeliveryController extends Controller
             $validated['origin_address'] = $branch->address;
         }
 
+        // Si va directo a la cooperativa de respaldo, la cotización ya
+        // toma en cuenta SU tarifa propia (tabla de tramos o tarifa plana
+        // por km, si la configuró) — pedido explícito del usuario: "las
+        // cooperativas [puedan] construir su tabla de costos... y que no
+        // sea directamente el costo por cada km".
         $quote = DeliveryQuoteCalculator::calculate(
             $business, (float) $validated['origin_lat'], (float) $validated['origin_lng'],
             (float) $validated['destination_lat'], (float) $validated['destination_lng'],
+            cooperative: $targetCooperative,
         );
 
         $delivery = $this->lifecycle->create([
@@ -189,17 +196,6 @@ class DeliveryController extends Controller
         if (! $isEligible) {
             throw ValidationException::withMessages([
                 'assign_courier_user_id' => 'Ese motorizado no pertenece a su flota o no está disponible en este momento — consulte GET /fleet.',
-            ]);
-        }
-    }
-
-    private function ensureCooperativeIsConfigured(Business $business): void
-    {
-        $business->loadMissing('deliveryCooperative');
-
-        if (! $business->deliveryCooperative) {
-            throw ValidationException::withMessages([
-                'dispatch_pool' => 'Todavía no configuró una cooperativa de respaldo (ver /negocio/cooperativa-delivery).',
             ]);
         }
     }
