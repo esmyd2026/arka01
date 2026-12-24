@@ -46,7 +46,7 @@ class DispatchWebhookDelivery implements ShouldQueue
         }
 
         $body = json_encode($this->payload);
-        $signature = 'sha256='.hash_hmac('sha256', $body, $endpoint->secret);
+        $signature = $endpoint->sign($body);
 
         $response = null;
         $attemptNumber = $this->attempts();

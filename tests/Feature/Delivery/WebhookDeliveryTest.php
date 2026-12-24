@@ -173,4 +173,69 @@ class WebhookDeliveryTest extends TestCase
         $this->assertDatabaseCount('webhook_deliveries', 0);
         Http::assertNothingSent();
     }
+
+    /**
+     * Pedido explícito del usuario: "algo que me diga que si está
+     * funcionando" — sin esperar un pedido real, un botón que mande un
+     * aviso sintético AL TIRO (no por cola) y confirme en la misma
+     * respuesta si el endpoint contestó bien.
+     */
+    public function test_a_business_can_test_its_webhook_endpoint_and_see_it_succeed(): void
+    {
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => 'un-secret-de-prueba']);
+
+        $capturedSignature = null;
+        $capturedEventHeader = null;
+        Http::fake(function ($request) use (&$capturedSignature, &$capturedEventHeader) {
+            $capturedSignature = $request->header('X-Webhook-Signature')[0] ?? null;
+            $capturedEventHeader = $request->header('X-Webhook-Event')[0] ?? null;
+
+            return Http::response(['ok' => true], 200);
+        });
+
+        $response = $this->actingAs($business->user)->post(route('business.webhooks.test', $endpoint->id));
+
+        $response->assertRedirect();
+        $this->assertStringContainsString('funciona', session('status'));
+        $this->assertSame('test', $capturedEventHeader);
+        $this->assertNotNull($capturedSignature);
+
+        $this->assertDatabaseHas('webhook_deliveries', [
+            'business_webhook_endpoint_id' => $endpoint->id,
+            'delivery_id' => null,
+            'event' => 'test',
+            'response_status' => 200,
+        ]);
+    }
+
+    public function test_a_business_can_test_its_webhook_endpoint_and_see_it_fail(): void
+    {
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => 'un-secret']);
+
+        Http::fake(['*' => Http::response('error', 500)]);
+
+        $response = $this->actingAs($business->user)->post(route('business.webhooks.test', $endpoint->id));
+
+        $response->assertRedirect();
+        $this->assertStringContainsString('falló', session('status'));
+
+        $this->assertDatabaseHas('webhook_deliveries', [
+            'business_webhook_endpoint_id' => $endpoint->id,
+            'event' => 'test',
+            'response_status' => 500,
+        ]);
+    }
+
+    public function test_a_business_cannot_test_another_businesss_webhook_endpoint(): void
+    {
+        $business = $this->approvedBusiness();
+        $otherBusiness = $this->approvedBusiness();
+        $endpoint = $otherBusiness->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => 'un-secret']);
+
+        $this->actingAs($business->user)
+            ->post(route('business.webhooks.test', $endpoint->id))
+            ->assertForbidden();
+    }
 }

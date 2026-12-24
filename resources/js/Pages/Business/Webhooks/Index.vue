@@ -40,6 +40,23 @@ function toggle(endpoint) {
     router.patch(route('business.webhooks.toggle', endpoint.id));
 }
 
+// Pedido explícito del usuario: "algo que me diga que si está funcionando"
+// — manda un aviso sintético AL TIRO a esta URL, sin esperar un pedido
+// real, para confirmar la conexión de punta a punta.
+const testing = ref(null);
+function test(endpoint) {
+    testing.value = endpoint.id;
+    router.post(route('business.webhooks.test', endpoint.id), {}, {
+        preserveScroll: true,
+        onFinish: () => (testing.value = null),
+    });
+}
+
+function formatDate(value) {
+    if (!value) return '';
+    return new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+}
+
 async function destroy(endpoint) {
     if (! (await confirmDialog(`¿Eliminar el webhook a "${endpoint.url}"?`, { danger: true }))) return;
     router.delete(route('business.webhooks.destroy', endpoint.id));
@@ -66,6 +83,12 @@ async function destroy(endpoint) {
                     sin tener que consultar la API a cada rato. Cada envío llega firmado en el header
                     <code class="text-xs">X-Webhook-Signature</code> (HMAC-SHA256 con su secret) para que pueda
                     verificar que de verdad viene de Arka01.
+                </p>
+                <p class="text-sm text-arka-text-muted">
+                    ¿Cómo saber si la integración con su sistema externo ya está conectada? Use <strong>"Probar"</strong>
+                    en cualquiera de sus webhooks de abajo — manda un aviso de prueba al toque, sin esperar un pedido
+                    real. Y en <Link :href="route('business.api-keys.index')" class="text-arka-primary hover:text-arka-primary-bright">sus API keys</Link>
+                    puede ver si esa plataforma ya llegó a usarla ("último uso") o todavía nunca la llamó.
                 </p>
 
                 <div v-if="newSecret" class="p-4 rounded-arka bg-arka-warning/10 border border-arka-warning/40 space-y-2">
@@ -112,6 +135,9 @@ async function destroy(endpoint) {
                                 </p>
                             </div>
                             <div class="flex gap-2 shrink-0">
+                                <SecondaryButton :disabled="testing === endpoint.id" @click="test(endpoint)">
+                                    {{ testing === endpoint.id ? 'Probando…' : 'Probar' }}
+                                </SecondaryButton>
                                 <SecondaryButton @click="toggle(endpoint)">{{ endpoint.is_active ? 'Pausar' : 'Activar' }}</SecondaryButton>
                                 <DangerButton @click="destroy(endpoint)">Eliminar</DangerButton>
                             </div>
@@ -123,8 +149,12 @@ async function destroy(endpoint) {
                 <div v-if="recentDeliveries.length" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
                     <h3 class="text-lg font-medium text-arka-text mb-3">Últimos intentos de envío</h3>
                     <ul class="space-y-2 text-sm">
-                        <li v-for="attempt in recentDeliveries" :key="attempt.id" class="flex justify-between">
-                            <span class="text-arka-text">{{ attempt.event }} · intento {{ attempt.attempt_number }}</span>
+                        <li v-for="attempt in recentDeliveries" :key="attempt.id" class="flex items-center justify-between gap-4">
+                            <span class="text-arka-text">
+                                <span v-if="attempt.event === 'test'" class="mr-1 rounded bg-arka-warning/10 px-1.5 py-0.5 text-xs font-medium text-arka-warning">PRUEBA</span>
+                                {{ attempt.event === 'test' ? 'Envío de prueba' : attempt.event }} · intento {{ attempt.attempt_number }}
+                                <span class="text-arka-text-muted">· {{ formatDate(attempt.created_at) }}</span>
+                            </span>
                             <span :class="attempt.delivered_at ? 'text-arka-primary' : 'text-arka-danger'">
                                 {{ attempt.delivered_at ? 'Entregado' : `Falló (${attempt.response_status ?? 'sin respuesta'})` }}
                             </span>

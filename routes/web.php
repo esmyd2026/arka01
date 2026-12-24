@@ -362,6 +362,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/negocio/webhooks', [BusinessWebhookController::class, 'store'])->name('business.webhooks.store');
             Route::patch('/negocio/webhooks/{endpoint}', [BusinessWebhookController::class, 'toggle'])->name('business.webhooks.toggle');
             Route::delete('/negocio/webhooks/{endpoint}', [BusinessWebhookController::class, 'destroy'])->name('business.webhooks.destroy');
+            Route::post('/negocio/webhooks/{endpoint}/test', [BusinessWebhookController::class, 'test'])
+                ->middleware('throttle:10,1')
+                ->name('business.webhooks.test');
         });
     });
 

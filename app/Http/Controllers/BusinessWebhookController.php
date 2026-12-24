@@ -6,6 +6,8 @@ use App\Models\BusinessWebhookEndpoint;
 use App\Models\WebhookDelivery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -83,5 +85,62 @@ class BusinessWebhookController extends Controller
         $endpoint->delete();
 
         return back()->with('status', 'Webhook eliminado.');
+    }
+
+    /**
+     * Pedido explícito del usuario: "algo que me diga que si está
+     * funcionando" — sin esperar a que llegue un pedido real de verdad, un
+     * aviso sintético firmado igual que uno real, enviado AL TIRO (no por
+     * cola) para que el negocio vea de inmediato si su endpoint responde.
+     * Queda registrado en `webhook_deliveries` con `event: 'test'` para
+     * que también aparezca en "Últimos intentos de envío".
+     */
+    public function test(Request $request, BusinessWebhookEndpoint $endpoint): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($endpoint->business_id === $business->id, 403);
+
+        $payload = [
+            'event' => 'test',
+            'delivery' => [
+                'public_id' => (string) Str::uuid(),
+                'external_order_number' => 'PRUEBA-'.now()->format('His'),
+                'status' => 'test',
+                'recipient_name' => 'Esto es un envío de prueba desde su panel de Arka01',
+                'courier' => null,
+                'failure_reason' => null,
+                'cancellation_reason' => null,
+                'tracking_url' => null,
+            ],
+            'occurred_at' => now()->toIso8601String(),
+        ];
+
+        $body = json_encode($payload);
+        $response = null;
+
+        try {
+            $response = Http::withHeaders([
+                'X-Webhook-Signature' => $endpoint->sign($body),
+                'X-Webhook-Event' => 'test',
+            ])->withBody($body, 'application/json')->timeout(10)->post($endpoint->url);
+        } catch (\Throwable) {
+            // Sin respuesta (DNS, timeout, rechazo de conexión) — queda
+            // registrado como fallo sin código, igual que un intento real.
+        }
+
+        WebhookDelivery::query()->create([
+            'business_webhook_endpoint_id' => $endpoint->id,
+            'delivery_id' => null,
+            'event' => 'test',
+            'payload' => $payload,
+            'response_status' => $response?->status(),
+            'attempt_number' => 1,
+            'delivered_at' => $response?->successful() ? now() : null,
+            'failed_at' => ($response === null || $response->failed()) ? now() : null,
+        ]);
+
+        return back()->with('status', $response?->successful()
+            ? "Webhook de prueba entregado — su endpoint respondió {$response->status()}. La conexión funciona."
+            : 'El webhook de prueba falló'.($response ? " (su endpoint respondió {$response->status()})" : ' (no hubo respuesta — revise que la URL esté accesible desde internet)').'.');
     }
 }

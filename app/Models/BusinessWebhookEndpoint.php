@@ -48,4 +48,16 @@ class BusinessWebhookEndpoint extends Model
     {
         return Str::random(48);
     }
+
+    /**
+     * Firma de HMAC-SHA256 que el negocio verifica del otro lado (ver
+     * X-Webhook-Signature) — un solo lugar para calcularla, usado tanto por
+     * el envío real (App\Jobs\DispatchWebhookDelivery) como por el botón
+     * "Probar webhook" (BusinessWebhookController::test()), para que nunca
+     * puedan quedar desincronizados.
+     */
+    public function sign(string $body): string
+    {
+        return 'sha256='.hash_hmac('sha256', $body, $this->secret);
+    }
 }
