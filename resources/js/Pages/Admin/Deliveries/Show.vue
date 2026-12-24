@@ -109,6 +109,10 @@ function reassignCourier(courier) {
                         <span class="text-arka-text">{{ delivery.secondary_contact_name || 'Quien hizo el pedido' }} · {{ delivery.secondary_contact_phone }}</span>
                     </p>
                     <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado al negocio' }}</span></p>
+                    <p v-if="delivery.external_order_number"><span class="text-arka-text-muted">N° de pedido:</span> <span class="text-arka-text">{{ delivery.external_order_number }}</span></p>
+                    <p v-if="delivery.order_total != null"><span class="text-arka-text-muted">Valor del pedido:</span> <span class="text-arka-text">{{ formatCurrency(delivery.order_total, delivery.country) }}</span></p>
+                    <p v-if="delivery.order_payment_method === 'transfer'"><span class="text-arka-text-muted">Pago del pedido:</span> <span class="text-arka-text">Transferencia (ya pagado)</span></p>
+                    <p v-if="delivery.order_payment_method === 'cash'"><span class="text-arka-text-muted">Cobrar en efectivo:</span> <span class="text-arka-text">{{ formatCurrency(delivery.cash_to_collect, delivery.country) }} · {{ delivery.cash_settled_at ? 'ya liquidado' : 'pendiente de liquidar' }}</span></p>
                 </div>
                 <div class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
                     <p><span class="text-arka-text-muted">Origen:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
@@ -189,6 +193,16 @@ function reassignCourier(courier) {
                 <p v-else class="mt-2 text-sm text-arka-text-muted">
                     {{ delivery.status === 'delivered' ? 'El destinatario todavía no calificó esta entrega.' : 'Se podrá calificar una vez entregada.' }}
                 </p>
+            </section>
+
+            <section v-if="delivery.pickup_photo_path" class="rounded-arka bg-arka-card p-6 shadow-xl">
+                <h2 class="text-lg font-semibold text-arka-text">Foto del pedido al recogerlo</h2>
+                <img :src="route('admin.deliveries.pickup-photo', delivery.id)" alt="Pedido en el local" class="mt-3 max-w-full rounded-arka" />
+            </section>
+
+            <section v-if="delivery.proof_photo_path" class="rounded-arka bg-arka-card p-6 shadow-xl">
+                <h2 class="text-lg font-semibold text-arka-text">Foto de evidencia de entrega</h2>
+                <img :src="route('admin.deliveries.proof-photo', delivery.id)" alt="Evidencia de la entrega" class="mt-3 max-w-full rounded-arka" />
             </section>
 
             <section v-if="delivery.courier_wallet_entry || delivery.business_wallet_entry || delivery.payment_method === 'efectivo'" class="rounded-arka bg-arka-card p-6 shadow-xl">

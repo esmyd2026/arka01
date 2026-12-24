@@ -390,4 +390,55 @@ class DeliveryDispatchTest extends TestCase
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
         $this->assertNull($delivery->courier_user_id);
     }
+
+    /**
+     * Pedido explícito del usuario: "los motorizados creen sus propias
+     * zonas de riesgo" — confirmado que es un filtro PERSONAL: no bloquea
+     * la entrega para nadie más, solo hace que el despacho automático se
+     * lo salte a ÉL si el destino cae en su propia zona, aunque sea el
+     * candidato más cercano.
+     */
+    public function test_a_courier_is_never_offered_a_delivery_inside_their_own_personal_risk_zone(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        // El más cercano al origen, pero marcó esta zona (cubre el
+        // destino de deliveryPayload(), -0.21,-78.50) como propia.
+        $closest = $this->courierInFleetAt($business, -0.1808, -78.4679);
+        $closest->user->courierRiskZones()->create([
+            'name' => 'No voy ahí',
+            'polygon' => [
+                ['lat' => -0.22, 'lng' => -78.51], ['lat' => -0.22, 'lng' => -78.49],
+                ['lat' => -0.20, 'lng' => -78.49], ['lat' => -0.20, 'lng' => -78.51],
+            ],
+        ]);
+        $other = $this->courierInFleetAt($business, -0.19, -78.49);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame($other->user_id, $delivery->courier_user_id);
+    }
+
+    public function test_a_courier_with_an_inactive_risk_zone_is_still_offered_normally(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $closest = $this->courierInFleetAt($business, -0.1808, -78.4679);
+        $closest->user->courierRiskZones()->create([
+            'name' => 'No voy ahí',
+            'is_active' => false,
+            'polygon' => [
+                ['lat' => -0.22, 'lng' => -78.51], ['lat' => -0.22, 'lng' => -78.49],
+                ['lat' => -0.20, 'lng' => -78.49], ['lat' => -0.20, 'lng' => -78.51],
+            ],
+        ]);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame($closest->user_id, $delivery->courier_user_id);
+    }
 }

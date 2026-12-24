@@ -123,6 +123,14 @@ class MobileCourierDeliveryTest extends TestCase
             'secondary_contact_name' => 'María (hizo el pedido)',
             'secondary_contact_phone' => '0992222222',
             'notes' => 'Tocar el timbre dos veces',
+            // Pedido explícito del usuario: "no veo el número de orden...
+            // está muy vago la información del pedido" — mismo gap que
+            // notes/secondary_contact tenían antes de arreglarse.
+            'external_order_number' => 'PIQ-999',
+            'order_total' => 18.5,
+            'order_items' => [['name' => 'Hamburguesa', 'quantity' => 2]],
+            'order_payment_method' => 'cash',
+            'cash_to_collect' => 18.5,
             'distance_km' => $quote['distance_km'],
             'rate_per_km_snapshot' => $quote['rate_per_km'],
             'price' => $quote['total_price'],
@@ -135,6 +143,11 @@ class MobileCourierDeliveryTest extends TestCase
         $this->assertSame('Tocar el timbre dos veces', $response->json('available.0.notes'));
         $this->assertSame('María (hizo el pedido)', $response->json('available.0.secondary_contact_name'));
         $this->assertSame('0992222222', $response->json('available.0.secondary_contact_phone'));
+        $this->assertSame('PIQ-999', $response->json('available.0.external_order_number'));
+        $this->assertSame(18.5, $response->json('available.0.order_total'));
+        $this->assertSame('Hamburguesa', $response->json('available.0.order_items.0.name'));
+        $this->assertSame('cash', $response->json('available.0.order_payment_method'));
+        $this->assertSame(18.5, $response->json('available.0.cash_to_collect'));
     }
 
     /**

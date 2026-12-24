@@ -16,6 +16,8 @@ class DeliveryZone extends Model
     protected $fillable = [
         'country_id',
         'city_id',
+        'business_id',
+        'delivery_cooperative_id',
         'name',
         'risk_level',
         'polygon',
@@ -39,6 +41,16 @@ class DeliveryZone extends Model
     public function city(): BelongsTo
     {
         return $this->belongsTo(City::class);
+    }
+
+    public function business(): BelongsTo
+    {
+        return $this->belongsTo(Business::class);
+    }
+
+    public function deliveryCooperative(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryCooperative::class);
     }
 
     public function containsPoint(float $lat, float $lng): bool

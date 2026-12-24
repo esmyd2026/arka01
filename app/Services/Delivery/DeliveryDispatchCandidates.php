@@ -3,6 +3,7 @@
 namespace App\Services\Delivery;
 
 use App\Models\CourierProfile;
+use App\Models\CourierRiskZone;
 use App\Models\Delivery;
 use App\Models\DeliveryCooperative;
 use App\Models\DeliveryFleet;
@@ -39,10 +40,12 @@ class DeliveryDispatchCandidates
         float $originLat,
         float $originLng,
         ?float $packageWeightKg = null,
+        ?float $destinationLat = null,
+        ?float $destinationLng = null,
     ): array {
         return self::order(
             self::fleetMembers($fleet, $businessOwner)
-                ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg)),
+                ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg, $destinationLat, $destinationLng)),
             $originLat, $originLng,
         );
     }
@@ -63,6 +66,8 @@ class DeliveryDispatchCandidates
         float $originLat,
         float $originLng,
         ?float $packageWeightKg = null,
+        ?float $destinationLat = null,
+        ?float $destinationLng = null,
     ): array {
         $courierIds = $cooperative->activeMemberships()
             // Pedido explícito del usuario: "un motorizado puede pertenecer
@@ -75,7 +80,7 @@ class DeliveryDispatchCandidates
             ->pluck('courier')
             ->filter()
             ->filter(fn (User $courier) => $businessOwner->isInSameCountryAs($courier))
-            ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg));
+            ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg, $destinationLat, $destinationLng));
 
         return self::order($courierIds, $originLat, $originLng);
     }
@@ -88,6 +93,8 @@ class DeliveryDispatchCandidates
         float $originLat,
         float $originLng,
         ?float $packageWeightKg = null,
+        ?float $destinationLat = null,
+        ?float $destinationLng = null,
     ): array {
         $courierIds = CourierProfile::query()
             ->where('verification_status', 'approved')
@@ -97,7 +104,7 @@ class DeliveryDispatchCandidates
             ->pluck('user')
             ->filter()
             ->filter(fn (User $courier) => $businessOwner->isInSameCountryAs($courier))
-            ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg));
+            ->filter(fn (User $courier) => self::isEligible($courier, $originLat, $originLng, $packageWeightKg, $destinationLat, $destinationLng));
 
         return self::order($courierIds, $originLat, $originLng);
     }
@@ -116,10 +123,12 @@ class DeliveryDispatchCandidates
         float $originLat,
         float $originLng,
         ?float $packageWeightKg = null,
+        ?float $destinationLat = null,
+        ?float $destinationLng = null,
     ): bool {
         $courier = User::with('courierProfile')->find($courierUserId);
 
-        return $courier && self::isEligible($courier, $originLat, $originLng, $packageWeightKg);
+        return $courier && self::isEligible($courier, $originLat, $originLng, $packageWeightKg, $destinationLat, $destinationLng);
     }
 
     private const REASON_NO_MEMBERS = 'no_members';
@@ -197,12 +206,40 @@ class DeliveryDispatchCandidates
             ->filter(fn (?User $courier) => $courier && $businessOwner->isInSameCountryAs($courier));
     }
 
-    private static function isEligible(User $courier, float $originLat, float $originLng, ?float $packageWeightKg): bool
-    {
+    private static function isEligible(
+        User $courier,
+        float $originLat,
+        float $originLng,
+        ?float $packageWeightKg,
+        ?float $destinationLat = null,
+        ?float $destinationLng = null,
+    ): bool {
         return self::isConnected($courier)
             && self::hasCapacity($courier, $packageWeightKg)
             && ! self::isBusy($courier->id)
-            && $courier->courierProfile->isWithinRangeOf($originLat, $originLng);
+            && $courier->courierProfile->isWithinRangeOf($originLat, $originLng)
+            && ! self::isInCouriersOwnRiskZone($courier->id, $originLat, $originLng, $destinationLat, $destinationLng);
+    }
+
+    /**
+     * Pedido explícito del usuario: que un motorizado pueda marcar sus
+     * propias zonas de riesgo, como un filtro personal — nunca bloquea la
+     * entrega ni cambia el precio para nadie más, el despacho simplemente
+     * no se la ofrece a ÉL si el origen o el destino cae en SU zona.
+     */
+    private static function isInCouriersOwnRiskZone(
+        int $courierUserId,
+        float $originLat,
+        float $originLng,
+        ?float $destinationLat,
+        ?float $destinationLng,
+    ): bool {
+        $points = [['lat' => $originLat, 'lng' => $originLng]];
+        if ($destinationLat !== null && $destinationLng !== null) {
+            $points[] = ['lat' => $destinationLat, 'lng' => $destinationLng];
+        }
+
+        return CourierRiskZone::excludesCourier($courierUserId, $points);
     }
 
     /**

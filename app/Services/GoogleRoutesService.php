@@ -59,4 +59,48 @@ class GoogleRoutesService
             ];
         });
     }
+
+    /**
+     * Mismo algoritmo (Google/Polyline5) que ya decodifica
+     * resources/js/Utils/osrmRoute.js del lado del navegador — acá hace
+     * falta la versión PHP porque el link público de seguimiento
+     * (PublicDeliveryTrackingController) no tiene sesión para llamar al
+     * endpoint /mapas/ruta, así que la ruta se calcula y se decodifica del
+     * todo en el servidor.
+     *
+     * @return array<int, array{lat: float, lng: float}>
+     */
+    public static function decodePolyline(string $encoded): array
+    {
+        $coords = [];
+        $index = 0;
+        $length = strlen($encoded);
+        $lat = 0;
+        $lng = 0;
+
+        while ($index < $length) {
+            foreach (['lat', 'lng'] as $axis) {
+                $result = 0;
+                $shift = 0;
+
+                do {
+                    $byte = ord($encoded[$index++]) - 63;
+                    $result |= ($byte & 0x1f) << $shift;
+                    $shift += 5;
+                } while ($byte >= 0x20);
+
+                $delta = ($result & 1) ? ~($result >> 1) : ($result >> 1);
+
+                if ($axis === 'lat') {
+                    $lat += $delta;
+                } else {
+                    $lng += $delta;
+                }
+            }
+
+            $coords[] = ['lat' => $lat / 1e5, 'lng' => $lng / 1e5];
+        }
+
+        return $coords;
+    }
 }

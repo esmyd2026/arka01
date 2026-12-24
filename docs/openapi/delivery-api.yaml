@@ -339,6 +339,16 @@ components:
                 type: string
                 nullable: true
                 maxLength: 255
+        order_payment_method:
+          type: string
+          nullable: true
+          enum: [transfer, cash]
+          description: Cómo paga el CLIENTE el pedido — no confundir con `price`/`payment_method` (eso es lo que el NEGOCIO le paga a Arka01 por el envío). `transfer` = ya está pagado, el motorizado no cobra nada al entregar. `cash` = el motorizado cobra `cash_to_collect` en la puerta y luego se lo liquida al negocio.
+        cash_to_collect:
+          type: number
+          format: float
+          nullable: true
+          description: Monto a cobrar en efectivo al entregar. Solo aplica con `order_payment_method=cash`; si se omite y hay `order_total`, se usa ese valor por defecto.
         notes:
           type: string
           nullable: true
@@ -432,6 +442,29 @@ components:
           nullable: true
           items:
             type: object
+        order_payment_method:
+          type: string
+          nullable: true
+          enum: [transfer, cash]
+          description: Ver descripción en CreateDeliveryRequest.
+        cash_to_collect:
+          type: number
+          nullable: true
+        cash_settled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Cuándo el motorizado confirmó que ya le entregó el efectivo cobrado al negocio (acción separada, no es un `status` de la entrega — ver evento de webhook `cash_settled`). Null mientras sigue pendiente.
+        pickup_photo_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Foto que el motorizado tomó al RECOGER el pedido en el local (enlace firmado, expira). Null si todavía no se tomó o si el pedido no pasó por `picked_up` con foto.
+        proof_photo_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Foto que el motorizado tomó al ENTREGAR al destinatario, o del lugar si la entrega falló (enlace firmado, expira). Null si no se tomó.
         notes:
           type: string
           nullable: true
@@ -556,13 +589,18 @@ x-webhooks:
     `courier_assigned`, `to_pickup`, `arrived_pickup`, `picked_up`,
     `in_transit`, `arrived_destination`, `delivered`, `cancelled`,
     `delivery_failed`. Se dispara uno por cada cambio de estado, en el
-    momento en que ocurre — no hay que pedirlo. Por defecto el endpoint
-    queda suscrito a todos (ver `events` al crearlo en `/negocio/webhooks`
-    para limitarlo a un subconjunto).
+    momento en que ocurre — no hay que pedirlo. Además existe un evento que
+    NO es un status de la entrega: `cash_settled`, que se dispara cuando el
+    motorizado confirma desde su app que ya le entregó al negocio el
+    efectivo cobrado al cliente (ver `cash_to_collect`/`cash_settled_at` en
+    el schema Delivery) — es la respuesta a "¿cómo sabemos que ya nos
+    liquidó?" sin tener que preguntarle. Por defecto el endpoint queda
+    suscrito a todos (ver `events` al crearlo en `/negocio/webhooks` para
+    limitarlo a un subconjunto).
   request:
     headers:
       X-Webhook-Signature: "sha256=<hmac-sha256 del body crudo con el secret del endpoint>"
-      X-Webhook-Event: "<uno de los valores de DeliveryStatus>"
+      X-Webhook-Event: "<uno de los valores de DeliveryStatus, o cash_settled>"
   body:
       event: "delivered"
       delivery:
@@ -570,6 +608,11 @@ x-webhooks:
         external_order_number: "PIQ-10293"
         status: "delivered"
         recipient_name: "Juan Pérez"
+        order_payment_method: "cash"
+        cash_to_collect: 18.50
+        cash_settled_at: null
+        pickup_photo_url: "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/pickup?signature=..."
+        proof_photo_url: "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/proof?signature=..."
         courier:
           name: "Carlos Andrade"
           phone: "0991234567"
@@ -582,6 +625,9 @@ x-webhooks:
     traen el motivo en texto libre (el resto queda null) — para los demás
     eventos ambos campos llegan null. `courier` es null mientras la entrega
     sigue en `searching_courier` (todavía no se le asignó nadie).
+    `pickup_photo_url`/`proof_photo_url` llegan null hasta que el
+    motorizado toma esa foto (es opcional en la app, nunca bloquea el
+    avance); son enlaces firmados temporales, no URLs públicas permanentes.
   verification: >
     Recalcule `hash_hmac('sha256', $rawBody, $suSecret)` y compárelo con el
     header X-Webhook-Signature (sin el prefijo `sha256=`) usando una

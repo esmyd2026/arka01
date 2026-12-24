@@ -119,6 +119,9 @@ function deleteBankAccount(account) {
                     <Link :href="route('courier.wallet')" class="mt-1 block text-sm text-arka-primary hover:text-arka-primary-bright">
                         Ver mi billetera &rarr;
                     </Link>
+                    <Link :href="route('courier.risk-zones.index')" class="mt-1 block text-sm text-arka-primary hover:text-arka-primary-bright">
+                        Mis zonas de riesgo &rarr;
+                    </Link>
                 </div>
                 <p v-else class="text-sm text-arka-text-muted">
                     Complete sus datos para activar su perfil de motorizado — un administrador debe verificarlo antes de que pueda conectarse a recibir entregas.

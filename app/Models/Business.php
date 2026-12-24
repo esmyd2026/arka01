@@ -133,6 +133,16 @@ class Business extends Model
         return $this->hasMany(Delivery::class);
     }
 
+    /**
+     * Pedido explícito del usuario: que el negocio pueda armar sus propias
+     * zonas de riesgo — ver App\Services\Delivery\DeliveryZoneResolver,
+     * tienen prioridad sobre las globales del admin al cotizar.
+     */
+    public function deliveryZones(): HasMany
+    {
+        return $this->hasMany(DeliveryZone::class);
+    }
+
     public function apiKeys(): HasMany
     {
         return $this->hasMany(BusinessApiKey::class);

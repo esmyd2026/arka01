@@ -196,6 +196,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             ->name('courier.deliveries.advance');
         Route::post('/courier/deliveries/{delivery}/fail', [CourierDeliveryController::class, 'fail'])->name('courier.deliveries.fail');
         Route::post('/courier/deliveries/{delivery}/incidents', [CourierDeliveryController::class, 'reportIncident'])->name('courier.deliveries.incidents.store');
+        Route::post('/courier/deliveries/{delivery}/settle-cash', [CourierDeliveryController::class, 'settleCash'])->name('courier.deliveries.settle-cash');
 
         Route::get('/courier/wallet', [CourierWalletController::class, 'index'])->name('courier.wallet');
 

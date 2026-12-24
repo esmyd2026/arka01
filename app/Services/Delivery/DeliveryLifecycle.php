@@ -78,11 +78,21 @@ class DeliveryLifecycle
     private const CODE_REQUIRED_FOR = ['picked_up' => 'pickup_code', 'delivered' => 'delivery_code'];
 
     /**
-     * @param  array{path: string, mime: string, original_size: int, stored_size: int}|null  $proofPhoto  foto de evidencia (ver App\Services\PrivateImageOptimizer::store()) — solo tiene efecto cuando $status === 'delivered'.
+     * Prefijo de columnas de foto por estado — pedido explícito del
+     * usuario: "que el motorizado pueda tomar una foto cuando vaya a
+     * retirar el pedido al local. Y también que tome la foto cuando le
+     * entregue al cliente" — antes solo existía la de entrega
+     * (`proof_photo_*`); `pickup_photo_*` es la misma idea para la
+     * recogida (ver migración add_pickup_photo_to_deliveries_table).
+     */
+    private const PHOTO_COLUMN_PREFIX = ['picked_up' => 'pickup_photo', 'delivered' => 'proof_photo'];
+
+    /**
+     * @param  array{path: string, mime: string, original_size: int, stored_size: int}|null  $photo  foto de evidencia (ver App\Services\PrivateImageOptimizer::store()) — solo tiene efecto cuando $status está en self::PHOTO_COLUMN_PREFIX ('picked_up' o 'delivered').
      * @param  string|null  $paymentMethod  'efectivo'|'facturado' — solo tiene efecto cuando $status === 'delivered', ver recordWalletEntries().
      * @param  string|null  $code  código de confirmación (ver sección "Códigos de confirmación") — obligatorio y validado contra pickup_code/delivery_code solo cuando $status está en CODE_REQUIRED_FOR.
      */
-    public function advance(Delivery $delivery, string $status, User $actor, ?array $proofPhoto = null, ?string $paymentMethod = null, ?string $code = null): void
+    public function advance(Delivery $delivery, string $status, User $actor, ?array $photo = null, ?string $paymentMethod = null, ?string $code = null): void
     {
         $timestampColumn = [
             'to_pickup' => 'to_pickup_at',
@@ -93,9 +103,11 @@ class DeliveryLifecycle
             'delivered' => 'delivered_at',
         ][$status] ?? null;
 
-        DB::transaction(function () use ($delivery, $status, $actor, $timestampColumn, $proofPhoto, $paymentMethod, $code) {
+        $photoColumnPrefix = self::PHOTO_COLUMN_PREFIX[$status] ?? null;
+
+        DB::transaction(function () use ($delivery, $status, $actor, $timestampColumn, $photo, $photoColumnPrefix, $paymentMethod, $code) {
             $delivery->refresh();
-            $previousProofPath = $delivery->proof_photo_path;
+            $previousPhotoPath = $photoColumnPrefix ? $delivery->{"{$photoColumnPrefix}_path"} : null;
 
             $codeColumn = self::CODE_REQUIRED_FOR[$status] ?? null;
             if ($codeColumn !== null && $code !== $delivery->{$codeColumn}) {
@@ -106,12 +118,12 @@ class DeliveryLifecycle
                 $delivery->{$timestampColumn} = now();
             }
 
-            if ($status === 'delivered' && $proofPhoto !== null) {
-                $delivery->proof_photo_path = $proofPhoto['path'];
-                $delivery->proof_photo_mime = $proofPhoto['mime'];
-                $delivery->proof_photo_original_size = $proofPhoto['original_size'];
-                $delivery->proof_photo_stored_size = $proofPhoto['stored_size'];
-                $delivery->proof_photo_uploaded_at = now();
+            if ($photoColumnPrefix !== null && $photo !== null) {
+                $delivery->{"{$photoColumnPrefix}_path"} = $photo['path'];
+                $delivery->{"{$photoColumnPrefix}_mime"} = $photo['mime'];
+                $delivery->{"{$photoColumnPrefix}_original_size"} = $photo['original_size'];
+                $delivery->{"{$photoColumnPrefix}_stored_size"} = $photo['stored_size'];
+                $delivery->{"{$photoColumnPrefix}_uploaded_at"} = now();
             }
 
             if ($status === 'delivered' && $paymentMethod !== null) {
@@ -133,10 +145,29 @@ class DeliveryLifecycle
                 WhatsAppDeliveryCodeSender::send($delivery);
             }
 
-            if ($proofPhoto !== null && $previousProofPath && $previousProofPath !== $proofPhoto['path']) {
-                Storage::disk('local')->delete($previousProofPath);
+            if ($photo !== null && $previousPhotoPath && $previousPhotoPath !== $photo['path']) {
+                Storage::disk('local')->delete($previousPhotoPath);
             }
         });
+    }
+
+    /**
+     * Pedido explícito del usuario (y de un integrador externo, en la
+     * misma consulta): "avisarnos por webhook cuando el motorizado
+     * confirma que ya entregó el efectivo al negocio" — antes no existía
+     * ninguna forma de registrar esto. No es una transición de estado (no
+     * toca `status`), es un dato aparte que se puede marcar en cualquier
+     * momento después de recoger el pedido.
+     */
+    public function settleCash(Delivery $delivery, User $actor): void
+    {
+        if ($delivery->cash_settled_at !== null) {
+            return;
+        }
+
+        $delivery->update(['cash_settled_at' => now()]);
+        $this->recordEvent($delivery, 'cash_settled', $actor);
+        DeliveryWebhookNotifier::notify($delivery, 'cash_settled');
     }
 
     /**

@@ -80,8 +80,16 @@ class DeliveryQuoteCalculator
         // Zona de riesgo (Fase 8): bloqueo duro si origen O destino caen en
         // una zona que bloquea entregas; si no, recargo MÁXIMO entre las
         // zonas que matchean (nunca se suman) — ver DeliveryZoneResolver.
+        // Cascada (pedido explícito del usuario): si el negocio armó sus
+        // propias zonas, se usan ESAS (ignorando las de la cooperativa y
+        // las del admin); si no, las de la cooperativa de destino (si se
+        // conoce ya — ver dispatch_pool=cooperative); si tampoco, las
+        // globales del país, de siempre.
         $country = $business->user->country() ?? Country::default();
-        $zoneMatch = DeliveryZoneResolver::resolveForRoute($country, $originLat, $originLng, $destinationLat, $destinationLng);
+        $zoneMatch = DeliveryZoneResolver::resolveForRoute(
+            $country, $originLat, $originLng, $destinationLat, $destinationLng,
+            business: $business, cooperative: $cooperative,
+        );
 
         if ($zoneMatch['blocked']) {
             throw ValidationException::withMessages([

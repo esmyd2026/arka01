@@ -157,6 +157,21 @@ class CourierDeliveryController extends Controller
         return back()->with('status', 'Entrega marcada como fallida.');
     }
 
+    /**
+     * Pedido explícito del usuario (y de un integrador externo, en la
+     * misma consulta): "que el motorizado... guarde esa información" de
+     * que ya le pagó al negocio el efectivo cobrado contra entrega — ver
+     * DeliveryLifecycle::settleCash() (dispara el webhook 'cash_settled').
+     */
+    public function settleCash(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $this->assertOwned($request, $delivery);
+
+        $this->lifecycle->settleCash($delivery, $request->user());
+
+        return back()->with('status', 'Marcado como pagado al negocio.');
+    }
+
     public function reportIncident(Request $request, Delivery $delivery, DeliveryIncidentReporter $reporter): RedirectResponse
     {
         $validated = $request->validate([

@@ -4,6 +4,7 @@ namespace App\Http\Resources\Api\V1;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Entrega para la app móvil del motorizado (API Flutter) — reemplaza
@@ -45,6 +46,13 @@ class DeliveryResource extends JsonResource
             'secondary_contact_name' => $this->secondary_contact_name,
             'secondary_contact_phone' => $this->secondary_contact_phone,
             'notes' => $this->notes,
+            // Pedido explícito del usuario ("no veo el número de orden...
+            // está muy vago la información del pedido") — el Resource
+            // nunca mandaba esto, aunque ya se guardaba desde que se crea
+            // la entrega (API externa).
+            'external_order_number' => $this->external_order_number,
+            'order_total' => $this->order_total !== null ? (float) $this->order_total : null,
+            'order_items' => $this->order_items,
             'package_description' => $this->package_description,
             'package_weight_kg' => $this->package_weight_kg !== null ? (float) $this->package_weight_kg : null,
             'distance_km' => $this->distance_km !== null ? (float) $this->distance_km : null,
@@ -59,6 +67,23 @@ class DeliveryResource extends JsonResource
             // DeliveryLifecycle::recordWalletEntries().
             'business_payout_enabled' => $this->business?->hasPlatformPayout() ?? false,
             'payment_method' => $this->payment_method,
+            // Cobro contra entrega (pedido explícito del usuario): cómo
+            // paga el CLIENTE el pedido — distinto de `payment_method`
+            // (ese es la tarifa de envío). 'transfer' = ya pagado, no
+            // cobrar nada; 'cash' = cobrar `cash_to_collect` al entregar.
+            'order_payment_method' => $this->order_payment_method,
+            'cash_to_collect' => $this->cash_to_collect !== null ? (float) $this->cash_to_collect : null,
+            'cash_settled_at' => $this->cash_settled_at,
+            // Foto de evidencia — ahora en dos momentos (recogida y
+            // entrega, pedido explícito del usuario), nunca la ruta cruda
+            // del disco: un link firmado que el motorizado puede abrir
+            // directo para confirmar que su propia foto se guardó bien.
+            'pickup_photo_url' => $this->pickup_photo_path ? URL::temporarySignedRoute(
+                'public.deliveries.photo', now()->addHours(24), ['delivery' => $this->public_id, 'type' => 'pickup']
+            ) : null,
+            'proof_photo_url' => $this->proof_photo_path ? URL::temporarySignedRoute(
+                'public.deliveries.photo', now()->addHours(24), ['delivery' => $this->public_id, 'type' => 'proof']
+            ) : null,
             'courier_wallet_entry' => $this->whenLoaded('courierWalletEntry', fn () => $this->courierWalletEntry ? [
                 'direction' => $this->courierWalletEntry->direction,
                 'amount' => (float) $this->courierWalletEntry->amount,

@@ -154,6 +154,16 @@ class CourierDeliveryController extends Controller
         return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch']))]);
     }
 
+    /** Ver CourierDeliveryController::settleCash() (web) — misma acción, JSON. */
+    public function settleCash(Request $request, Delivery $delivery): JsonResponse
+    {
+        $this->assertOwned($request, $delivery);
+
+        $this->lifecycle->settleCash($delivery, $request->user());
+
+        return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch']))]);
+    }
+
     public function reportIncident(Request $request, Delivery $delivery, DeliveryIncidentReporter $reporter): JsonResponse
     {
         $validated = $request->validate([

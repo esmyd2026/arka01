@@ -55,6 +55,8 @@ const form = useForm({
     secondary_contact_name: '',
     secondary_contact_phone: '',
     package_description: '',
+    order_payment_method: '',
+    cash_to_collect: '',
 });
 
 function submit() {
@@ -231,6 +233,25 @@ onBeforeUnmount(() => {
                             class="mt-1 block w-full rounded-arka border-arka-text-muted/30 bg-arka-card text-arka-text shadow-sm placeholder:text-arka-text-muted focus:border-arka-primary focus:ring-arka-primary"
                         ></textarea>
                         <InputError class="mt-1" :message="form.errors.package_description" />
+                    </div>
+
+                    <!-- Cobro contra entrega (pedido explícito del usuario): si es
+                         transferencia el motorizado no cobra nada; si es efectivo,
+                         cuánto cobrarle al cliente. -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <InputLabel value="Cómo paga el cliente (opcional)" />
+                            <select v-model="form.order_payment_method" class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
+                                <option value="">Sin especificar</option>
+                                <option value="transfer">Transferencia (ya pagado)</option>
+                                <option value="cash">Efectivo contra entrega</option>
+                            </select>
+                        </div>
+                        <div v-if="form.order_payment_method === 'cash'">
+                            <InputLabel value="Cuánto cobrarle" />
+                            <TextInput type="number" step="0.01" min="0" class="mt-1 block w-full" v-model="form.cash_to_collect" />
+                            <InputError class="mt-1" :message="form.errors.cash_to_collect" />
+                        </div>
                     </div>
 
                     <div class="flex gap-2">

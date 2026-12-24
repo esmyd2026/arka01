@@ -12,9 +12,11 @@ use App\Services\Delivery\DeliveryStatusBucket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Monitoreo operativo de entregas (vertical Delivery, Fase 9) — calco
@@ -155,5 +157,20 @@ class DeliveryController extends Controller
         DeliveryDispatchAdvancer::offerToSpecificCourier($delivery, $courier->user_id);
 
         return back()->with('status', 'Oferta enviada a '.$courier->user->full_name.'. Debe aceptarla antes de que venza.');
+    }
+
+    /** Mismo criterio que DeliveryController::proofPhoto() (negocio): el admin puede ver cualquiera, sin chequeo de dueño. */
+    public function proofPhoto(Delivery $delivery): StreamedResponse
+    {
+        abort_if(blank($delivery->proof_photo_path), 404);
+
+        return Storage::disk('local')->response($delivery->proof_photo_path);
+    }
+
+    public function pickupPhoto(Delivery $delivery): StreamedResponse
+    {
+        abort_if(blank($delivery->pickup_photo_path), 404);
+
+        return Storage::disk('local')->response($delivery->pickup_photo_path);
     }
 }

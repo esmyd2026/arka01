@@ -23,6 +23,12 @@ class BusinessWebhookController extends Controller
         'created', 'searching_courier', 'courier_assigned', 'to_pickup',
         'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination',
         'delivered', 'cancelled', 'delivery_failed',
+        // No es un estado de la entrega — es el aviso aparte de que el
+        // motorizado ya le entregó al negocio el efectivo cobrado al
+        // cliente (pedido explícito de un integrador externo: "avisarnos
+        // por webhook cuando el motorizado confirma que ya entregó el
+        // efectivo al negocio").
+        'cash_settled',
     ];
 
     public function index(Request $request): Response

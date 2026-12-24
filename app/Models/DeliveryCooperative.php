@@ -106,6 +106,17 @@ class DeliveryCooperative extends Model
     }
 
     /**
+     * Pedido explícito del usuario: que la cooperativa pueda armar sus
+     * propias zonas de riesgo — ver App\Services\Delivery\DeliveryZoneResolver,
+     * tienen prioridad sobre las globales del admin (pero no sobre las del
+     * negocio) al cotizar una entrega despachada por esta cooperativa.
+     */
+    public function deliveryZones(): HasMany
+    {
+        return $this->hasMany(DeliveryZone::class);
+    }
+
+    /**
      * Mismo criterio que Cooperative::isWithinRangeOf(), medido desde el
      * "stand" de la cooperativa de motorizados.
      */

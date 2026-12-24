@@ -9,6 +9,8 @@ import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatCurrency } from '@/Utils/currency';
 import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
+import { fetchOsrmRoute } from '@/Utils/osrmRoute';
+import FleetMap from '@/Components/FleetMap.vue';
 
 const props = defineProps({
     delivery: { type: Object, required: true },
@@ -69,9 +71,53 @@ const CODE_LABEL = {
 };
 const requiresCode = computed(() => nextStep && CODE_LABEL[nextStep.status] !== undefined);
 
+// Foto de evidencia en dos momentos (pedido explícito del usuario: "que el
+// motorizado pueda tomar una foto cuando vaya a retirar el pedido al
+// local. Y también que tome la foto cuando le entregue al cliente") — el
+// mismo campo `proof_photo` viaja para los dos, el backend lo guarda en la
+// columna que corresponda según el estado (ver DeliveryLifecycle::advance()).
+const PHOTO_PROMPT = {
+    picked_up: 'Foto del pedido en el local (opcional)',
+    delivered: 'Foto de evidencia (opcional)',
+};
+const photoPrompt = computed(() => nextStep && PHOTO_PROMPT[nextStep.status]);
+
 function advance() {
     advanceForm.post(route('courier.deliveries.advance', [props.delivery.id, nextStep.status]), { forceFormData: true });
 }
+
+// Cobro contra entrega (pedido explícito del usuario): confirmar que ya
+// se le entregó al negocio el efectivo cobrado al cliente.
+const settlingCash = ref(false);
+function settleCash() {
+    settlingCash.value = true;
+    router.post(route('courier.deliveries.settle-cash', props.delivery.id), {}, {
+        preserveScroll: true,
+        onFinish: () => (settlingCash.value = false),
+    });
+}
+
+// Trazado del recorrido + tiempo estimado (pedido explícito del usuario:
+// "siempre un poquito más por arriba, por el tema del tráfico") — acá se
+// muestra el recorrido completo origen→destino como referencia (a
+// diferencia del link público, esta pantalla no tiene por qué pedir la
+// ubicación del navegador: el motorizado ya sabe dónde está parado).
+const routeCoords = ref([]);
+const etaMinutes = ref(null);
+
+onMounted(async () => {
+    const { coords, durationMin } = await fetchOsrmRoute(
+        Number(props.delivery.origin_lat), Number(props.delivery.origin_lng),
+        Number(props.delivery.destination_lat), Number(props.delivery.destination_lng),
+    );
+    routeCoords.value = coords;
+    etaMinutes.value = durationMin !== null ? Math.ceil(durationMin * 1.25) : null;
+});
+
+const mapMarkers = computed(() => [
+    { id: 'origin', lat: Number(props.delivery.origin_lat), lng: Number(props.delivery.origin_lng), label: 'Recoger acá' },
+    { id: 'destination', lat: Number(props.delivery.destination_lat), lng: Number(props.delivery.destination_lng), label: 'Entregar acá' },
+]);
 
 function submitFail() {
     failForm.post(route('courier.deliveries.fail', props.delivery.id), {
@@ -123,8 +169,16 @@ onBeforeUnmount(() => {
                     <p class="text-sm font-medium text-arka-primary">Estado: {{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
                 </div>
 
+                <div class="bg-arka-card rounded-arka shadow overflow-hidden">
+                    <FleetMap :markers="mapMarkers" :route="routeCoords" height="260px" />
+                    <p v-if="etaMinutes !== null" class="px-4 py-2 text-xs text-arka-text-muted border-t border-arka-border">
+                        Tiempo estimado del recorrido: ~{{ etaMinutes }} min (con margen por tráfico)
+                    </p>
+                </div>
+
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">
                     <p><span class="text-arka-text-muted">Negocio:</span> <span class="text-arka-text">{{ delivery.business?.name }}</span></p>
+                    <p v-if="delivery.external_order_number"><span class="text-arka-text-muted">N° de pedido:</span> <span class="text-arka-text">{{ delivery.external_order_number }}</span></p>
                     <p><span class="text-arka-text-muted">Recoger en:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Entregar en:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
@@ -142,6 +196,7 @@ onBeforeUnmount(() => {
                             </li>
                         </ul>
                     </div>
+                    <p v-if="delivery.order_total != null"><span class="text-arka-text-muted">Valor del pedido:</span> <span class="text-arka-text">{{ formatCurrency(delivery.order_total, country) }}</span></p>
                     <p v-if="delivery.notes"><span class="text-arka-text-muted">Notas:</span> <span class="text-arka-text">{{ delivery.notes }}</span></p>
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
                     <p v-if="delivery.courier_wallet_entry">
@@ -150,21 +205,40 @@ onBeforeUnmount(() => {
                     </p>
                 </div>
 
+                <!-- Cobro contra entrega (pedido explícito del usuario): si es
+                     transferencia ya está pagado, no hay que cobrar nada; si es
+                     efectivo, cuánto cobrar y si ya se liquidó con el negocio. -->
+                <div v-if="delivery.order_payment_method" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2">
+                    <h3 class="text-lg font-medium text-arka-text">Cobro del pedido</h3>
+                    <p v-if="delivery.order_payment_method === 'transfer'" class="text-sm text-arka-primary">
+                        Ya está pagado por transferencia — no le cobres nada al cliente.
+                    </p>
+                    <template v-else>
+                        <p class="text-sm text-arka-text">
+                            Cobrale <strong>{{ formatCurrency(delivery.cash_to_collect, country) }}</strong> en efectivo al cliente.
+                        </p>
+                        <p v-if="delivery.cash_settled_at" class="text-sm text-arka-primary">
+                            Ya le entregaste ese efectivo al negocio ({{ new Date(delivery.cash_settled_at).toLocaleString('es-EC') }}).
+                        </p>
+                        <SecondaryButton v-else type="button" :disabled="settlingCash" @click="settleCash">
+                            Ya le entregué el efectivo al negocio
+                        </SecondaryButton>
+                    </template>
+                </div>
+
                 <div v-if="nextStep || canFail" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">
                     <template v-if="nextStep">
-                        <div v-if="nextStep.status === 'delivered'" class="space-y-3">
-                            <div v-if="delivery.business_payout_enabled">
-                                <InputLabel value="¿Cómo se cobró esta entrega?" />
-                                <select v-model="advanceForm.payment_method" required class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
-                                    <option value="" disabled>Elegí una opción</option>
-                                    <option value="efectivo">El cliente me pagó en efectivo</option>
-                                    <option value="facturado">Nadie me pagó — queda facturado al negocio</option>
-                                </select>
-                            </div>
-                            <div>
-                                <InputLabel value="Foto de evidencia (opcional)" />
-                                <input type="file" accept="image/*" class="mt-1 block w-full text-sm text-arka-text-muted" @input="advanceForm.proof_photo = $event.target.files[0]" />
-                            </div>
+                        <div v-if="nextStep.status === 'delivered' && delivery.business_payout_enabled">
+                            <InputLabel value="¿Cómo se cobró esta entrega?" />
+                            <select v-model="advanceForm.payment_method" required class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
+                                <option value="" disabled>Elegí una opción</option>
+                                <option value="efectivo">El cliente me pagó en efectivo</option>
+                                <option value="facturado">Nadie me pagó — queda facturado al negocio</option>
+                            </select>
+                        </div>
+                        <div v-if="photoPrompt">
+                            <InputLabel :value="photoPrompt" />
+                            <input type="file" accept="image/*" class="mt-1 block w-full text-sm text-arka-text-muted" @input="advanceForm.proof_photo = $event.target.files[0]" />
                         </div>
                         <div v-if="requiresCode">
                             <InputLabel :value="CODE_LABEL[nextStep.status]" />

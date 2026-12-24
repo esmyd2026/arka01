@@ -78,6 +78,9 @@ function submit() {
                         <Link :href="route('delivery-cooperative.deliveries.index')" class="text-arka-primary hover:text-arka-primary-bright">
                             Panel de entregas &rarr;
                         </Link>
+                        <Link :href="route('delivery-cooperative.delivery-zones.index')" class="text-arka-primary hover:text-arka-primary-bright">
+                            Mis zonas de riesgo &rarr;
+                        </Link>
                     </div>
                 </div>
 

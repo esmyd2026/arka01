@@ -294,6 +294,16 @@ onBeforeUnmount(() => {
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
                     <p v-if="delivery.price != null"><span class="text-arka-text-muted">Costo de envío:</span> <span class="text-arka-text">{{ formatCurrency(delivery.price, country) }}</span></p>
                     <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span></p>
+                    <p v-if="delivery.order_payment_method === 'transfer'"><span class="text-arka-text-muted">Pago del pedido:</span> <span class="text-arka-text">Transferencia — ya pagado, el motorizado no cobra nada</span></p>
+                    <template v-if="delivery.order_payment_method === 'cash'">
+                        <p><span class="text-arka-text-muted">Cobrar en efectivo:</span> <span class="text-arka-text">{{ formatCurrency(delivery.cash_to_collect, country) }}</span></p>
+                        <p>
+                            <span class="text-arka-text-muted">Efectivo entregado por el motorizado:</span>
+                            <span :class="delivery.cash_settled_at ? 'text-arka-primary' : 'text-arka-warning'">
+                                {{ delivery.cash_settled_at ? new Date(delivery.cash_settled_at).toLocaleString('es-EC') : 'Pendiente' }}
+                            </span>
+                        </p>
+                    </template>
                     <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
                     <div v-if="delivery.courier" class="flex items-center gap-2">
                         <span class="text-arka-text-muted">Motorizado:</span>
@@ -314,6 +324,11 @@ onBeforeUnmount(() => {
                             Pedir devolución
                         </PrimaryButton>
                     </div>
+                </div>
+
+                <div v-if="delivery.pickup_photo_path" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text mb-3">Foto del pedido al recogerlo</h3>
+                    <img :src="route('business.deliveries.pickup-photo', delivery.id)" alt="Pedido en el local" class="max-w-full rounded-arka" />
                 </div>
 
                 <div v-if="delivery.proof_photo_path" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">

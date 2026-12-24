@@ -66,6 +66,8 @@ Campos que Piqueos manda (ver `CreateDeliveryRequest` en el OpenAPI para la list
 | Detalle del pedido | `package_description`, `package_weight_kg` | |
 | Total del pedido (productos) | `order_total` | Informativo — nunca es lo que Arka01 cobra por el envío. |
 | Ítems del pedido | `order_items` (array de `{name, quantity, notes}`) | Hasta 50 ítems. |
+| Cómo paga el cliente | `order_payment_method` (`transfer` o `cash`) | **No es la tarifa de envío** — es si el PEDIDO (productos) ya está pagado o no. `transfer` = ya pagado, el motorizado no cobra nada al entregar. `cash` = el motorizado cobra en la puerta. |
+| Monto a cobrar en la puerta | `cash_to_collect` | Solo aplica con `order_payment_method: "cash"`. Si no lo mandas y sí mandaste `order_total`, Arka01 usa ese valor por defecto — así que mandar `order_total` siempre es buena idea aunque calcules `cash_to_collect` tú mismo. |
 | Notas generales | `notes` | Ej. "tocar el timbre dos veces". |
 | Motorizado puntual de la flota (si Piqueos ya eligió uno con el paso 2) | `assign_courier_user_id` | Es una oferta, no una asignación forzada — el motorizado todavía debe aceptarla. No se puede mandar junto con `dispatch_pool`. |
 | Saltar directo a la cooperativa de respaldo | `dispatch_pool: "cooperative"` | Sin esto, el despacho es automático: primero la flota propia, y si se agota, el negocio decide ampliar la búsqueda desde su panel. No se puede mandar junto con `assign_courier_user_id`. |
@@ -103,13 +105,13 @@ Guarda `public_id` + `tracking_url` junto a tu propio pedido. Con eso puedes en 
 
 ## 5. Registrar el webhook (así no tienes que preguntar todo el tiempo)
 
-Desde `/negocio/webhooks`, registra la URL de tu propio backend que va a recibir los avisos. Arka01 manda un `POST` a esa URL **cada vez que la entrega cambia de estado** — no hace falta pedirlo.
+Desde `/negocio/webhooks`, registra la URL de tu propio backend que va a recibir los avisos. Arka01 manda un `POST` a esa URL **cada vez que la entrega cambia de estado** — no hace falta pedirlo. Además hay un evento que no es un estado de la entrega: `cash_settled` (ver punto 2 de las respuestas más abajo).
 
 Cada request llega con:
 
 ```
 X-Webhook-Signature: sha256=<firma>
-X-Webhook-Event: <uno de los 11 estados>
+X-Webhook-Event: <uno de los 11 estados, o cash_settled>
 ```
 
 ```json
@@ -120,6 +122,11 @@ X-Webhook-Event: <uno de los 11 estados>
     "external_order_number": "PIQ-10293",
     "status": "delivered",
     "recipient_name": "Juan Pérez",
+    "order_payment_method": "cash",
+    "cash_to_collect": 18.50,
+    "cash_settled_at": null,
+    "pickup_photo_url": "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/pickup?signature=...",
+    "proof_photo_url": "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/proof?signature=...",
     "courier": { "name": "Carlos Andrade", "phone": "0991234567" },
     "failure_reason": null,
     "cancellation_reason": null,
@@ -128,6 +135,8 @@ X-Webhook-Event: <uno de los 11 estados>
   "occurred_at": "2026-12-13T14:00:00+00:00"
 }
 ```
+
+`pickup_photo_url`/`proof_photo_url` llegan `null` hasta que el motorizado toma esa foto (tomarla es opcional para él, nunca bloquea que avance la entrega) — son enlaces firmados temporales, no URLs públicas permanentes, así que no los guardes para mostrarlos meses después; si necesitas la foto más adelante, vuelve a pedir el estado con `GET /deliveries/{public_id}`, que trae la misma URL recién firmada.
 
 **Verificar la firma** (no te fíes de un webhook sin verificar — cualquiera podría mandarte un POST falso):
 
@@ -158,4 +167,12 @@ Si tu endpoint no responde 2xx, Arka01 reintenta 3 veces con backoff creciente (
 | `cancelled` | Se canceló | `cancellation_reason` trae el motivo |
 | `delivery_failed` | No se pudo entregar | `failure_reason` trae el motivo — decidir si reintentar con una entrega nueva |
 
+Aparte de estos 11, hay un webhook más que no es un `status` de la tabla: `cash_settled` — llega cuando el pedido era `order_payment_method: "cash"` y el motorizado confirma que ya le entregó ese efectivo al negocio. Úsalo para marcar la liquidación como cerrada en tu propio sistema sin tener que preguntar.
+
 Solo en `delivery_failed` y `cancelled` vienen `failure_reason`/`cancellation_reason` con contenido — en el resto de los eventos ambos llegan `null`. `courier` es `null` mientras sigue en `searching_courier` (todavía no se le asignó nadie).
+
+## 7. Respuestas a la consulta del equipo de Piqueos (dpikeos)
+
+1. **"¿Podrían agregar un campo estructurado para método de pago y monto a cobrar en `POST /deliveries`, y avisarnos por webhook cuando el motorizado confirma que ya entregó el efectivo?"** — Sí, ya está. Manda `order_payment_method` (`transfer`/`cash`) y `cash_to_collect` al crear la entrega (punto 3 de esta guía). Cuando el motorizado marca en su app que ya le entregó el efectivo al negocio, se dispara un webhook nuevo con `event: "cash_settled"` (mismo formato y firma que los demás) y, desde ese momento, `cash_settled_at` deja de ser `null` en cualquier `GET /deliveries/{public_id}` posterior.
+2. **"Si en el futuro agregan foto en recogida y entrega, ¿la expondrían en el webhook o en `GET /deliveries/{id}` como una URL?"** — Ya está construido, no es "futuro": `pickup_photo_url` y `proof_photo_url` vienen en ambos lugares — en cada webhook (punto 5) y en `GET /api/external/v1/deliveries/{public_id}` — como enlace firmado temporal, listas para mostrarlas al negocio y al cliente. Tomarlas es opcional para el motorizado (nunca bloquea que la entrega avance), así que pueden llegar `null`.
+3. **"¿Confirman que no existe hoy ningún endpoint de ubicación en tiempo real fuera de `tracking_url`?"** — Confirmado, sigue siendo así: no hay un endpoint de API que devuelva lat/lng en vivo del motorizado para que Piqueos lo consuma directamente. El único lugar con posición en tiempo real es la página pública de `tracking_url` (ahora además muestra la ruta trazada en el mapa y el tiempo estimado de llegada). Para un cliente final, seguir mandándolo a ese enlace es la vía correcta hoy.

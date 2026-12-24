@@ -51,6 +51,7 @@ class DeliveryDispatchAdvancer
             $fleet, $fleet->business->user,
             (float) $delivery->origin_lat, (float) $delivery->origin_lng,
             $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+            (float) $delivery->destination_lat, (float) $delivery->destination_lng,
         );
 
         $delivery->update(['dispatch_pool' => 'fleet']);
@@ -96,10 +97,12 @@ class DeliveryDispatchAdvancer
             ? DeliveryDispatchCandidates::forCooperativePool(
                 $cooperative, $businessOwner, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
                 $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+                (float) $delivery->destination_lat, (float) $delivery->destination_lng,
             )
             : DeliveryDispatchCandidates::forPublicPool(
                 $businessOwner, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
                 $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+                (float) $delivery->destination_lat, (float) $delivery->destination_lng,
             );
 
         // Deja la entrega vinculada a esta cooperativa puntual (hoy nunca se
@@ -206,6 +209,7 @@ class DeliveryDispatchAdvancer
                     $candidateId,
                     (float) $delivery->origin_lat, (float) $delivery->origin_lng,
                     $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+                    (float) $delivery->destination_lat, (float) $delivery->destination_lng,
                 )) {
                     $nextCourierId = $candidateId;
                     break;

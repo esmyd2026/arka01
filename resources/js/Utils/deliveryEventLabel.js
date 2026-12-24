@@ -28,6 +28,8 @@ export function deliveryEventLabel(event, statusLabel) {
             return rejected ? 'Motorizado rechazó, sin más candidatos en la flota' : 'Motorizado no respondió, sin más candidatos en la flota';
         case 'search_expanded':
             return `Búsqueda ampliada a ${POOL_LABEL[meta.pool] ?? 'otra bolsa'}`;
+        case 'cash_settled':
+            return 'Motorizado confirmó que ya le entregó el efectivo al negocio';
         default:
             return statusLabel[event.event] ?? event.event;
     }

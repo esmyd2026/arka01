@@ -135,6 +135,11 @@ class DeliveryController extends Controller
             'secondary_contact_phone' => ['nullable', 'string', 'max:30'],
             'package_description' => ['nullable', 'string', 'max:2000'],
             'package_weight_kg' => ['nullable', 'numeric', 'min:0'],
+            // Cobro contra entrega (pedido explícito del usuario): mismos
+            // campos que ya acepta la API externa — ver
+            // Api\External\DeliveryController::store().
+            'order_payment_method' => ['nullable', 'string', Rule::in(['transfer', 'cash'])],
+            'cash_to_collect' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $fleet = $business->primaryDeliveryFleet();
@@ -272,6 +277,19 @@ class DeliveryController extends Controller
         abort_if(blank($delivery->proof_photo_path), 404);
 
         return Storage::disk('local')->response($delivery->proof_photo_path);
+    }
+
+    /**
+     * Foto del pedido en el local al recogerlo (pedido explícito del
+     * usuario) — mismo criterio que proofPhoto(), nunca una URL pública.
+     */
+    public function pickupPhoto(Request $request, Delivery $delivery): StreamedResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+        abort_if(blank($delivery->pickup_photo_path), 404);
+
+        return Storage::disk('local')->response($delivery->pickup_photo_path);
     }
 
     /**

@@ -4,12 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Delivery;
 use App\Models\DeliveryRating;
+use App\Services\GoogleRoutesService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Seguimiento en vivo compartible de una entrega (vertical Delivery, Fase
@@ -46,6 +49,20 @@ class PublicDeliveryTrackingController extends Controller
         $delivery->loadMissing('rating');
 
         return response()->json($this->publicPayload($delivery));
+    }
+
+    /**
+     * Pedido de un integrador externo: "¿expondrían la foto de evidencia
+     * como una URL?" — mismo link firmado que el resto del seguimiento,
+     * una sola imagen a la vez ('pickup' o 'proof', ver la ruta). 404 si
+     * esta entrega no tiene esa foto todavía.
+     */
+    public function photo(Delivery $delivery, string $type): StreamedResponse
+    {
+        $path = $type === 'pickup' ? $delivery->pickup_photo_path : $delivery->proof_photo_path;
+        abort_if(blank($path), 404);
+
+        return Storage::disk('local')->response($path);
     }
 
     /**
@@ -116,6 +133,59 @@ class PublicDeliveryTrackingController extends Controller
             // Para que el frontend sepa si ya se calificó y no muestre el
             // formulario dos veces (ver rate() más abajo).
             'rating' => $delivery->rating?->rating,
+            // Trazado del recorrido + tiempo estimado (pedido explícito
+            // del usuario: "siempre un poquito más por arriba, por el
+            // tema del tráfico") — null si Google Routes no está
+            // configurado o la entrega ya terminó (ya no hace falta).
+            'route' => $this->routeInfo($delivery),
         ];
+    }
+
+    /** @return array{coords: array<int, array{lat: float, lng: float}>, eta_minutes: int|null}|null */
+    private function routeInfo(Delivery $delivery): ?array
+    {
+        if (in_array($delivery->status, ['delivered', 'cancelled', 'delivery_failed'], true)) {
+            return null;
+        }
+
+        [$fromLat, $fromLng, $toLat, $toLng] = $this->routeEndpoints($delivery);
+
+        $route = app(GoogleRoutesService::class)->route($fromLat, $fromLng, $toLat, $toLng);
+        if (! $route) {
+            return null;
+        }
+
+        return [
+            'coords' => GoogleRoutesService::decodePolyline($route['encoded_polyline']),
+            // Google ya devuelve una duración consciente del tráfico actual
+            // (routingPreference: TRAFFIC_AWARE, ver GoogleRoutesService),
+            // pero igual se infla un 25% y se redondea hacia ARRIBA — nunca
+            // mostrar un tiempo más optimista de lo real.
+            'eta_minutes' => $route['duration_min'] !== null ? (int) ceil($route['duration_min'] * 1.25) : null,
+        ];
+    }
+
+    /**
+     * Desde dónde hasta dónde trazar: si el motorizado ya va en camino, el
+     * tramo que falta (desde SU posición en vivo); si todavía no hay nadie
+     * moviéndose, el recorrido completo origen→destino como referencia.
+     *
+     * @return array{0: float, 1: float, 2: float, 3: float}
+     */
+    private function routeEndpoints(Delivery $delivery): array
+    {
+        $profile = $delivery->courier?->courierProfile;
+        $courierKnown = in_array($delivery->status, self::LIVE_STATUSES, true)
+            && $profile?->current_lat !== null && $profile?->current_lng !== null;
+
+        if ($courierKnown && in_array($delivery->status, ['to_pickup', 'arrived_pickup'], true)) {
+            return [(float) $profile->current_lat, (float) $profile->current_lng, (float) $delivery->origin_lat, (float) $delivery->origin_lng];
+        }
+
+        if ($courierKnown) {
+            return [(float) $profile->current_lat, (float) $profile->current_lng, (float) $delivery->destination_lat, (float) $delivery->destination_lng];
+        }
+
+        return [(float) $delivery->origin_lat, (float) $delivery->origin_lng, (float) $delivery->destination_lat, (float) $delivery->destination_lng];
     }
 }

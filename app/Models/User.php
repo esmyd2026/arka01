@@ -459,6 +459,16 @@ class User extends Authenticatable
         return $this->hasOne(CourierProfile::class);
     }
 
+    /**
+     * Pedido explícito del usuario: que un motorizado pueda marcar sus
+     * propias zonas de riesgo — ver App\Services\Delivery\DeliveryDispatchCandidates,
+     * filtro personal al ofrecer (no bloquea ni recarga para nadie más).
+     */
+    public function courierRiskZones(): HasMany
+    {
+        return $this->hasMany(CourierRiskZone::class, 'courier_user_id');
+    }
+
     public function isCourier(): bool
     {
         return $this->courierProfile()->whereNull('deactivated_at')->exists();

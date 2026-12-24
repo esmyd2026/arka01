@@ -228,6 +228,66 @@ class WebhookDeliveryTest extends TestCase
         ]);
     }
 
+    /**
+     * Pedido de un integrador externo, en la misma consulta que el
+     * usuario: "¿podrían agregar un campo estructurado para método de pago
+     * y monto a cobrar... y avisarnos cuando el motorizado confirma que ya
+     * entregó el efectivo?" — DeliveryWebhookNotifier ya arma el payload
+     * con esos campos en cada cambio de estado.
+     */
+    public function test_the_webhook_payload_carries_the_cod_fields(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => BusinessWebhookEndpoint::generateSecret()]);
+        $courier = User::factory()->create();
+        $delivery = Delivery::factory()->for($business)->create([
+            'status' => 'arrived_destination',
+            'courier_user_id' => $courier->id,
+            'order_payment_method' => 'cash',
+            'cash_to_collect' => 15.0,
+        ]);
+
+        app(DeliveryLifecycle::class)->advance($delivery, 'delivered', $courier, code: $delivery->delivery_code);
+
+        Queue::assertPushed(DispatchWebhookDelivery::class, function (DispatchWebhookDelivery $job) use ($endpoint) {
+            if ($job->endpointId !== $endpoint->id || $job->event !== 'delivered') {
+                return false;
+            }
+
+            $payload = $job->payload['delivery'];
+
+            return $payload['order_payment_method'] === 'cash'
+                && $payload['cash_to_collect'] === 15.0
+                && $payload['cash_settled_at'] === null;
+        });
+    }
+
+    /**
+     * Pedido explícito de un integrador externo: "avisarnos por webhook
+     * cuando el motorizado confirma que ya entregó el efectivo al
+     * negocio" — evento nuevo, no es ningún status de la entrega.
+     */
+    public function test_settling_cash_dispatches_its_own_webhook_event(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => BusinessWebhookEndpoint::generateSecret()]);
+        $courier = User::factory()->create();
+        $delivery = Delivery::factory()->for($business)->create([
+            'status' => 'picked_up',
+            'courier_user_id' => $courier->id,
+            'order_payment_method' => 'cash',
+            'cash_to_collect' => 15.0,
+        ]);
+
+        app(DeliveryLifecycle::class)->settleCash($delivery, $courier);
+
+        Queue::assertPushed(DispatchWebhookDelivery::class, fn (DispatchWebhookDelivery $job) => $job->endpointId === $endpoint->id && $job->event === 'cash_settled');
+    }
+
     public function test_a_business_cannot_test_another_businesss_webhook_endpoint(): void
     {
         $business = $this->approvedBusiness();

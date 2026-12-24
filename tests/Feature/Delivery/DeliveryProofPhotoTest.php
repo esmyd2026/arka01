@@ -168,6 +168,69 @@ class DeliveryProofPhotoTest extends TestCase
             ->assertNotFound();
     }
 
+    /**
+     * Pedido explícito del usuario: "que el motorizado pueda tomar una
+     * foto cuando vaya a retirar el pedido al local" — antes el backend
+     * solo guardaba foto al ENTREGAR, nunca al RECOGER (la columna
+     * `pickup_photo_path` ni existía).
+     */
+    public function test_the_courier_can_attach_a_photo_when_picking_up(): void
+    {
+        Storage::fake('local');
+
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.1807, 'origin_lng' => -78.4678,
+            'destination_lat' => -0.2100, 'destination_lng' => -78.5000,
+            'recipient_name' => 'Juan Pérez',
+        ]);
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'to_pickup']));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'arrived_pickup']));
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), [
+                'proof_photo' => UploadedFile::fake()->image('local.jpg'),
+                'code' => $delivery->pickup_code,
+            ])
+            ->assertRedirect();
+
+        $delivery->refresh();
+        $this->assertSame('picked_up', $delivery->status);
+        $this->assertNotNull($delivery->pickup_photo_path);
+        $this->assertNull($delivery->proof_photo_path);
+        Storage::disk('local')->assertExists($delivery->pickup_photo_path);
+    }
+
+    public function test_the_owning_business_can_view_the_pickup_photo(): void
+    {
+        Storage::fake('local');
+
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.1807, 'origin_lng' => -78.4678,
+            'destination_lat' => -0.2100, 'destination_lng' => -78.5000,
+            'recipient_name' => 'Juan Pérez',
+        ]);
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'to_pickup']));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'arrived_pickup']));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, 'picked_up']), [
+            'proof_photo' => UploadedFile::fake()->image('local.jpg'),
+            'code' => $delivery->pickup_code,
+        ]);
+
+        $this->actingAs($business->user)
+            ->get(route('business.deliveries.pickup-photo', $delivery->fresh()))
+            ->assertOk();
+    }
+
     public function test_deleting_a_delivery_removes_its_proof_photo_from_disk(): void
     {
         Storage::fake('local');

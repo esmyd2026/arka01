@@ -51,7 +51,7 @@ class DeliveryController extends Controller
         // oculto: es solo del destinatario.
         $delivery->makeVisible('pickup_code');
 
-        return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)]);
+        return response()->json($this->deliveryPayload($delivery));
     }
 
     /**
@@ -106,6 +106,15 @@ class DeliveryController extends Controller
             'order_items.*.quantity' => ['nullable', 'numeric', 'min:0'],
             'order_items.*.notes' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],
+            // Cobro contra entrega (pedido explícito del usuario y de un
+            // integrador externo, en la misma consulta): cómo paga el
+            // CLIENTE el pedido — 'transfer' ya pagado, no se cobra nada;
+            // 'cash' el motorizado cobra `cash_to_collect` al entregar (si
+            // no se manda, se completa con `order_total`). No tiene nada
+            // que ver con `payment_method` (ese es sobre la TARIFA DE
+            // ENVÍO, lo decide el motorizado al entregar).
+            'order_payment_method' => ['nullable', 'string', Rule::in(['transfer', 'cash'])],
+            'cash_to_collect' => ['nullable', 'numeric', 'min:0'],
             // Pedido explícito de un integrador externo: "poder decidir si
             // es una cooperativa o un motorizado en su flota" — ver
             // GET /fleet para consultar antes quiénes están disponibles.
@@ -142,6 +151,10 @@ class DeliveryController extends Controller
             $validated['origin_address'] = $branch->address;
         }
 
+        if (($validated['order_payment_method'] ?? null) === 'cash' && ! isset($validated['cash_to_collect'])) {
+            $validated['cash_to_collect'] = $validated['order_total'] ?? null;
+        }
+
         // Si va directo a la cooperativa de respaldo, la cotización ya
         // toma en cuenta SU tarifa propia (tabla de tramos o tarifa plana
         // por km, si la configuró) — pedido explícito del usuario: "las
@@ -175,7 +188,28 @@ class DeliveryController extends Controller
 
         $delivery->refresh()->makeVisible('pickup_code');
 
-        return response()->json([...$delivery->toArray(), 'tracking_url' => $this->trackingUrl($delivery)], 201);
+        return response()->json($this->deliveryPayload($delivery), 201);
+    }
+
+    /**
+     * Agrega al JSON crudo del modelo lo que un integrador externo no
+     * puede armar solo: el link de seguimiento, y las URLs de las fotos de
+     * evidencia (recogida/entrega) cuando existan — pedido explícito de un
+     * integrador externo: "¿la expondrían en el webhook o en
+     * GET /deliveries/{id} como una URL?".
+     */
+    private function deliveryPayload(Delivery $delivery): array
+    {
+        return [
+            ...$delivery->toArray(),
+            'tracking_url' => $this->trackingUrl($delivery),
+            'pickup_photo_url' => $delivery->pickup_photo_path ? URL::temporarySignedRoute(
+                'public.deliveries.photo', now()->addHours(24), ['delivery' => $delivery->public_id, 'type' => 'pickup']
+            ) : null,
+            'proof_photo_url' => $delivery->proof_photo_path ? URL::temporarySignedRoute(
+                'public.deliveries.photo', now()->addHours(24), ['delivery' => $delivery->public_id, 'type' => 'proof']
+            ) : null,
+        ];
     }
 
     /**

@@ -55,6 +55,23 @@ class DeliveryWebhookNotifier
                 'tracking_url' => URL::temporarySignedRoute(
                     'public.deliveries.track', now()->addHours(24), ['delivery' => $delivery->public_id]
                 ),
+                // Cobro contra entrega (pedido explícito de un integrador
+                // externo, en la misma consulta que el usuario): cómo paga
+                // el cliente el PEDIDO (no la tarifa de envío), cuánto
+                // cobrar en efectivo si aplica, y si el motorizado ya le
+                // entregó ese efectivo al negocio.
+                'order_payment_method' => $delivery->order_payment_method,
+                'cash_to_collect' => $delivery->cash_to_collect !== null ? (float) $delivery->cash_to_collect : null,
+                'cash_settled_at' => $delivery->cash_settled_at?->toIso8601String(),
+                // Foto de evidencia — pedido del mismo integrador: "si
+                // agregan captura de foto... ¿la expondrían como una URL?".
+                // Null hasta que exista esa foto en particular.
+                'pickup_photo_url' => $delivery->pickup_photo_path ? URL::temporarySignedRoute(
+                    'public.deliveries.photo', now()->addHours(24), ['delivery' => $delivery->public_id, 'type' => 'pickup']
+                ) : null,
+                'proof_photo_url' => $delivery->proof_photo_path ? URL::temporarySignedRoute(
+                    'public.deliveries.photo', now()->addHours(24), ['delivery' => $delivery->public_id, 'type' => 'proof']
+                ) : null,
             ],
             'occurred_at' => now()->toIso8601String(),
         ];

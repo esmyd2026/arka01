@@ -33,6 +33,14 @@ const STATUS_LABELS = {
 const LIVE_STATUSES = ['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination'];
 const isLive = (status) => LIVE_STATUSES.includes(status);
 
+// Trazado del recorrido + tiempo estimado (pedido explícito del usuario:
+// "siempre un poquito más por arriba, por el tema del tráfico") — se
+// calcula del lado del servidor (PublicDeliveryTrackingController), que sí
+// puede llamar a Google Routes; esta página pública no tiene sesión para
+// pedirlo ella misma.
+const routeCoords = computed(() => current.value.route?.coords ?? []);
+const etaMinutes = computed(() => current.value.route?.eta_minutes ?? null);
+
 async function refresh() {
     try {
         const response = await fetch(props.statusUrl, { headers: { Accept: 'application/json' } });
@@ -135,7 +143,10 @@ const mapMarkers = computed(() => {
             </div>
 
             <div class="bg-arka-card rounded-arka shadow overflow-hidden">
-                <FleetMap :markers="mapMarkers" height="380px" />
+                <FleetMap :markers="mapMarkers" :route="routeCoords" height="380px" />
+                <p v-if="etaMinutes !== null" class="px-4 py-2 text-sm text-arka-text border-t border-arka-border">
+                    Tiempo estimado de llegada: <strong>~{{ etaMinutes }} min</strong>
+                </p>
             </div>
 
             <p v-if="isLive(current.status)" class="text-xs text-arka-text-muted text-center">

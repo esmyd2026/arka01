@@ -49,6 +49,7 @@ use App\Http\Controllers\CourierWalletController;
 use App\Http\Controllers\BusinessBranchController;
 use App\Http\Controllers\BusinessDeliveryCooperativeController;
 use App\Http\Controllers\BusinessDeliveryFleetController;
+use App\Http\Controllers\BusinessDeliveryZoneController;
 use App\Http\Controllers\BusinessProfileController;
 use App\Http\Controllers\BusinessWebhookController;
 use App\Http\Controllers\CooperativeBankAccountController;
@@ -65,12 +66,14 @@ use App\Http\Controllers\CourierDeliveryController;
 use App\Http\Controllers\CourierFleetController;
 use App\Http\Controllers\CourierLocationController;
 use App\Http\Controllers\CourierProfileController;
+use App\Http\Controllers\CourierRiskZoneController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DeliveryCooperativeAssignmentController;
 use App\Http\Controllers\DeliveryCooperativeCourierController;
 use App\Http\Controllers\DeliveryCooperativeDashboardController;
 use App\Http\Controllers\DeliveryCooperativeProfileController;
+use App\Http\Controllers\DeliveryCooperativeZoneController;
 use App\Http\Controllers\DeliveryQuoteController;
 use App\Http\Controllers\DriverBankAccountController;
 use App\Http\Controllers\CourierDirectoryController;
@@ -337,6 +340,7 @@ Route::middleware('auth')->group(function () {
             // Incidencias, evidencia y devoluciones (vertical Delivery, Fase 6).
             Route::post('/negocio/entregas/{delivery}/incidencias', [DeliveryController::class, 'reportIncident'])->name('business.deliveries.incidents.store');
             Route::get('/negocio/entregas/{delivery}/foto-evidencia', [DeliveryController::class, 'proofPhoto'])->name('business.deliveries.proof-photo');
+            Route::get('/negocio/entregas/{delivery}/foto-recogida', [DeliveryController::class, 'pickupPhoto'])->name('business.deliveries.pickup-photo');
             Route::post('/negocio/entregas/{delivery}/devolucion', [DeliveryController::class, 'requestReturn'])->name('business.deliveries.request-return');
 
             // Billetera de pagos Delivery (vertical Delivery) — cuánto le
@@ -365,6 +369,15 @@ Route::middleware('auth')->group(function () {
             Route::post('/negocio/webhooks/{endpoint}/test', [BusinessWebhookController::class, 'test'])
                 ->middleware('throttle:10,1')
                 ->name('business.webhooks.test');
+
+            // Zonas de riesgo propias (vertical Delivery) — pedido
+            // explícito del usuario: "así mismo como el admin hace las
+            // zonas de riesgo, también las empresas... creen sus propias
+            // zonas de riesgo" — ver App\Services\Delivery\DeliveryZoneResolver.
+            Route::get('/negocio/zonas-de-riesgo', [BusinessDeliveryZoneController::class, 'index'])->name('business.delivery-zones.index');
+            Route::post('/negocio/zonas-de-riesgo', [BusinessDeliveryZoneController::class, 'store'])->name('business.delivery-zones.store');
+            Route::patch('/negocio/zonas-de-riesgo/{zone}', [BusinessDeliveryZoneController::class, 'update'])->name('business.delivery-zones.update');
+            Route::delete('/negocio/zonas-de-riesgo/{zone}', [BusinessDeliveryZoneController::class, 'destroy'])->name('business.delivery-zones.destroy');
         });
     });
 
@@ -394,6 +407,13 @@ Route::middleware('auth')->group(function () {
             // DeliveryCooperativeDashboardController y DeliveryCooperativeAssignmentController.
             Route::get('/cooperativa-delivery/entregas', [DeliveryCooperativeDashboardController::class, 'index'])->name('delivery-cooperative.deliveries.index');
             Route::post('/cooperativa-delivery/entregas/{delivery}/asignar', [DeliveryCooperativeAssignmentController::class, 'assign'])->name('delivery-cooperative.deliveries.assign');
+
+            // Zonas de riesgo propias (vertical Delivery) — mismo pedido
+            // que para el negocio, ver App\Services\Delivery\DeliveryZoneResolver.
+            Route::get('/cooperativa-delivery/zonas-de-riesgo', [DeliveryCooperativeZoneController::class, 'index'])->name('delivery-cooperative.delivery-zones.index');
+            Route::post('/cooperativa-delivery/zonas-de-riesgo', [DeliveryCooperativeZoneController::class, 'store'])->name('delivery-cooperative.delivery-zones.store');
+            Route::patch('/cooperativa-delivery/zonas-de-riesgo/{zone}', [DeliveryCooperativeZoneController::class, 'update'])->name('delivery-cooperative.delivery-zones.update');
+            Route::delete('/cooperativa-delivery/zonas-de-riesgo/{zone}', [DeliveryCooperativeZoneController::class, 'destroy'])->name('delivery-cooperative.delivery-zones.destroy');
         });
     });
 
@@ -426,6 +446,14 @@ Route::middleware('auth')->group(function () {
     Route::post('/motorizado/flotas/miembros/{member}/salir', [CourierFleetController::class, 'leave'])->name('courier.fleets.members.leave');
     Route::post('/motorizado/flotas/miembros/{member}/pausar-solicitudes', [CourierFleetController::class, 'toggleRequests'])->name('courier.fleets.members.toggle-requests');
 
+    // Zonas de riesgo propias del motorizado (vertical Delivery) — pedido
+    // explícito del usuario: filtro personal, no bloquea ni recarga la
+    // entrega para nadie más, ver App\Services\Delivery\DeliveryDispatchCandidates.
+    Route::get('/motorizado/zonas-de-riesgo', [CourierRiskZoneController::class, 'index'])->name('courier.risk-zones.index');
+    Route::post('/motorizado/zonas-de-riesgo', [CourierRiskZoneController::class, 'store'])->name('courier.risk-zones.store');
+    Route::patch('/motorizado/zonas-de-riesgo/{zone}', [CourierRiskZoneController::class, 'update'])->name('courier.risk-zones.update');
+    Route::delete('/motorizado/zonas-de-riesgo/{zone}', [CourierRiskZoneController::class, 'destroy'])->name('courier.risk-zones.destroy');
+
     // Cooperativas de motorizados del lado del courier (vertical Delivery,
     // Fase 4) — mismo criterio de "capacidad compatible" que las flotas.
     Route::get('/motorizado/cooperativas', [CourierCooperativeController::class, 'index'])->name('courier.cooperatives.index');
@@ -448,6 +476,10 @@ Route::middleware('auth')->group(function () {
         ->name('courier.deliveries.advance');
     Route::post('/motorizado/entregas/{delivery}/fallar', [CourierDeliveryController::class, 'fail'])->name('courier.deliveries.fail');
     Route::post('/motorizado/entregas/{delivery}/incidencias', [CourierDeliveryController::class, 'reportIncident'])->name('courier.deliveries.incidents.store');
+    // Cobro contra entrega (pedido explícito del usuario): el motorizado
+    // confirma que ya le entregó al negocio el efectivo que cobró del
+    // cliente — ver DeliveryLifecycle::settleCash().
+    Route::post('/motorizado/entregas/{delivery}/liquidar-efectivo', [CourierDeliveryController::class, 'settleCash'])->name('courier.deliveries.settle-cash');
 
     // Billetera de pagos Delivery — cuánto le debe la plataforma a este
     // motorizado (o cuánto debe él), ver DeliveryLifecycle::recordWalletEntries().
@@ -977,6 +1009,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/entregas/buscar-motorizados', [AdminDeliveryController::class, 'searchCouriers'])->name('deliveries.search-couriers');
     Route::get('/entregas/{delivery}', [AdminDeliveryController::class, 'show'])->name('deliveries.show');
     Route::post('/entregas/{delivery}/reasignar', [AdminDeliveryController::class, 'reassign'])->name('deliveries.reassign');
+    Route::get('/entregas/{delivery}/foto-recogida', [AdminDeliveryController::class, 'pickupPhoto'])->name('deliveries.pickup-photo');
+    Route::get('/entregas/{delivery}/foto-evidencia', [AdminDeliveryController::class, 'proofPhoto'])->name('deliveries.proof-photo');
 
     // Billetera de pagos Delivery — overview de toda la plataforma y
     // acciones de liquidación manual (transferencia real ocurrida fuera
@@ -1160,6 +1194,13 @@ Route::middleware('signed')->group(function () {
     // firmado — sin cuenta, una sola vez por entrega (ver
     // PublicDeliveryTrackingController::rate()).
     Route::post('/entregas/seguir/{delivery:public_id}/calificar', [PublicDeliveryTrackingController::class, 'rate'])->name('public.deliveries.rate');
+    // Foto de evidencia (recogida o entrega) servida por link firmado —
+    // pedido de un integrador externo: "¿la expondrían en el webhook o en
+    // GET /deliveries/{id} como una URL?" — ver DeliveryWebhookNotifier y
+    // Api\External\DeliveryController.
+    Route::get('/entregas/seguir/{delivery:public_id}/foto/{type}', [PublicDeliveryTrackingController::class, 'photo'])
+        ->where('type', 'pickup|proof')
+        ->name('public.deliveries.photo');
 });
 
 // "Referí a tu conductor" (pedido explícito del usuario): landing pública,
