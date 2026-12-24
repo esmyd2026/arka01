@@ -4,6 +4,7 @@ import { Head } from '@inertiajs/vue3';
 import axios from 'axios';
 import FleetMap from '@/Components/FleetMap.vue';
 import ApplicationLogo from '@/Components/ApplicationLogo.vue';
+import DeliveryPriceBreakdown from '@/Components/DeliveryPriceBreakdown.vue';
 
 // Página pública (vertical Delivery, Fase 9) — calco de Public/RideTracking.vue.
 // No usa AuthenticatedLayout a propósito: quien la abre no tiene sesión.
@@ -110,6 +111,12 @@ const mapMarkers = computed(() => {
 
     return markers;
 });
+
+// Trazado de la(s) zona(s) de riesgo que aplicaron al crearse (pedido
+// explícito del usuario: "colocar en el seguimiento si está dentro de una
+// zona de riesgo en el mapa, poner ese trazado") — ya viene armado del
+// servidor con el color según su nivel de riesgo (ver Delivery::riskZonesForMap()).
+const riskZones = computed(() => current.value.risk_zones ?? []);
 </script>
 
 <template>
@@ -143,7 +150,7 @@ const mapMarkers = computed(() => {
             </div>
 
             <div class="bg-arka-card rounded-arka shadow overflow-hidden">
-                <FleetMap :markers="mapMarkers" :route="routeCoords" height="380px" />
+                <FleetMap :markers="mapMarkers" :route="routeCoords" :zones="riskZones" height="380px" />
                 <p v-if="etaMinutes !== null" class="px-4 py-2 text-sm text-arka-text border-t border-arka-border">
                     Tiempo estimado de llegada: <strong>~{{ etaMinutes }} min</strong>
                 </p>
@@ -155,6 +162,11 @@ const mapMarkers = computed(() => {
             <p v-else class="text-xs text-arka-text-muted text-center">
                 Esta es la última posición registrada.
             </p>
+            <p v-if="riskZones.length" class="text-xs text-arka-text-muted text-center">
+                El área sombreada es una zona de riesgo declarada por el negocio o la cooperativa — por eso el envío incluye ese recargo.
+            </p>
+
+            <DeliveryPriceBreakdown v-if="current.price_breakdown" :breakdown="current.price_breakdown" :country="current.country" />
 
             <!-- Calificación automática del motorizado — solo cuando ya se
                  entregó y todavía no se calificó (vertical Delivery). -->

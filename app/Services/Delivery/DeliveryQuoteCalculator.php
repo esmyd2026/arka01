@@ -28,7 +28,7 @@ class DeliveryQuoteCalculator
      *                                                   (tarifa mínima, recargo nocturno, recargo de zona) sigue
      *                                                   viniendo de la tarifa del negocio/país de siempre. Si la
      *                                                   cooperativa no tiene tarifa propia, no cambia nada.
-     * @return array{distance_km: float, base_price: float, night_surcharge: float, risk_surcharge: float, total_price: float, is_night: bool, rate_per_km: float}
+     * @return array{distance_km: float, base_price: float, night_surcharge: float, night_surcharge_percent: int, risk_surcharge: float, risk_surcharge_percent: int, risk_zone_name: ?string, total_price: float, is_night: bool, rate_per_km: float}
      */
     public static function calculate(
         Business $business,
@@ -99,14 +99,52 @@ class DeliveryQuoteCalculator
 
         $riskSurcharge = round($basePrice * ($zoneMatch['surcharge_percent'] / 100), 2);
 
+        // Nombre de la zona que explica el recargo (pedido de un integrador
+        // externo: un "motivo en texto", no solo el monto) — entre las
+        // zonas que matchearon (origen y/o destino), la que tiene el
+        // porcentaje que de verdad se aplicó (el máximo, nunca se suman).
+        // Si empatan, gana la primera — da igual cuál mientras el % sea el
+        // mismo.
+        $riskZone = collect($zoneMatch['zones'])->first(fn ($zone) => $zone->surcharge_percent === $zoneMatch['surcharge_percent']);
+
         return [
             'distance_km' => round($distanceKm, 2),
             'rate_per_km' => $effectiveRatePerKm,
             'base_price' => $basePrice,
             'night_surcharge' => $nightSurcharge,
-            'risk_surcharge' => $riskSurcharge,
-            'total_price' => PriceCalculator::roundUpToDime($basePrice + $nightSurcharge + $riskSurcharge),
+            'night_surcharge_percent' => $isNight ? (int) $settings->night_surcharge_percent : 0,
             'is_night' => $isNight,
+            'risk_surcharge' => $riskSurcharge,
+            'risk_surcharge_percent' => (int) $zoneMatch['surcharge_percent'],
+            'risk_zone_name' => $riskSurcharge > 0 ? $riskZone?->name : null,
+            // Snapshot de TODAS las zonas que matchearon (no solo la que
+            // ganó el recargo) — para dibujar el trazado completo en el
+            // mapa de seguimiento, ver Delivery::priceBreakdown() y
+            // PublicDeliveryTrackingController.
+            'risk_zones_snapshot' => collect($zoneMatch['zones'])->map(fn ($zone) => [
+                'id' => $zone->id,
+                'name' => $zone->name,
+                'risk_level' => $zone->risk_level,
+                'surcharge_percent' => $zone->surcharge_percent,
+                'polygon' => $zone->polygon,
+            ])->values()->all(),
+            // Filas listas para iterar (pedido explícito del usuario: "una
+            // variable de recargo y abajo el concepto de ese recargo") —
+            // mismo criterio/forma que Delivery::priceBreakdown(), acá
+            // repetido porque esto corre ANTES de que exista la entrega.
+            'surcharges' => array_values(array_filter([
+                $isNight && $nightSurcharge > 0 ? [
+                    'concept' => 'Recargo nocturno',
+                    'percent' => (int) $settings->night_surcharge_percent,
+                    'amount' => $nightSurcharge,
+                ] : null,
+                $riskSurcharge > 0 ? [
+                    'concept' => $riskZone?->name ?? 'Zona de riesgo',
+                    'percent' => (int) $zoneMatch['surcharge_percent'],
+                    'amount' => $riskSurcharge,
+                ] : null,
+            ])),
+            'total_price' => PriceCalculator::roundUpToDime($basePrice + $nightSurcharge + $riskSurcharge),
         ];
     }
 

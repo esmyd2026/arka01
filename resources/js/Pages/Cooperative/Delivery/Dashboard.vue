@@ -4,6 +4,7 @@ import { Head, router, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import FleetMap from '@/Components/FleetMap.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
+import { formatCurrency } from '@/Utils/currency';
 
 // Panel operativo de la cooperativa de motorizados (vertical Delivery) —
 // calco recortado de Cooperative/Dashboard.vue (pasajeros): roster en vivo
@@ -21,6 +22,7 @@ const props = defineProps({
     // solo faltaban estas dos.
     managing: { type: Array, required: true },
     delivered: { type: Object, required: true },
+    country: { type: Object, required: true },
 });
 
 const STATUS_COLOR = { available: '#19B982', busy: '#f59e0b', offline: '#94a3b8' };
@@ -137,8 +139,9 @@ onBeforeUnmount(() => {
                     <p v-if="!needsAssignment.length" class="text-sm text-arka-text-muted">No hay entregas de tu pool esperando asignación.</p>
                     <div v-else class="space-y-3">
                         <div v-for="delivery in needsAssignment" :key="delivery.id" class="p-3 rounded-arka border border-arka-border">
-                            <p class="text-sm text-arka-text">
-                                <span class="font-medium">{{ delivery.business?.name }}</span> — {{ delivery.recipient_name }}
+                            <p class="text-sm text-arka-text flex items-center justify-between gap-2">
+                                <span><span class="font-medium">{{ delivery.business?.name }}</span> — {{ delivery.recipient_name }}</span>
+                                <span v-if="delivery.price != null" class="text-arka-text-muted shrink-0">{{ formatCurrency(delivery.price, country) }}</span>
                             </p>
                             <p class="text-xs text-arka-text-muted">{{ delivery.origin_address }} → {{ delivery.destination_address }}</p>
                             <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -158,9 +161,12 @@ onBeforeUnmount(() => {
                 <div v-if="pendingAcceptance.length" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
                     <h3 class="text-lg font-medium text-arka-text mb-3">Pendientes de aceptación</h3>
                     <ul class="space-y-2 text-sm">
-                        <li v-for="delivery in pendingAcceptance" :key="delivery.id" class="flex justify-between">
+                        <li v-for="delivery in pendingAcceptance" :key="delivery.id" class="flex justify-between gap-3">
                             <span class="text-arka-text">{{ delivery.business?.name }} — {{ delivery.recipient_name }}</span>
-                            <span class="text-arka-text-muted">Ofrecida a {{ delivery.courier?.name }}</span>
+                            <span class="text-arka-text-muted text-right shrink-0">
+                                Ofrecida a {{ delivery.courier?.name }}
+                                <template v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</template>
+                            </span>
                         </li>
                     </ul>
                 </div>
@@ -175,6 +181,7 @@ onBeforeUnmount(() => {
                             <span class="text-arka-text">{{ delivery.business?.name }} — {{ delivery.recipient_name }}</span>
                             <span class="text-arka-text-muted text-right shrink-0">
                                 {{ delivery.courier?.name ?? '—' }} · {{ DELIVERY_STATUS_LABEL[delivery.status] ?? delivery.status }}
+                                <template v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</template>
                             </span>
                         </li>
                     </ul>
@@ -189,7 +196,10 @@ onBeforeUnmount(() => {
                     <ul v-else class="space-y-2 text-sm">
                         <li v-for="delivery in delivered.data" :key="delivery.id" class="flex justify-between gap-3">
                             <span class="text-arka-text">{{ delivery.business?.name }} — {{ delivery.recipient_name }}</span>
-                            <span class="text-arka-text-muted shrink-0">{{ delivery.courier?.name ?? '—' }}</span>
+                            <span class="text-arka-text-muted shrink-0">
+                                {{ delivery.courier?.name ?? '—' }}
+                                <template v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</template>
+                            </span>
                         </li>
                     </ul>
                     <div class="mt-3 flex justify-between text-sm">

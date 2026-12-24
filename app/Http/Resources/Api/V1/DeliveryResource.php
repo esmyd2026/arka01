@@ -9,10 +9,15 @@ use Illuminate\Support\Facades\URL;
 /**
  * Entrega para la app móvil del motorizado (API Flutter) — reemplaza
  * devolver el modelo Eloquent crudo (aceptable en Inertia, no en un
- * contrato de API versionado). Deliberadamente SIN `price`: es el costo
- * que paga el negocio por el servicio, nunca la ganancia del motorizado
- * (mismo criterio ya establecido en Courier/Deliveries/*.vue, lado web) —
- * lo que el motorizado gana por esta entrega está en `courier_wallet_entry`.
+ * contrato de API versionado).
+ *
+ * `price_breakdown` SÍ incluye el precio del envío (pedido explícito del
+ * usuario: "el cliente, la cooperativa, el motorizado y las empresas"
+ * deben ver el mismo desglose) — esto revierte una decisión anterior de
+ * nunca mandarle `price` al motorizado por ser "la ganancia del negocio,
+ * no la suya". Lo que el motorizado GANA por esta entrega sigue siendo un
+ * dato aparte, sin relación con este desglose: está en
+ * `courier_wallet_entry` (pago plano por km, nunca un % de este precio).
  */
 class DeliveryResource extends JsonResource
 {
@@ -56,6 +61,10 @@ class DeliveryResource extends JsonResource
             'package_description' => $this->package_description,
             'package_weight_kg' => $this->package_weight_kg !== null ? (float) $this->package_weight_kg : null,
             'distance_km' => $this->distance_km !== null ? (float) $this->distance_km : null,
+            // Desglose completo del costo del envío (pedido explícito del
+            // usuario, ver comentario de clase arriba) — null si la entrega
+            // es anterior a este desglose (nunca se guardó por partes).
+            'price_breakdown' => $this->priceBreakdown(),
             // Cuándo vence esta oferta puntual — solo tiene valor mientras
             // 'status' sigue en 'searching_courier' y la oferta es la de
             // ESTE motorizado (ver DeliveryDispatchAdvancer::offerTo()).

@@ -321,6 +321,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/negocio/flota/solicitudes/{invitation}/rechazar', [BusinessDeliveryFleetController::class, 'rejectJoinRequest'])->name('business.fleet.requests.reject');
             // Billetera de pagos Delivery — tarifa de pago a motorizados.
             Route::patch('/negocio/flota/tarifa-pago', [BusinessDeliveryFleetController::class, 'updatePayRate'])->name('business.fleet.pay-rate');
+            Route::patch('/negocio/flota/despacho-automatico', [BusinessDeliveryFleetController::class, 'updateDispatchSettings'])->name('business.fleet.dispatch-settings');
 
             // Entregas (vertical Delivery, Fase 5) — crear y seguir, sin
             // motor de despacho automático todavía (Fase 6): el motorizado
@@ -337,6 +338,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/negocio/entregas/{delivery}/cancelar', [DeliveryController::class, 'cancel'])->name('business.deliveries.cancel');
             Route::post('/negocio/entregas/{delivery}/ampliar-busqueda', [DeliveryController::class, 'expandSearch'])->name('business.deliveries.expand-search');
             Route::post('/negocio/entregas/{delivery}/asignar', [DeliveryController::class, 'assignCourier'])->name('business.deliveries.assign-courier');
+            Route::get('/negocio/entregas/{delivery}/mapa-flota', [DeliveryController::class, 'fleetMap'])->name('business.deliveries.fleet-map');
             // Incidencias, evidencia y devoluciones (vertical Delivery, Fase 6).
             Route::post('/negocio/entregas/{delivery}/incidencias', [DeliveryController::class, 'reportIncident'])->name('business.deliveries.incidents.store');
             Route::get('/negocio/entregas/{delivery}/foto-evidencia', [DeliveryController::class, 'proofPhoto'])->name('business.deliveries.proof-photo');

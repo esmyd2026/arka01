@@ -37,6 +37,12 @@ class DeliveryWebhookNotifier
                 // para una integración real.
                 'external_order_number' => $delivery->external_order_number,
                 'status' => $delivery->status,
+                // Desglose del precio (pedido explícito del usuario: "enviar
+                // por la API a la empresa... el porcentaje que está
+                // recibiendo de recargo por la zona de riesgo... en un
+                // texto") — mismo contrato que GET /deliveries/{id} y la API
+                // del motorizado, ver Delivery::priceBreakdown().
+                'price_breakdown' => $delivery->priceBreakdown(),
                 'recipient_name' => $delivery->recipient_name,
                 // Motorizado asignado — null mientras se sigue buscando.
                 // El negocio externo lo necesita para mostrarle al

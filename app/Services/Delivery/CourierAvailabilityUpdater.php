@@ -22,6 +22,12 @@ class CourierAvailabilityUpdater
             abort(403, 'Su perfil de motorizado todavía no está verificado y aprobado.');
         }
 
+        // Capturado ANTES de guardar — hace falta la transición
+        // desconectado→disponible, no "sigue disponible" (este método
+        // también se llama en cada ping periódico de ubicación mientras ya
+        // está disponible, no solo al conectarse).
+        $justBecameAvailable = $isAvailable && ! $profile->is_available;
+
         $profile->update([
             'current_lat' => $lat,
             'current_lng' => $lng,
@@ -30,5 +36,12 @@ class CourierAvailabilityUpdater
         ]);
 
         broadcast(new CourierLocationUpdated($profile))->toOthers();
+
+        // Pedido explícito del usuario: "que el que esté más cercano, que
+        // esté disponible, se le pueda asignar automáticamente si llega"
+        // — ver DeliveryDispatchAdvancer::offerExhaustedDeliveriesTo().
+        if ($justBecameAvailable) {
+            DeliveryDispatchAdvancer::offerExhaustedDeliveriesTo($profile->user);
+        }
     }
 }

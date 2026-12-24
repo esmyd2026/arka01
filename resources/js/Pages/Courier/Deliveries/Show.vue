@@ -11,6 +11,7 @@ import { formatCurrency } from '@/Utils/currency';
 import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
 import { fetchOsrmRoute } from '@/Utils/osrmRoute';
 import FleetMap from '@/Components/FleetMap.vue';
+import DeliveryPriceBreakdown from '@/Components/DeliveryPriceBreakdown.vue';
 
 const props = defineProps({
     delivery: { type: Object, required: true },
@@ -170,11 +171,13 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="bg-arka-card rounded-arka shadow overflow-hidden">
-                    <FleetMap :markers="mapMarkers" :route="routeCoords" height="260px" />
+                    <FleetMap :markers="mapMarkers" :route="routeCoords" :zones="delivery.risk_zones" height="260px" />
                     <p v-if="etaMinutes !== null" class="px-4 py-2 text-xs text-arka-text-muted border-t border-arka-border">
                         Tiempo estimado del recorrido: ~{{ etaMinutes }} min (con margen por tráfico)
                     </p>
                 </div>
+
+                <DeliveryPriceBreakdown v-if="delivery.price_breakdown" :breakdown="delivery.price_breakdown" :country="country" title="Desglose de esta carrera" />
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">
                     <p><span class="text-arka-text-muted">Negocio:</span> <span class="text-arka-text">{{ delivery.business?.name }}</span></p>

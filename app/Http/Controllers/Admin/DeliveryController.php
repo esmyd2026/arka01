@@ -93,6 +93,9 @@ class DeliveryController extends Controller
         // El admin sí puede ver ambos códigos — hace falta para resolver
         // disputas (ver App\Models\Delivery::$hidden).
         $delivery->makeVisible(['pickup_code', 'delivery_code']);
+        // Desglose del precio — mismo criterio que Business/Deliveries/Show.vue.
+        $delivery->price_breakdown = $delivery->priceBreakdown();
+        $delivery->risk_zones = $delivery->riskZonesForMap();
 
         // Mapa (pedido explícito del usuario: "el panel admin se siente
         // corto") — origen, destino y el motorizado si ya tiene posición,

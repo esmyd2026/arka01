@@ -84,6 +84,33 @@ Ese `tracking_url` es el feedback al cliente final que pediste: un link público
 
 Si quieres cotizar el envío ANTES de confirmarle el pedido al cliente (por ejemplo, para mostrarle el costo de envío antes de que pague), usa `POST /api/external/v1/quotes` con el mismo origen/destino — no crea ninguna entrega, solo devuelve el precio. Es libre: se puede llamar cuantas veces haga falta (al cambiar la dirección del cliente, por ejemplo) para integrarlo a tu propia lógica de costo de envío.
 
+### Novedad v1.1 — desglose del recargo, con el motivo en texto
+
+Pedido explícito de un integrador externo: saber el % de recargo por zona de riesgo y un motivo en texto, no solo el monto. Ya está construido — `POST /quotes` (y toda entrega creada) ahora responde así (campo a campo, nada de lo que ya tenías cambió de nombre ni de significado):
+
+```json
+{
+  "distance_km": 4.8,
+  "rate_per_km": 0.45,
+  "base_price": 2.16,
+  "night_surcharge": 0,
+  "night_surcharge_percent": 0,
+  "is_night": false,
+  "risk_surcharge": 0.32,
+  "risk_surcharge_percent": 15,
+  "risk_zone_name": "Zona roja — El Guasmo",
+  "total_price": 2.75,
+  "surcharges": [
+    { "concept": "Zona roja — El Guasmo", "percent": 15, "amount": 0.32 }
+  ]
+}
+```
+
+- Los 7 campos que ya consumías (`distance_km` … `is_night`) siguen exactamente igual — no hace falta tocar el mapeo que ya tienes para esos.
+- Nuevo: `night_surcharge_percent` y `risk_surcharge_percent` (el % usado para calcular cada recargo), `risk_zone_name` (el nombre que le puso quien armó la zona — admin, negocio o cooperativa; `null` si no cayó en ninguna) y `surcharges`: un arreglo con una fila por cada recargo que sí aplicó (vacío si ninguno), cada una con `concept` (el texto a mostrar), `percent` y `amount` — pensado para que lo recorras directo sin tener que armar el texto vos mismo.
+- Mismo desglose, con el precio ya real (no estimado), viaja en `GET/POST /deliveries` como el campo `price_breakdown`, y en cada webhook (ver sección 5) — así que tu checkout, tu "Mis pedidos" y tu bot pueden leer SIEMPRE la misma forma sin importar en qué punto del flujo estén.
+- Para tu mapeo en `StorefrontDeliveryQuoteService::quote()`: la fila a mostrar bajo "Envío $X" es literalmente `surcharges[0].concept` + `surcharges[0].amount` (si hay más de uno, iterá el arreglo completo — nunca se suman dos zonas entre sí, pero zona + recargo nocturno sí pueden venir juntos).
+
 Si el origen o destino cae fuera del alcance configurado, o dentro de una zona donde no se hacen entregas, la respuesta es `422` con un mensaje claro y predecible:
 
 ```json
@@ -125,6 +152,19 @@ X-Webhook-Event: <uno de los 11 estados, o cash_settled>
     "order_payment_method": "cash",
     "cash_to_collect": 18.50,
     "cash_settled_at": null,
+    "price_breakdown": {
+      "base_price": 2.16,
+      "night_surcharge": 0,
+      "night_surcharge_percent": 0,
+      "is_night": false,
+      "risk_surcharge": 0.32,
+      "risk_surcharge_percent": 15,
+      "risk_zone_name": "Zona roja — El Guasmo",
+      "total_price": 2.75,
+      "surcharges": [
+        { "concept": "Zona roja — El Guasmo", "percent": 15, "amount": 0.32 }
+      ]
+    },
     "pickup_photo_url": "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/pickup?signature=...",
     "proof_photo_url": "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/proof?signature=...",
     "courier": { "name": "Carlos Andrade", "phone": "0991234567" },
@@ -176,3 +216,11 @@ Solo en `delivery_failed` y `cancelled` vienen `failure_reason`/`cancellation_re
 1. **"¿Podrían agregar un campo estructurado para método de pago y monto a cobrar en `POST /deliveries`, y avisarnos por webhook cuando el motorizado confirma que ya entregó el efectivo?"** — Sí, ya está. Manda `order_payment_method` (`transfer`/`cash`) y `cash_to_collect` al crear la entrega (punto 3 de esta guía). Cuando el motorizado marca en su app que ya le entregó el efectivo al negocio, se dispara un webhook nuevo con `event: "cash_settled"` (mismo formato y firma que los demás) y, desde ese momento, `cash_settled_at` deja de ser `null` en cualquier `GET /deliveries/{public_id}` posterior.
 2. **"Si en el futuro agregan foto en recogida y entrega, ¿la expondrían en el webhook o en `GET /deliveries/{id}` como una URL?"** — Ya está construido, no es "futuro": `pickup_photo_url` y `proof_photo_url` vienen en ambos lugares — en cada webhook (punto 5) y en `GET /api/external/v1/deliveries/{public_id}` — como enlace firmado temporal, listas para mostrarlas al negocio y al cliente. Tomarlas es opcional para el motorizado (nunca bloquea que la entrega avance), así que pueden llegar `null`.
 3. **"¿Confirman que no existe hoy ningún endpoint de ubicación en tiempo real fuera de `tracking_url`?"** — Confirmado, sigue siendo así: no hay un endpoint de API que devuelva lat/lng en vivo del motorizado para que Piqueos lo consuma directamente. El único lugar con posición en tiempo real es la página pública de `tracking_url` (ahora además muestra la ruta trazada en el mapa y el tiempo estimado de llegada). Para un cliente final, seguir mandándolo a ese enlace es la vía correcta hoy.
+
+## 8. v1.1 — ya está listo para mapear el desglose (campos confirmados)
+
+Respuesta directa al mensaje de Piqueos esperando "los campos reales" antes de cablear la lectura: ya están, con los nombres y formas finales — ver la sección "Novedad v1.1" en el punto 3 de esta guía para el ejemplo completo de `/quotes`, y el ejemplo de webhook actualizado en el punto 5 (campo `price_breakdown`). Resumen para los tres puntos de enganche que mencionaron:
+
+- **`StorefrontDeliveryQuoteService::quote()`**: la respuesta de `/quotes` SIGUE siendo los mismos 7 campos que ya leen (`distance_km`, `rate_per_km`, `base_price`, `night_surcharge`, `risk_surcharge`, `total_price`, `is_night`) — nada de eso cambió de nombre ni de forma. Lo nuevo se agrega al lado: `night_surcharge_percent`, `risk_surcharge_percent`, `risk_zone_name` (string o `null`) y `surcharges` (arreglo de `{concept, percent, amount}`, vacío si no hay ningún recargo). El "motivo en texto" que pedían es `risk_zone_name` / `surcharges[].concept` — no hay un campo separado de "motivo", el nombre de la zona YA es ese texto (lo escribe quien armó la zona en Arka01, ej. "Zona roja — El Guasmo", nunca un código).
+- **Checkout web (`storefrontCartDeliveryRow`/`kioskCartDetailDeliveryRow`)**: para la línea bajo "Envío $X", iteren `surcharges` directo — cada elemento ya trae el texto (`concept`) y el monto (`amount`) listos para mostrar, uno por fila. No hace falta sumarlos ustedes ni calcular el %, Arka01 ya mandó el monto final.
+- **Seguimiento del cliente ("Mis pedidos")**: el mismo `price_breakdown` que guarden vía `applyToCart()` al crear el pedido es el que deben mostrar después — es el precio YA cobrado (no una estimación), así que no hace falta volver a pedirlo a Arka01 salvo que quieran la versión más actual de la URL de foto (esas sí expiran, el desglose de precio no).

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Country;
 use App\Models\Delivery;
 use App\Models\DeliveryRating;
 use App\Services\GoogleRoutesService;
@@ -27,7 +28,7 @@ class PublicDeliveryTrackingController extends Controller
 
     public function show(Delivery $delivery): Response
     {
-        $delivery->load(['courier.courierProfile', 'rating']);
+        $delivery->load(['courier.courierProfile', 'rating', 'business.user']);
 
         return Inertia::render('Public/DeliveryTracking', [
             'delivery' => $this->publicPayload($delivery),
@@ -46,7 +47,7 @@ class PublicDeliveryTrackingController extends Controller
 
     public function status(Delivery $delivery): JsonResponse
     {
-        $delivery->loadMissing('rating');
+        $delivery->loadMissing('rating', 'business.user');
 
         return response()->json($this->publicPayload($delivery));
     }
@@ -97,9 +98,12 @@ class PublicDeliveryTrackingController extends Controller
     }
 
     /**
-     * Solo lo mínimo para pintar el mapa y el estado — nunca precio, ni
-     * teléfono, ni nada que no haga falta (mismo criterio que
-     * PublicRideTrackingController::publicPayload()).
+     * Lo mínimo para pintar el mapa y el estado — nunca teléfono ni nada
+     * que no haga falta (mismo criterio que
+     * PublicRideTrackingController::publicPayload()). SÍ incluye el precio
+     * desglosado (pedido explícito del usuario: "tanto que lo tenga el
+     * cliente, la cooperativa, el motorizado y las empresas" vean cuánto es
+     * el envío normal y cuánto cada recargo, con su concepto).
      *
      * @return array<string, mixed>
      */
@@ -133,6 +137,12 @@ class PublicDeliveryTrackingController extends Controller
             // Para que el frontend sepa si ya se calificó y no muestre el
             // formulario dos veces (ver rate() más abajo).
             'rating' => $delivery->rating?->rating,
+            'price_breakdown' => $delivery->priceBreakdown(),
+            // Trazado de la(s) zona(s) de riesgo que aplicaron al crearse
+            // (origen y/o destino) — mismo esquema de color que el mapa de
+            // "Nueva entrega" del negocio. Vacío si no cayó en ninguna.
+            'risk_zones' => $delivery->riskZonesForMap(),
+            'country' => ($delivery->business->user->country() ?? Country::default())->publicPayload(),
             // Trazado del recorrido + tiempo estimado (pedido explícito
             // del usuario: "siempre un poquito más por arriba, por el
             // tema del tráfico") — null si Google Routes no está

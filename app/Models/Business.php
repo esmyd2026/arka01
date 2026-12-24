@@ -24,6 +24,7 @@ class Business extends Model
     protected $fillable = [
         'user_id',
         'delivery_cooperative_id',
+        'auto_reassign_courier',
         'name',
         'legal_name',
         'tax_id',
@@ -37,6 +38,7 @@ class Business extends Model
         'reviewed_at' => 'datetime',
         'suspended_at' => 'datetime',
         'delivery_payout_enabled_at' => 'datetime',
+        'auto_reassign_courier' => 'boolean',
     ];
 
     protected $appends = ['logo_url'];

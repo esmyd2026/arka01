@@ -6,6 +6,7 @@ use App\Events\DeliveryCooperativeUpdated;
 use App\Events\DeliveryOfferCreated;
 use App\Jobs\ExpireDeliveryOffer;
 use App\Models\Delivery;
+use App\Models\DeliveryFleetMember;
 use App\Models\User;
 use App\Notifications\DeliveryOfferedPushNotification;
 use App\Notifications\DeliveryPoolExhaustedPushNotification;
@@ -38,6 +39,51 @@ class DeliveryDispatchAdvancer
      * motorizado activo de la flota la reclame a mano (mismo
      * comportamiento que la Fase 5, ahora como respaldo).
      */
+    /**
+     * Pedido explícito del usuario: "que se pueda... colocar como una
+     * asignación automática... que el que esté más cercano, que esté
+     * disponible, se le pueda asignar automáticamente si llega. Pero eso
+     * sí, yo lo puedo activar o no" — cuando la flota se agotó
+     * (pool_exhausted_at) la entrega queda abierta solo para reclamo
+     * manual; si el negocio prendió este toggle (Business::auto_reassign_courier),
+     * apenas uno de sus motorizados se conecta se le ofrece automáticamente
+     * la más antigua para la que siga siendo elegible (rango, capacidad,
+     * zona de riesgo propia — mismas reglas de siempre, ver
+     * DeliveryDispatchCandidates::isStillEligible()). Se llama desde
+     * CourierAvailabilityUpdater::update() solo en la transición
+     * desconectado→disponible, nunca en cada ping de ubicación.
+     */
+    public static function offerExhaustedDeliveriesTo(User $courier): void
+    {
+        $fleetIds = DeliveryFleetMember::query()
+            ->where('courier_user_id', $courier->id)
+            ->whereNull('left_at')
+            ->whereHas('deliveryFleet.business', fn ($query) => $query->where('auto_reassign_courier', true))
+            ->pluck('delivery_fleet_id');
+
+        if ($fleetIds->isEmpty()) {
+            return;
+        }
+
+        $exhausted = Delivery::query()
+            ->whereIn('delivery_fleet_id', $fleetIds)
+            ->where('status', 'searching_courier')
+            ->whereNull('courier_user_id')
+            ->whereNotNull('pool_exhausted_at')
+            ->oldest('pool_exhausted_at')
+            ->get();
+
+        $delivery = $exhausted->first(fn (Delivery $delivery) => DeliveryDispatchCandidates::isStillEligible(
+            $courier->id, (float) $delivery->origin_lat, (float) $delivery->origin_lng,
+            $delivery->package_weight_kg !== null ? (float) $delivery->package_weight_kg : null,
+            (float) $delivery->destination_lat, (float) $delivery->destination_lng,
+        ));
+
+        if ($delivery) {
+            self::offerToSpecificCourier($delivery, $courier->id);
+        }
+    }
+
     public static function startDispatch(Delivery $delivery): void
     {
         $delivery->loadMissing('deliveryFleet.business.user');

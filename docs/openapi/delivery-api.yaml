@@ -17,7 +17,7 @@ info:
     integraciones que necesitan elegir de antemano, `GET /fleet` muestra
     quién está disponible y `POST /deliveries` acepta `assign_courier_user_id`
     o `dispatch_pool: "cooperative"` para dirigir la entrega directamente.
-  version: "1.0.0"
+  version: "1.1.0"
 servers:
   - url: https://{host}/api/external/v1
     variables:
@@ -473,6 +473,11 @@ components:
         price:
           type: number
           nullable: true
+        price_breakdown:
+          allOf:
+            - $ref: "#/components/schemas/PriceBreakdown"
+          nullable: true
+          description: v1.1 — mismo desglose que Quote, ya con el precio real que se cobró (no una estimación). Viaja también en cada webhook.
         pickup_code:
           type: string
           description: Código de 4 dígitos para dictárselo al motorizado cuando llegue a recoger el paquete al local. El motorizado no lo ve de antemano en su app — lo exige el backend para avanzar la entrega a `picked_up`. No confundir con el código de entrega (ese lo recibe el destinatario, no el negocio).
@@ -544,22 +549,70 @@ components:
         - delivery_failed
 
     Quote:
+      description: >
+        Respuesta de `POST /quotes` — v1.1 agrega `night_surcharge_percent`,
+        `risk_surcharge_percent`, `risk_zone_name` y `surcharges`; los 7
+        campos que ya existían (`distance_km`...`is_night`) no cambiaron de
+        nombre ni de significado.
+      allOf:
+        - type: object
+          properties:
+            distance_km:
+              type: number
+            rate_per_km:
+              type: number
+        - $ref: "#/components/schemas/PriceBreakdown"
+
+    PriceBreakdown:
+      description: >
+        Desglose del precio del envío — mismo esquema en el preview de
+        cotización (Quote) y en toda entrega ya creada (campo
+        `price_breakdown` del schema Delivery). `surcharges` ya viene listo
+        para iterar/mostrar: una fila por recargo con su concepto en texto
+        (nunca solo el monto) — pedido explícito de un integrador externo
+        ("el porcentaje que está recibiendo de recargo por la zona de
+        riesgo... en un texto").
       type: object
       properties:
-        distance_km:
-          type: number
-        rate_per_km:
-          type: number
         base_price:
           type: number
+          nullable: true
+          description: Costo del envío SIN recargos. Null solo en entregas creadas antes de v1.1 (nunca se guardó por partes).
         night_surcharge:
           type: number
-        risk_surcharge:
-          type: number
-        total_price:
-          type: number
+          description: Monto del recargo nocturno, en la misma moneda que `total_price`. 0 si no aplica.
+        night_surcharge_percent:
+          type: integer
+          description: Porcentaje usado para calcular `night_surcharge` (configurado por el admin de Arka01). 0 si no aplica.
         is_night:
           type: boolean
+        risk_surcharge:
+          type: number
+          description: Monto del recargo por zona de riesgo. 0 si el origen/destino no cae en ninguna.
+        risk_surcharge_percent:
+          type: integer
+          description: Porcentaje de la zona que aplicó (el máximo entre las que matchearon origen/destino — nunca se suman). 0 si no aplica.
+        risk_zone_name:
+          type: string
+          nullable: true
+          description: Nombre de la zona que explica `risk_surcharge` (el que le puso quien la creó — admin, negocio o cooperativa). Null si `risk_surcharge` es 0.
+        total_price:
+          type: number
+          nullable: true
+          description: Igual a `price` en el schema Delivery — se repite acá para que el desglose sea autocontenido.
+        surcharges:
+          type: array
+          description: Un elemento por cada recargo que sí aplicó (vacío si ninguno) — pensado para iterar directo sin tener que armar la fila usted mismo.
+          items:
+            type: object
+            properties:
+              concept:
+                type: string
+                example: "Zona roja — El Guasmo"
+              percent:
+                type: integer
+              amount:
+                type: number
 
     PaginationMeta:
       type: object
@@ -611,6 +664,17 @@ x-webhooks:
         order_payment_method: "cash"
         cash_to_collect: 18.50
         cash_settled_at: null
+        price_breakdown:
+          base_price: 2.16
+          night_surcharge: 0
+          night_surcharge_percent: 0
+          is_night: false
+          risk_surcharge: 0.32
+          risk_surcharge_percent: 15
+          risk_zone_name: "Zona roja — El Guasmo"
+          total_price: 2.75
+          surcharges:
+            - { concept: "Zona roja — El Guasmo", percent: 15, amount: 0.32 }
         pickup_photo_url: "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/pickup?signature=..."
         proof_photo_url: "https://tu-dominio-arka01.com/entregas/seguir/uuid/foto/proof?signature=..."
         courier:

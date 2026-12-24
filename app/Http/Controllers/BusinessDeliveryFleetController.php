@@ -56,7 +56,27 @@ class BusinessDeliveryFleetController extends Controller
         return Inertia::render('Business/Fleet/Index', [
             'fleet' => $fleet,
             'payoutEnabled' => $business->hasPlatformPayout(),
+            'autoReassignCourier' => $business->auto_reassign_courier,
         ]);
+    }
+
+    /**
+     * Pedido explícito del usuario: "que se pueda... asignar
+     * automáticamente si [un motorizado] llega... pero yo lo puedo activar
+     * o no" — ver DeliveryDispatchAdvancer::offerExhaustedDeliveriesTo().
+     * Apagado por defecto, el negocio lo prende a propósito.
+     */
+    public function updateDispatchSettings(Request $request): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+
+        $validated = $request->validate(['auto_reassign_courier' => ['required', 'boolean']]);
+
+        $business->update(['auto_reassign_courier' => $validated['auto_reassign_courier']]);
+
+        return back()->with('status', $validated['auto_reassign_courier']
+            ? 'Asignación automática activada: si se agota tu flota, se le ofrecerá a quien se conecte y sea elegible.'
+            : 'Asignación automática desactivada.');
     }
 
     public function invite(Request $request): RedirectResponse

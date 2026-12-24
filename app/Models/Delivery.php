@@ -76,6 +76,14 @@ class Delivery extends Model
         'distance_km',
         'rate_per_km_snapshot',
         'price',
+        'base_price',
+        'night_surcharge',
+        'night_surcharge_percent',
+        'is_night',
+        'risk_surcharge',
+        'risk_surcharge_percent',
+        'risk_zone_name',
+        'risk_zones_snapshot',
         'external_order_number',
         'order_total',
         'order_items',
@@ -120,6 +128,13 @@ class Delivery extends Model
         'distance_km' => 'decimal:2',
         'rate_per_km_snapshot' => 'decimal:2',
         'price' => 'decimal:2',
+        'base_price' => 'decimal:2',
+        'night_surcharge' => 'decimal:2',
+        'night_surcharge_percent' => 'integer',
+        'is_night' => 'boolean',
+        'risk_surcharge' => 'decimal:2',
+        'risk_surcharge_percent' => 'integer',
+        'risk_zones_snapshot' => 'array',
         'order_total' => 'decimal:2',
         'order_items' => 'array',
         'cash_to_collect' => 'decimal:2',
@@ -262,6 +277,75 @@ class Delivery extends Model
     public function canTransitionTo(string $status): bool
     {
         return in_array($status, self::TRANSITIONS[$this->status] ?? [], true);
+    }
+
+    /**
+     * Desglose del precio en filas listas para mostrar/iterar (pedido
+     * explícito del usuario: "una variable de recargo y abajo el concepto
+     * de ese recargo... cuánto saldría el envío normal y abajo el recargo y
+     * el total... tanto el cliente, la cooperativa, el motorizado y las
+     * empresas" deben poder verlo) — un solo lugar para que
+     * DeliveryResource, la API externa, el webhook y el link de seguimiento
+     * armen exactamente la misma fila en vez de repetir la lógica cada uno.
+     * Null en `base_price` (entregas creadas antes de este desglose, Fase
+     * 9) hace que todo el resto salga vacío/null — no hay con qué desglosar
+     * un precio que nunca se guardó por partes.
+     *
+     * @return array{base_price: ?float, night_surcharge: float, night_surcharge_percent: int, is_night: bool, risk_surcharge: float, risk_surcharge_percent: int, risk_zone_name: ?string, total_price: ?float, surcharges: array<int, array{concept: string, percent: int, amount: float}>}
+     */
+    public function priceBreakdown(): array
+    {
+        $surcharges = [];
+
+        if ($this->is_night && (float) $this->night_surcharge > 0) {
+            $surcharges[] = [
+                'concept' => 'Recargo nocturno',
+                'percent' => (int) $this->night_surcharge_percent,
+                'amount' => (float) $this->night_surcharge,
+            ];
+        }
+
+        if ((float) $this->risk_surcharge > 0) {
+            $surcharges[] = [
+                'concept' => $this->risk_zone_name ?? 'Zona de riesgo',
+                'percent' => (int) $this->risk_surcharge_percent,
+                'amount' => (float) $this->risk_surcharge,
+            ];
+        }
+
+        return [
+            'base_price' => $this->base_price !== null ? (float) $this->base_price : null,
+            'night_surcharge' => (float) ($this->night_surcharge ?? 0),
+            'night_surcharge_percent' => (int) ($this->night_surcharge_percent ?? 0),
+            'is_night' => (bool) $this->is_night,
+            'risk_surcharge' => (float) ($this->risk_surcharge ?? 0),
+            'risk_surcharge_percent' => (int) ($this->risk_surcharge_percent ?? 0),
+            'risk_zone_name' => (float) ($this->risk_surcharge ?? 0) > 0 ? $this->risk_zone_name : null,
+            'total_price' => $this->price !== null ? (float) $this->price : null,
+            'surcharges' => $surcharges,
+        ];
+    }
+
+    /**
+     * Zonas que matchearon al crearse esta entrega, listas para dibujar en
+     * FleetMap (pedido explícito del usuario: "colocar en el seguimiento si
+     * está dentro de una zona de riesgo en el mapa, poner ese trazado") —
+     * mismo esquema de color que ya usa DeliveryController::create() para
+     * el mapa de "Nueva entrega" (rojo/naranja/ámbar según `risk_level`).
+     *
+     * @return array<int, array{id: string, polygon: array, color: string}>
+     */
+    public function riskZonesForMap(): array
+    {
+        return collect($this->risk_zones_snapshot ?? [])->map(fn (array $zone) => [
+            'id' => "zone-{$zone['id']}",
+            'polygon' => $zone['polygon'],
+            'color' => match ($zone['risk_level'] ?? null) {
+                'high' => '#ef4444',
+                'medium' => '#f97316',
+                default => '#fbbf24',
+            },
+        ])->values()->all();
     }
 
     /**

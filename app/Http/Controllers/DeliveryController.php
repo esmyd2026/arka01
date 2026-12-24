@@ -11,6 +11,7 @@ use App\Services\Delivery\DeliveryIncidentReporter;
 use App\Services\Delivery\DeliveryLifecycle;
 use App\Services\Delivery\DeliveryQuoteCalculator;
 use App\Services\Delivery\DeliveryStatusBucket;
+use App\Services\Haversine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -106,6 +107,11 @@ class DeliveryController extends Controller
         // recogida para dictárselo al motorizado. delivery_code sigue
         // oculto: es solo del destinatario (ver App\Models\Delivery::$hidden).
         $delivery->makeVisible('pickup_code');
+        // Desglose del precio (pedido explícito del usuario: "tanto el
+        // cliente, la cooperativa, el motorizado y las empresas" deben
+        // poder ver cuánto es el envío normal y cuánto cada recargo).
+        $delivery->price_breakdown = $delivery->priceBreakdown();
+        $delivery->risk_zones = $delivery->riskZonesForMap();
 
         return Inertia::render('Business/Deliveries/Show', [
             'delivery' => $delivery,
@@ -163,6 +169,18 @@ class DeliveryController extends Controller
             'distance_km' => $quote['distance_km'],
             'rate_per_km_snapshot' => $quote['rate_per_km'],
             'price' => $quote['total_price'],
+            // Desglose (pedido explícito del usuario: "tanto el cliente, la
+            // cooperativa, el motorizado y las empresas" deben poder ver
+            // cuánto es el envío normal y cuánto cada recargo) — antes se
+            // calculaba acá mismo y se descartaba, solo quedaba el total.
+            'base_price' => $quote['base_price'],
+            'night_surcharge' => $quote['night_surcharge'],
+            'night_surcharge_percent' => $quote['night_surcharge_percent'],
+            'is_night' => $quote['is_night'],
+            'risk_surcharge' => $quote['risk_surcharge'],
+            'risk_surcharge_percent' => $quote['risk_surcharge_percent'],
+            'risk_zone_name' => $quote['risk_zone_name'],
+            'risk_zones_snapshot' => $quote['risk_zones_snapshot'],
         ], $request->user());
 
         return redirect()->route('business.deliveries.show', $delivery)->with('status', 'Entrega creada — ya está disponible para los motorizados de su flota.');
@@ -224,6 +242,59 @@ class DeliveryController extends Controller
         DeliveryDispatchAdvancer::offerToSpecificCourier($delivery, $courier->user_id);
 
         return back()->with('status', 'Oferta enviada a '.$courier->user->full_name.'. Debe aceptarla antes de que venza.');
+    }
+
+    /**
+     * Pedido explícito del usuario: "necesito que se vea el tema del mapa,
+     * se vean los motorizados que yo tengo en mi flota y que están
+     * cercanos a un punto de retiro... y que están disponibles para
+     * asignar fácilmente" — antes la única forma de asignar a mano era
+     * escribir un nombre a ciegas (ver assignCourier()); esto le da al
+     * negocio el roster completo de SU flota, ordenado por cercanía real al
+     * punto de recogida, con su estado (disponible/ocupado/desconectado)
+     * para decidir de un vistazo. Mismo criterio de "ocupado le gana a
+     * disponible" que DeliveryCooperativeDashboardController::operationalStatus().
+     */
+    public function fleetMap(Request $request, Delivery $delivery): JsonResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        $busyCourierIds = Delivery::query()
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->where('id', '!=', $delivery->id)
+            ->pluck('courier_user_id')
+            ->filter()
+            ->all();
+
+        $couriers = $business->primaryDeliveryFleet()->activeMembers()
+            ->with('courier.courierProfile')
+            ->get()
+            ->filter(fn ($member) => $member->courier?->courierProfile)
+            ->map(function ($member) use ($busyCourierIds, $delivery) {
+                $profile = $member->courier->courierProfile;
+                $hasPosition = $profile->current_lat !== null && $profile->current_lng !== null;
+
+                return [
+                    'user_id' => $member->courier_user_id,
+                    'name' => $member->courier->full_name,
+                    'lat' => $hasPosition ? (float) $profile->current_lat : null,
+                    'lng' => $hasPosition ? (float) $profile->current_lng : null,
+                    'distance_km' => $hasPosition ? round(Haversine::distanceKm(
+                        (float) $delivery->origin_lat, (float) $delivery->origin_lng,
+                        (float) $profile->current_lat, (float) $profile->current_lng,
+                    ), 2) : null,
+                    'operational_status' => match (true) {
+                        in_array($member->courier_user_id, $busyCourierIds, true) => 'busy',
+                        $profile->is_available && ! $profile->isStale() => 'available',
+                        default => 'offline',
+                    },
+                ];
+            })
+            ->sortBy('distance_km')
+            ->values();
+
+        return response()->json(['couriers' => $couriers]);
     }
 
     public function cancel(Request $request, Delivery $delivery): RedirectResponse

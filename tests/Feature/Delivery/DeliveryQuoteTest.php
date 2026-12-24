@@ -39,7 +39,18 @@ class DeliveryQuoteTest extends TestCase
 
         $this->assertDatabaseCount('deliveries', 0);
         $this->assertDatabaseCount('delivery_quotes', 1);
-        $response->assertJsonStructure(['distance_km', 'base_price', 'total_price', 'expires_at']);
+        // Contrato documentado (docs/openapi/delivery-api.yaml, schema
+        // Quote) — antes esto devolvía el modelo Eloquent crudo
+        // (business_id, id, expires_at...), nunca estos 11 campos limpios;
+        // un integrador externo ya construyó su UI contra este esquema
+        // exacto (ver Arka01_Delivery_Integracion_Piqueos.md).
+        $response->assertJsonStructure([
+            'distance_km', 'rate_per_km', 'base_price', 'night_surcharge', 'night_surcharge_percent',
+            'is_night', 'risk_surcharge', 'risk_surcharge_percent', 'risk_zone_name', 'total_price', 'surcharges',
+        ]);
+        $this->assertArrayNotHasKey('expires_at', $response->json());
+        $this->assertArrayNotHasKey('business_id', $response->json());
+        $this->assertArrayNotHasKey('id', $response->json());
     }
 
     public function test_a_pending_business_cannot_request_a_quote(): void

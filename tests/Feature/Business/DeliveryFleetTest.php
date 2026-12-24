@@ -260,4 +260,106 @@ class DeliveryFleetTest extends TestCase
 
         $this->assertSame(1, DeliveryFleet::query()->where('business_id', $business->id)->count());
     }
+
+    private function joinFleet(Business $business, CourierProfile $courier): void
+    {
+        $fleet = $business->primaryDeliveryFleet();
+        DeliveryFleetMember::query()->create([
+            'delivery_fleet_id' => $fleet->id, 'courier_user_id' => $courier->user_id,
+            'added_by' => $business->user_id, 'joined_at' => now(),
+        ]);
+    }
+
+    /**
+     * Pedido explícito del usuario: "se vean los motorizados que yo tengo
+     * en mi flota y que están cercanos a un punto de retiro... y que están
+     * disponibles para asignar fácilmente" — ver DeliveryController::fleetMap().
+     */
+    public function test_the_business_sees_its_fleet_on_the_map_sorted_by_distance(): void
+    {
+        $business = $this->approvedBusiness();
+        $near = $this->courier();
+        $near->update(['current_lat' => -0.186, 'current_lng' => -78.466, 'is_available' => true]);
+        $far = $this->courier();
+        $far->update(['current_lat' => -1.0, 'current_lng' => -79.0, 'is_available' => true]);
+        $this->joinFleet($business, $near);
+        $this->joinFleet($business, $far);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.185, 'origin_lng' => -78.465,
+            'destination_lat' => -0.21, 'destination_lng' => -78.50,
+            'recipient_name' => 'Juan Pérez',
+        ]);
+        $delivery = \App\Models\Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $response = $this->actingAs($business->user)
+            ->getJson(route('business.deliveries.fleet-map', $delivery))
+            ->assertOk();
+
+        $couriers = $response->json('couriers');
+        $this->assertCount(2, $couriers);
+        $this->assertSame($near->user_id, $couriers[0]['user_id']);
+        $this->assertSame($far->user_id, $couriers[1]['user_id']);
+        $this->assertLessThan($couriers[1]['distance_km'], $couriers[0]['distance_km']);
+    }
+
+    public function test_a_courier_busy_with_another_delivery_shows_as_busy_on_the_fleet_map(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courier();
+        $courier->update(['current_lat' => -0.186, 'current_lng' => -78.466, 'is_available' => true]);
+        $this->joinFleet($business, $courier);
+
+        \App\Models\Delivery::factory()->for($business)->create(['courier_user_id' => $courier->user_id, 'status' => 'in_transit']);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.185, 'origin_lng' => -78.465,
+            'destination_lat' => -0.21, 'destination_lng' => -78.50,
+            'recipient_name' => 'Juan Pérez',
+        ]);
+        $delivery = \App\Models\Delivery::query()->where('business_id', $business->id)->where('status', 'searching_courier')->firstOrFail();
+
+        $this->actingAs($business->user)
+            ->getJson(route('business.deliveries.fleet-map', $delivery))
+            ->assertJsonPath('couriers.0.operational_status', 'busy');
+    }
+
+    public function test_another_business_cannot_see_someone_elses_fleet_map(): void
+    {
+        $business = $this->approvedBusiness();
+        $otherBusiness = $this->approvedBusiness();
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.185, 'origin_lng' => -78.465,
+            'destination_lat' => -0.21, 'destination_lng' => -78.50,
+            'recipient_name' => 'Juan Pérez',
+        ]);
+        $delivery = \App\Models\Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $this->actingAs($otherBusiness->user)
+            ->getJson(route('business.deliveries.fleet-map', $delivery))
+            ->assertForbidden();
+    }
+
+    /**
+     * Pedido explícito del usuario: "asignación automática... pero eso sí,
+     * yo lo puedo activar o no" — ver BusinessDeliveryFleetController::updateDispatchSettings().
+     */
+    public function test_a_business_can_toggle_automatic_reassignment(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->assertFalse($business->auto_reassign_courier);
+
+        $this->actingAs($business->user)
+            ->patch(route('business.fleet.dispatch-settings'), ['auto_reassign_courier' => true])
+            ->assertRedirect();
+
+        $this->assertTrue($business->fresh()->auto_reassign_courier);
+
+        $this->actingAs($business->user)
+            ->patch(route('business.fleet.dispatch-settings'), ['auto_reassign_courier' => false])
+            ->assertRedirect();
+
+        $this->assertFalse($business->fresh()->auto_reassign_courier);
+    }
 }

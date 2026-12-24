@@ -56,6 +56,13 @@ class DeliveryQuoteController extends Controller
             $cooperative,
         );
 
-        return response()->json($quote, 201);
+        // Contrato documentado (docs/openapi/delivery-api.yaml, schema
+        // Quote) — nunca el modelo Eloquent crudo (traía columnas internas
+        // como business_id/public_id que ningún integrador pidió ni debía
+        // ver). `risk_zones_snapshot` queda afuera a propósito: es
+        // geometría completa, solo tiene sentido una vez que la entrega ya
+        // existe y hay un tracking_url para dibujarla (ver
+        // Api\External\DeliveryController::deliveryPayload()).
+        return response()->json(collect($quote->breakdown)->except('risk_zones_snapshot'), 201);
     }
 }

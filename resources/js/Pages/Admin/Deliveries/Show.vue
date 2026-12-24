@@ -5,6 +5,7 @@ import FleetMap from '@/Components/FleetMap.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
+import DeliveryPriceBreakdown from '@/Components/DeliveryPriceBreakdown.vue';
 import { Head, router } from '@inertiajs/vue3';
 import { formatCurrency } from '@/Utils/currency';
 import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
@@ -91,7 +92,7 @@ function reassignCourier(courier) {
     <AdminLayout title="Detalle de entrega">
         <div class="py-10"><div class="mx-auto max-w-3xl space-y-6 px-4 sm:px-6">
             <section class="overflow-hidden rounded-arka bg-arka-card shadow-xl">
-                <FleetMap :markers="mapMarkers" :dark="false" height="280px" />
+                <FleetMap :markers="mapMarkers" :zones="delivery.risk_zones" :dark="false" height="280px" />
             </section>
 
             <section class="rounded-arka bg-arka-card p-6 shadow-xl">
@@ -102,7 +103,6 @@ function reassignCourier(courier) {
                     <p><span class="text-arka-text-muted">Sucursal:</span> <span class="text-arka-text">{{ delivery.branch?.name ?? '—' }}</span></p>
                     <p><span class="text-arka-text-muted">Motorizado:</span> <span class="text-arka-text">{{ delivery.courier?.name ?? '—' }} {{ delivery.courier?.phone ? `(${delivery.courier.phone})` : '' }}</span></p>
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
-                    <p><span class="text-arka-text-muted">Precio:</span> <span class="text-arka-text">{{ delivery.price != null ? formatCurrency(delivery.price, delivery.country) : '—' }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
                     <p v-if="delivery.secondary_contact_phone">
                         <span class="text-arka-text-muted">Contacto secundario:</span>
@@ -118,6 +118,7 @@ function reassignCourier(courier) {
                     <p><span class="text-arka-text-muted">Origen:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
                     <p><span class="text-arka-text-muted">Destino:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
                 </div>
+                <DeliveryPriceBreakdown v-if="delivery.price_breakdown" class="mt-4" :breakdown="delivery.price_breakdown" :country="delivery.country" />
                 <p v-if="delivery.cancellation_reason" class="mt-3 rounded-arka bg-arka-danger/10 p-3 text-sm text-arka-danger">Cancelada: {{ delivery.cancellation_reason }}</p>
                 <p v-if="delivery.failure_reason" class="mt-3 rounded-arka bg-arka-danger/10 p-3 text-sm text-arka-danger">Fallida: {{ delivery.failure_reason }}</p>
                 <p v-if="delivery.is_return" class="mt-3 text-sm text-arka-warning">

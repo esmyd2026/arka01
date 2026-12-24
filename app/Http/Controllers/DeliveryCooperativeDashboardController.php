@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Country;
 use App\Models\Delivery;
 use App\Services\Delivery\DeliveryStatusBucket;
 use Illuminate\Http\Request;
@@ -91,6 +92,12 @@ class DeliveryCooperativeDashboardController extends Controller
             ],
             'managing' => $managing,
             'delivered' => $delivered,
+            // Pedido explícito del usuario: "tanto que lo tenga el cliente,
+            // la cooperativa, el motorizado y las empresas" vean el costo
+            // del envío — acá alcanza con el total (no el desglose
+            // completo, esta es una lista operativa densa, no el detalle
+            // de una entrega puntual).
+            'country' => ($cooperative->user->country() ?? Country::default())->publicPayload(),
             'couriers' => $memberships->map(function ($membership) use ($activeDeliveriesByCourier) {
                 $profile = $membership->courier->courierProfile;
                 $activeDelivery = $activeDeliveriesByCourier->get($membership->courier_user_id);

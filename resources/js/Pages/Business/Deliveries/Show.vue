@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useForm, Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
@@ -10,6 +10,8 @@ import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
 import UserAvatar from '@/Components/UserAvatar.vue';
+import DeliveryPriceBreakdown from '@/Components/DeliveryPriceBreakdown.vue';
+import FleetMap from '@/Components/FleetMap.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 import { formatCurrency } from '@/Utils/currency';
 import { deliveryEventLabel } from '@/Utils/deliveryEventLabel';
@@ -109,6 +111,40 @@ function expandSearch(pool) {
     });
 }
 
+// Mapa de la flota propia (pedido explícito del usuario: "necesito que se
+// vea el tema del mapa, se vean los motorizados que yo tengo en mi flota y
+// que están cercanos a un punto de retiro... y que están disponibles para
+// asignar fácilmente") — reemplaza tener que escribir un nombre a ciegas:
+// ya viene ordenado por cercanía real al punto de recogida, con su estado
+// (disponible/ocupado/desconectado) para decidir de un vistazo.
+const fleetCouriers = ref([]);
+const FLEET_STATUS_COLOR = { available: '#19B982', busy: '#f59e0b', offline: '#94a3b8' };
+const FLEET_STATUS_LABEL = { available: 'Disponible', busy: 'En otra entrega', offline: 'Desconectado' };
+
+async function fetchFleetMap() {
+    if (props.delivery.status !== 'searching_courier') return;
+    const { data } = await window.axios.get(route('business.deliveries.fleet-map', props.delivery.id));
+    fleetCouriers.value = data.couriers;
+}
+
+const fleetMapMarkers = computed(() => {
+    const markers = [
+        { id: 'origin', type: 'origin', lat: Number(props.delivery.origin_lat), lng: Number(props.delivery.origin_lng) },
+    ];
+
+    fleetCouriers.value
+        .filter((courier) => courier.lat != null)
+        .forEach((courier) => markers.push({
+            id: `courier-${courier.user_id}`,
+            lat: courier.lat,
+            lng: courier.lng,
+            label: courier.name,
+            color: FLEET_STATUS_COLOR[courier.operational_status],
+        }));
+
+    return markers;
+});
+
 // Asignar a mano un motorizado puntual (pedido explícito del usuario: "no
 // debería poner para... enviar a un motorizado en específico el delivery")
 // — disponible de inmediato mientras se sigue buscando, sin esperar a que
@@ -152,9 +188,13 @@ function assignCourier(courier) {
 // cuando el motorizado avanza de estado o actualiza su posición, en vez de
 // depender de que el negocio recargue la página a mano.
 onMounted(() => {
+    fetchFleetMap();
     window.Echo.private(`delivery.${props.delivery.id}`)
         .listen('.delivery.status.updated', () => router.reload({ only: ['delivery'] }))
-        .listen('.courier.location.updated', () => router.reload({ only: ['delivery'] }));
+        .listen('.courier.location.updated', () => {
+            router.reload({ only: ['delivery'] });
+            fetchFleetMap();
+        });
 });
 
 onBeforeUnmount(() => {
@@ -192,59 +232,88 @@ onBeforeUnmount(() => {
                     <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ delivery.pickup_code }}</p>
                 </div>
 
-                <!-- Asignar a mano un motorizado puntual — disponible de
-                     inmediato mientras se sigue buscando (no hace falta
-                     esperar a que se agote la cola automática). Es una
+                <!-- Mapa de la flota propia + asignación a mano (pedido
+                     explícito del usuario) — disponible de inmediato
+                     mientras se sigue buscando automáticamente. Es una
                      oferta igual que cualquier otra: el motorizado todavía
                      debe aceptarla. -->
-                <div v-if="delivery.status === 'searching_courier'" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">
-                    <h3 class="text-lg font-medium text-arka-text">Enviar a un motorizado específico</h3>
-                    <p class="text-xs text-arka-text-muted">
-                        Mientras seguimos buscando automáticamente, puedes ofrecerle esta entrega directo a alguien puntual —
-                        igual debe aceptarla antes de que venza la oferta.
-                    </p>
-                    <TextInput
-                        class="block w-full"
-                        v-model="assignSearchTerm"
-                        placeholder="Ej. Juan Pérez, jperez o FMRQWYPF"
-                        @input="runAssignSearch"
-                    />
-
-                    <p v-if="assignSearching" class="text-sm text-arka-text-muted">Buscando…</p>
-
-                    <div v-else-if="assignResults.length" class="space-y-2">
-                        <div v-for="courier in assignResults" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
-                            <div class="min-w-0">
-                                <p class="text-arka-text font-medium truncate flex items-center gap-2">
-                                    {{ courier.name }}
-                                    <!-- Pedido explícito del usuario ("confunde mucho lo de buscar un
-                                         motorizado"): este buscador no se limita a tu flota — ahora
-                                         queda claro si el resultado es de confianza (ya en tu flota)
-                                         o alguien afuera a quien recién le estarías mandando la oferta. -->
-                                    <span v-if="courier.status === 'member'" class="shrink-0 rounded-full bg-arka-primary/15 px-2 py-0.5 text-[11px] font-medium text-arka-primary-bright">De tu flota</span>
-                                    <span v-else-if="courier.status === 'pending'" class="shrink-0 rounded-full bg-arka-warning/15 px-2 py-0.5 text-[11px] font-medium text-arka-warning">Invitación pendiente</span>
-                                    <span v-else class="shrink-0 rounded-full bg-arka-text-muted/15 px-2 py-0.5 text-[11px] font-medium text-arka-text-muted">Fuera de tu flota</span>
-                                </p>
-                                <p class="text-sm text-arka-text-muted">
-                                    {{ courier.vehicle_type }}
-                                    <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entrega{{ courier.deliveries_count === 1 ? '' : 's' }}</span>
-                                    <span v-if="!courier.is_available" class="text-arka-warning"> · desconectado</span>
-                                </p>
-                                <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
+                <div v-if="delivery.status === 'searching_courier'" class="bg-arka-card shadow rounded-arka overflow-hidden">
+                    <FleetMap :markers="fleetMapMarkers" :dark="false" height="240px" />
+                    <div class="p-4 sm:p-6 space-y-3">
+                        <h3 class="text-lg font-medium text-arka-text">Tu flota, ordenada por cercanía</h3>
+                        <p v-if="!fleetCouriers.length" class="text-sm text-arka-text-muted">Todavía no tienes motorizados en tu flota.</p>
+                        <div v-else class="space-y-2">
+                            <div v-for="courier in fleetCouriers" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
+                                <div class="min-w-0">
+                                    <p class="text-arka-text font-medium truncate flex items-center gap-2">
+                                        {{ courier.name }}
+                                        <span
+                                            class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                                            :style="{ backgroundColor: `${FLEET_STATUS_COLOR[courier.operational_status]}26`, color: FLEET_STATUS_COLOR[courier.operational_status] }"
+                                        >{{ FLEET_STATUS_LABEL[courier.operational_status] }}</span>
+                                    </p>
+                                    <p class="text-sm text-arka-text-muted">
+                                        <span v-if="courier.distance_km != null">{{ courier.distance_km }} km del punto de recogida</span>
+                                        <span v-else>Sin ubicación reciente</span>
+                                    </p>
+                                </div>
+                                <PrimaryButton
+                                    size="sm"
+                                    :disabled="courier.operational_status !== 'available' || assigningUserId === courier.user_id"
+                                    @click="assignCourier(courier)"
+                                >
+                                    {{ assigningUserId === courier.user_id ? 'Enviando…' : 'Enviar oferta' }}
+                                </PrimaryButton>
                             </div>
-                            <PrimaryButton
-                                size="sm"
-                                :disabled="!courier.is_available || assigningUserId === courier.user_id"
-                                @click="assignCourier(courier)"
-                            >
-                                {{ assigningUserId === courier.user_id ? 'Enviando…' : 'Enviar oferta' }}
-                            </PrimaryButton>
                         </div>
-                    </div>
 
-                    <p v-else-if="!assignSearching && assignSearchTerm.trim().length >= 2" class="text-sm text-arka-text-muted">
-                        No encontramos ningún motorizado con ese dato.
-                    </p>
+                        <details class="pt-2">
+                            <summary class="cursor-pointer text-sm text-arka-primary">¿No lo ves acá? Buscar por nombre, usuario o código</summary>
+                            <div class="mt-3 space-y-3">
+                                <p class="text-xs text-arka-text-muted">
+                                    Este buscador no se limita a tu flota — puedes ofrecerle la entrega a cualquier motorizado aprobado.
+                                </p>
+                                <TextInput
+                                    class="block w-full"
+                                    v-model="assignSearchTerm"
+                                    placeholder="Ej. Juan Pérez, jperez o FMRQWYPF"
+                                    @input="runAssignSearch"
+                                />
+
+                                <p v-if="assignSearching" class="text-sm text-arka-text-muted">Buscando…</p>
+
+                                <div v-else-if="assignResults.length" class="space-y-2">
+                                    <div v-for="courier in assignResults" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
+                                        <div class="min-w-0">
+                                            <p class="text-arka-text font-medium truncate flex items-center gap-2">
+                                                {{ courier.name }}
+                                                <span v-if="courier.status === 'member'" class="shrink-0 rounded-full bg-arka-primary/15 px-2 py-0.5 text-[11px] font-medium text-arka-primary-bright">De tu flota</span>
+                                                <span v-else-if="courier.status === 'pending'" class="shrink-0 rounded-full bg-arka-warning/15 px-2 py-0.5 text-[11px] font-medium text-arka-warning">Invitación pendiente</span>
+                                                <span v-else class="shrink-0 rounded-full bg-arka-text-muted/15 px-2 py-0.5 text-[11px] font-medium text-arka-text-muted">Fuera de tu flota</span>
+                                            </p>
+                                            <p class="text-sm text-arka-text-muted">
+                                                {{ courier.vehicle_type }}
+                                                <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entrega{{ courier.deliveries_count === 1 ? '' : 's' }}</span>
+                                                <span v-if="!courier.is_available" class="text-arka-warning"> · desconectado</span>
+                                            </p>
+                                            <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
+                                        </div>
+                                        <PrimaryButton
+                                            size="sm"
+                                            :disabled="!courier.is_available || assigningUserId === courier.user_id"
+                                            @click="assignCourier(courier)"
+                                        >
+                                            {{ assigningUserId === courier.user_id ? 'Enviando…' : 'Enviar oferta' }}
+                                        </PrimaryButton>
+                                    </div>
+                                </div>
+
+                                <p v-else-if="!assignSearching && assignSearchTerm.trim().length >= 2" class="text-sm text-arka-text-muted">
+                                    No encontramos ningún motorizado con ese dato.
+                                </p>
+                            </div>
+                        </details>
+                    </div>
                 </div>
 
                 <!-- Flota agotada sin encontrar a nadie (pedido explícito del
@@ -292,7 +361,6 @@ onBeforeUnmount(() => {
                     <p v-if="delivery.order_total != null"><span class="text-arka-text-muted">Total del pedido:</span> <span class="text-arka-text">{{ formatCurrency(delivery.order_total, country) }}</span></p>
                     <p v-if="delivery.notes"><span class="text-arka-text-muted">Notas:</span> <span class="text-arka-text">{{ delivery.notes }}</span></p>
                     <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
-                    <p v-if="delivery.price != null"><span class="text-arka-text-muted">Costo de envío:</span> <span class="text-arka-text">{{ formatCurrency(delivery.price, country) }}</span></p>
                     <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span></p>
                     <p v-if="delivery.order_payment_method === 'transfer'"><span class="text-arka-text-muted">Pago del pedido:</span> <span class="text-arka-text">Transferencia — ya pagado, el motorizado no cobra nada</span></p>
                     <template v-if="delivery.order_payment_method === 'cash'">
@@ -325,6 +393,8 @@ onBeforeUnmount(() => {
                         </PrimaryButton>
                     </div>
                 </div>
+
+                <DeliveryPriceBreakdown v-if="delivery.price_breakdown" :breakdown="delivery.price_breakdown" :country="country" />
 
                 <div v-if="delivery.pickup_photo_path" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
                     <h3 class="text-lg font-medium text-arka-text mb-3">Foto del pedido al recogerlo</h3>

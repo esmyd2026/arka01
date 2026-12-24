@@ -323,6 +323,19 @@ class DeliveryLifecycle
             'distance_km' => $original->distance_km,
             'rate_per_km_snapshot' => $original->rate_per_km_snapshot,
             'price' => $original->price,
+            // Mismo criterio que el resto de esta función: reusa el
+            // desglose de la original en vez de recalcularlo (mismo
+            // distance_km/rate_per_km_snapshot de arriba) — la devolución
+            // vuelve por la misma ruta, no tiene sentido que cambie de
+            // precio ni de motivo de recargo.
+            'base_price' => $original->base_price,
+            'night_surcharge' => $original->night_surcharge,
+            'night_surcharge_percent' => $original->night_surcharge_percent,
+            'is_night' => $original->is_night,
+            'risk_surcharge' => $original->risk_surcharge,
+            'risk_surcharge_percent' => $original->risk_surcharge_percent,
+            'risk_zone_name' => $original->risk_zone_name,
+            'risk_zones_snapshot' => $original->risk_zones_snapshot,
             'is_return' => true,
             'original_delivery_id' => $original->id,
         ], $requestedBy);

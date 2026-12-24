@@ -45,6 +45,9 @@ class DeliveryQuoteController extends Controller
             $validated['business_branch_id'] ?? null,
         );
 
-        return response()->json($quote);
+        // Mismo criterio que la API externa (ver Api\External\DeliveryQuoteController):
+        // el formulario de "Nueva entrega" solo necesita el desglose, nunca
+        // las columnas internas del modelo.
+        return response()->json(collect($quote->breakdown)->except('risk_zones_snapshot'));
     }
 }

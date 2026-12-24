@@ -83,6 +83,13 @@ class CourierDeliveryController extends Controller
         // tiene sentido mostrarlo si el negocio está en modo pago
         // periódico (ver DeliveryLifecycle::recordWalletEntries()).
         $delivery->business_payout_enabled = $delivery->business?->hasPlatformPayout() ?? false;
+        // Desglose del precio (pedido explícito del usuario, confirmado con
+        // pregunta directa: el motorizado SÍ debe ver el mismo desglose en
+        // dólares que el negocio — revierte la regla anterior de nunca
+        // mostrarle `price`, ver DeliveryResource para el mismo cambio en
+        // la app móvil).
+        $delivery->price_breakdown = $delivery->priceBreakdown();
+        $delivery->risk_zones = $delivery->riskZonesForMap();
 
         return Inertia::render('Courier/Deliveries/Show', [
             'delivery' => $delivery,

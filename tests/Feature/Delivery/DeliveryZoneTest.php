@@ -109,6 +109,41 @@ class DeliveryZoneTest extends TestCase
         // de zona, el precio final debe ser notoriamente mayor que la base
         // sola — alcanza con comparar contra distance_km que ya se guardó.
         $this->assertGreaterThan((float) $delivery->distance_km, (float) $delivery->price);
+        $this->assertSame(50, $delivery->risk_surcharge_percent);
+        $this->assertSame('Zona de prueba', $delivery->risk_zone_name);
+    }
+
+    /**
+     * Pedido explícito del usuario: "determinar las zonas de riesgo cuando
+     * hacen la cotización y enviarle por la API a la empresa... el
+     * porcentaje que está recibiendo de recargo... en un texto" — el
+     * desglose debe tener el nombre de la zona como concepto, no solo el
+     * monto, y viajar completo tanto en la respuesta de creación como en
+     * GET /deliveries/{id}.
+     */
+    public function test_the_external_api_exposes_the_price_breakdown_with_the_zone_name_as_the_concept(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->squareZone(['name' => 'Zona roja — El Guasmo', 'surcharge_percent' => 15]);
+
+        $response = $this->withHeaders(['X-Api-Key' => $this->apiKeyFor($business)])
+            ->postJson(route('api.external.deliveries.store'), [
+                'origin_lat' => -0.185, 'origin_lng' => -78.465,
+                'destination_lat' => -10.0, 'destination_lng' => -70.0,
+                'recipient_name' => 'Juan Pérez',
+            ])
+            ->assertCreated();
+
+        $response->assertJsonPath('price_breakdown.risk_zone_name', 'Zona roja — El Guasmo');
+        $response->assertJsonPath('price_breakdown.risk_surcharge_percent', 15);
+        $response->assertJsonPath('price_breakdown.surcharges.0.concept', 'Zona roja — El Guasmo');
+        $response->assertJsonPath('price_breakdown.surcharges.0.percent', 15);
+
+        $publicId = $response->json('public_id');
+        $this->withHeaders(['X-Api-Key' => $this->apiKeyFor($business)])
+            ->getJson(route('api.external.deliveries.show', $publicId))
+            ->assertOk()
+            ->assertJsonPath('price_breakdown.risk_zone_name', 'Zona roja — El Guasmo');
     }
 
     public function test_an_inactive_zone_is_ignored(): void

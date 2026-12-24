@@ -173,6 +173,15 @@ class DeliveryController extends Controller
             'distance_km' => $quote['distance_km'],
             'rate_per_km_snapshot' => $quote['rate_per_km'],
             'price' => $quote['total_price'],
+            // Desglose — ver mismo comentario en DeliveryController::store() (web).
+            'base_price' => $quote['base_price'],
+            'night_surcharge' => $quote['night_surcharge'],
+            'night_surcharge_percent' => $quote['night_surcharge_percent'],
+            'is_night' => $quote['is_night'],
+            'risk_surcharge' => $quote['risk_surcharge'],
+            'risk_surcharge_percent' => $quote['risk_surcharge_percent'],
+            'risk_zone_name' => $quote['risk_zone_name'],
+            'risk_zones_snapshot' => $quote['risk_zones_snapshot'],
         ], $business->user);
 
         // Pisa la primera oferta automática (siempre a la flota) con la
@@ -202,6 +211,12 @@ class DeliveryController extends Controller
     {
         return [
             ...$delivery->toArray(),
+            // Desglose con "concepto" en texto (pedido explícito de un
+            // integrador externo: saber el % de recargo y el motivo, no
+            // solo el monto) — las columnas crudas de arriba (base_price,
+            // risk_surcharge...) ya viajan sueltas por compatibilidad, esto
+            // es la forma lista para iterar/mostrar.
+            'price_breakdown' => $delivery->priceBreakdown(),
             'tracking_url' => $this->trackingUrl($delivery),
             'pickup_photo_url' => $delivery->pickup_photo_path ? URL::temporarySignedRoute(
                 'public.deliveries.photo', now()->addHours(24), ['delivery' => $delivery->public_id, 'type' => 'pickup']

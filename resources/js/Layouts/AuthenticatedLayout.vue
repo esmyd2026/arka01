@@ -394,8 +394,28 @@ onMounted(() => {
 let incomingRideChannel = null;
 let clientRideChannel = null;
 let adminChannel = null;
+let businessDeliveryChannel = null;
 let clientRideAlertTimer = null;
 const clientRideAlert = ref(null);
+
+// Pedido explícito del usuario, a raíz de una entrega creada por un
+// integrador externo (ej. Piqueos) que llegaba "y ya" sin ningún aviso:
+// "no suena, no hace nada, no tiene ninguna alerta". `searching_courier`
+// solo ocurre una vez, justo al crearse (ver Delivery::TRANSITIONS) — por
+// eso alcanza con filtrar ese status del mismo evento que ya escuchaba
+// Business/Deliveries/Index.vue (acá se agrega sonido/aviso visual global,
+// esa página sigue recargando su lista igual que antes).
+let businessDeliveryAlertTimer = null;
+const businessDeliveryAlert = ref(null);
+
+function showBusinessDeliveryAlert(message, deliveryId) {
+    if (route().current('business.deliveries.show', deliveryId)) return;
+
+    playIncomingRideAlert();
+    businessDeliveryAlert.value = { message, deliveryId };
+    clearTimeout(businessDeliveryAlertTimer);
+    businessDeliveryAlertTimer = setTimeout(() => (businessDeliveryAlert.value = null), 12000);
+}
 let incomingRideFallbackTimer = null;
 let incomingRideFallbackRunning = false;
 let knownIncomingRideIds = new Set();
@@ -489,6 +509,14 @@ onMounted(() => {
         });
     }
 
+    if (showBusinessNav.value && isBusinessApproved.value) {
+        businessDeliveryChannel = window.Echo.private(`App.Models.User.${userId}`);
+        businessDeliveryChannel.listen('.delivery.status.updated', (e) => {
+            if (e.status !== 'searching_courier') return;
+            showBusinessDeliveryAlert('📦 Nueva entrega esperando motorizado.', e.delivery_id);
+        });
+    }
+
     if (showDriverNav.value) {
         incomingRideChannel = window.Echo.private(`App.Models.User.${userId}`);
         incomingRideChannel.listen('.ride-request.created', (e) => {
@@ -577,9 +605,13 @@ onBeforeUnmount(() => {
     if (adminChannel) {
         window.Echo.leave('admins');
     }
+    if (businessDeliveryChannel) {
+        businessDeliveryChannel.stopListening('.delivery.status.updated');
+    }
     clearTimeout(clientRideAlertTimer);
     clearTimeout(adminSupportAlertTimer);
     clearTimeout(fleetInvitationAlertTimer);
+    clearTimeout(businessDeliveryAlertTimer);
     window.clearInterval(incomingRideFallbackTimer);
     window.removeEventListener('focus', syncIncomingRidesGlobally);
     document.removeEventListener('visibilitychange', syncIncomingRidesWhenVisible);
@@ -614,6 +646,19 @@ onBeforeUnmount(() => {
             <span class="block text-sm font-semibold text-arka-text">Soporte</span>
             <span class="block mt-1 text-sm text-arka-text-muted">{{ adminSupportAlert.message }}</span>
             <span class="block mt-2 text-xs font-medium text-red-600">Tocar para atender</span>
+        </button>
+        <!-- Pedido explícito del usuario: una entrega nueva (típicamente
+             creada por un integrador externo como Piqueos) "llega y ya",
+             sin sonido ni aviso — mismo criterio que clientRideAlert. -->
+        <button
+            v-if="businessDeliveryAlert"
+            type="button"
+            class="fixed top-4 left-1/2 -translate-x-1/2 z-[1700] w-[calc(100%-2rem)] max-w-md p-4 rounded-arka bg-arka-card border border-arka-primary/50 shadow-2xl text-left"
+            @click="router.visit(route('business.deliveries.show', businessDeliveryAlert.deliveryId))"
+        >
+            <span class="block text-sm font-semibold text-arka-text">Nueva solicitud de entrega</span>
+            <span class="block mt-1 text-sm text-arka-text-muted">{{ businessDeliveryAlert.message }}</span>
+            <span class="block mt-2 text-xs font-medium text-arka-primary">Tocar para ver la entrega</span>
         </button>
         <!-- Bug reportado por el usuario: invitación de flota (en cualquiera
              de las dos direcciones) no avisaba con sonido fuera de

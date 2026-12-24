@@ -14,6 +14,7 @@ import { confirmDialog } from '@/Utils/confirmDialog';
 const props = defineProps({
     fleet: { type: Object, required: true },
     payoutEnabled: { type: Boolean, required: true },
+    autoReassignCourier: { type: Boolean, required: true },
 });
 
 const inviteForm = useForm({ invite_code: '', message: '' });
@@ -79,6 +80,22 @@ const payRateForm = useForm({ courier_pay_rate_per_km: props.fleet.courier_pay_r
 
 function submitPayRate() {
     payRateForm.patch(route('business.fleet.pay-rate'));
+}
+
+// Asignación automática al reconectarse (pedido explícito del usuario: "el
+// que esté más cercano, que esté disponible, se le pueda asignar
+// automáticamente si llega. Pero eso sí, yo lo puedo activar o no") — solo
+// tiene efecto cuando tu flota se agotó sin encontrar a nadie; mientras
+// tanto, el despacho automático al crear la entrega sigue igual que
+// siempre, prendido o apagado este switch.
+const togglingDispatch = ref(false);
+
+function toggleAutoReassign() {
+    togglingDispatch.value = true;
+    router.patch(route('business.fleet.dispatch-settings'), { auto_reassign_courier: !props.autoReassignCourier }, {
+        preserveScroll: true,
+        onFinish: () => (togglingDispatch.value = false),
+    });
 }
 
 function submitInvite() {
@@ -199,6 +216,30 @@ async function rejectJoinRequest(invitation) {
                         </div>
                         <PrimaryButton :disabled="payRateForm.processing">Guardar</PrimaryButton>
                     </form>
+                </div>
+
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <div class="flex items-center justify-between gap-4">
+                        <div>
+                            <h3 class="text-lg font-medium text-arka-text">Asignación automática al reconectarse</h3>
+                            <p class="mt-1 text-sm text-arka-text-muted">
+                                Si tu flota se agota sin encontrar a nadie, ofrécele la entrega automáticamente al primer
+                                motorizado de tu flota que se conecte y sea elegible (más cercano, disponible) — sin
+                                esperar a que él mismo la vea y la reclame a mano.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            role="switch"
+                            :aria-checked="autoReassignCourier"
+                            :disabled="togglingDispatch"
+                            @click="toggleAutoReassign"
+                            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60"
+                            :class="autoReassignCourier ? 'bg-arka-primary' : 'bg-arka-border'"
+                        >
+                            <span class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform" :class="autoReassignCourier ? 'translate-x-6' : 'translate-x-1'" />
+                        </button>
+                    </div>
                 </div>
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">

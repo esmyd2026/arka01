@@ -11,6 +11,7 @@ import InputError from '@/Components/InputError.vue';
 import AddressAutocomplete from '@/Components/AddressAutocomplete.vue';
 import FleetMap from '@/Components/FleetMap.vue';
 import UserAvatar from '@/Components/UserAvatar.vue';
+import DeliveryPriceBreakdown from '@/Components/DeliveryPriceBreakdown.vue';
 import { formatCurrency } from '@/Utils/currency';
 
 const props = defineProps({
@@ -185,13 +186,10 @@ onBeforeUnmount(() => {
                         <SecondaryButton type="button" :disabled="quoting || !form.destination_lat || !form.destination_lng" @click="fetchQuote">
                             {{ quoting ? 'Cotizando…' : 'Ver precio estimado' }}
                         </SecondaryButton>
-                        <p v-if="quote" class="text-sm text-arka-text">
-                            {{ quote.distance_km }} km — <strong>{{ formatCurrency(quote.total_price, country) }}</strong>
-                            <span v-if="quote.is_night" class="text-arka-warning">(incluye recargo nocturno)</span>
-                            <span v-if="quote.risk_surcharge > 0" class="text-arka-warning">(incluye recargo por zona)</span>
-                        </p>
+                        <p v-if="quote" class="text-sm text-arka-text-muted">{{ quote.distance_km }} km</p>
                         <p v-if="quoteError" class="text-sm text-arka-danger">{{ quoteError }}</p>
                     </div>
+                    <DeliveryPriceBreakdown v-if="quote" :breakdown="quote" :country="country" title="Precio estimado" />
 
                     <div class="grid grid-cols-2 gap-3">
                         <div>
