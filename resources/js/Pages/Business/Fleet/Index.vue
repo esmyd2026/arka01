@@ -139,7 +139,10 @@ async function rejectJoinRequest(invitation) {
 
         <div class="py-12">
             <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <div class="flex justify-end">
+                <div class="flex justify-end gap-4">
+                    <Link :href="route('business.delivery-pricing.edit')" class="text-sm text-arka-primary hover:text-arka-primary-bright">
+                        Tarifa de envío &rarr;
+                    </Link>
                     <Link :href="route('business.delivery-cooperative.edit')" class="text-sm text-arka-primary hover:text-arka-primary-bright">
                         Cooperativa de respaldo &rarr;
                     </Link>

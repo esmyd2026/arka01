@@ -279,6 +279,27 @@ class DeliveryExternalApiTest extends TestCase
     }
 
     /**
+     * Pregunta explícita de un integrador externo: "¿tiene una limitante
+     * para los negocios? ¿se le puede asignar a un motorizado varios
+     * pedidos?" — confirmado que no hay límite, pero `is_available` solo
+     * decía si estaba conectado, nunca si ya iba cargando otro pedido.
+     */
+    public function test_the_fleet_endpoint_exposes_how_many_active_deliveries_a_courier_already_has(): void
+    {
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        $courier = $this->addCourierToFleet($business);
+
+        Delivery::factory()->for($business)->create(['courier_user_id' => $courier->user_id, 'status' => 'in_transit']);
+        Delivery::factory()->for($business)->create(['courier_user_id' => $courier->user_id, 'status' => 'picked_up']);
+
+        $response = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->getJson(route('api.external.fleet.index'))
+            ->assertOk();
+
+        $this->assertSame(2, $response->json('fleet_couriers.0.active_deliveries_count'));
+    }
+
+    /**
      * Pedido de un integrador externo: "poder decidir si es... un
      * motorizado en su flota" — reemplaza el despacho automático (que
      * siempre arranca ofreciéndole al primer candidato de la flota) por
@@ -300,6 +321,28 @@ class DeliveryExternalApiTest extends TestCase
         $delivery = Delivery::query()->where('public_id', $response->json('public_id'))->firstOrFail();
         $this->assertSame($courier->user_id, $delivery->courier_user_id);
         $this->assertSame('searching_courier', $delivery->status);
+    }
+
+    /**
+     * Respuesta a la misma pregunta de arriba, del lado de la creación:
+     * no hay ningún tope — se le puede asignar un pedido a un motorizado
+     * aunque ya tenga otros en curso, igual que en el panel web.
+     */
+    public function test_assigning_to_an_already_busy_courier_is_not_blocked(): void
+    {
+        Queue::fake();
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+        $courier = $this->addCourierToFleet($business);
+        Delivery::factory()->for($business)->create(['courier_user_id' => $courier->user_id, 'status' => 'in_transit']);
+
+        $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), [
+                ...$this->deliveryPayload(),
+                'assign_courier_user_id' => $courier->user_id,
+            ])
+            ->assertCreated();
+
+        $this->assertSame(2, Delivery::query()->where('courier_user_id', $courier->user_id)->count());
     }
 
     public function test_it_rejects_assigning_to_a_courier_outside_the_fleet(): void

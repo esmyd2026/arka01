@@ -37,13 +37,15 @@ GET /api/external/v1/fleet
 ```json
 {
   "fleet_couriers": [
-    { "courier_user_id": 12, "name": "Carlos Andrade", "phone": "0991234567", "is_available": true }
+    { "courier_user_id": 12, "name": "Carlos Andrade", "phone": "0991234567", "is_available": true, "active_deliveries_count": 0 }
   ],
   "cooperative": { "id": 3, "name": "Cooperativa Norte" }
 }
 ```
 
 `cooperative` sale `null` si el negocio no configuró ninguna. No se expone el roster interno de la cooperativa — solo que existe, para poder usarla en el paso 3.
+
+**v1.1 — respuesta a la consulta "¿tiene una limitante para los negocios? ¿se le puede asignar a un motorizado varios pedidos?":** confirmado, no hay ningún límite — `assign_courier_user_id` (punto 3) acepta un motorizado aunque ya tenga otros pedidos en curso, igual que en el panel web. `is_available` solo dice si está conectado, nunca si ya va cargando algo — para eso está el campo nuevo `active_deliveries_count` (0 = libre, cualquier otro número = cuántos lleva ahora mismo). Úsenlo para decidir con esa información antes de asignar, en vez de mandarlo a ciegas.
 
 Si esa cooperativa armó su propia tarifa (una tabla de tramos por distancia, o una tarifa plana por km — lo configura ella desde su propio panel), el precio que se cotiza/cobra cuando se manda `dispatch_pool: "cooperative"` usa SU tarifa, no la del negocio/país — así que conviene cotizar primero con ese mismo `dispatch_pool` (paso 3) para saber el precio real antes de confirmarle el pedido al cliente.
 

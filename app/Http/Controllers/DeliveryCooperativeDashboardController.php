@@ -29,12 +29,18 @@ class DeliveryCooperativeDashboardController extends Controller
         // disponibilidad — mismo criterio que activeRidesByDriver del lado
         // pasajeros: un motorizado con is_available=true pero ya ocupado no
         // debe parecer libre en el panel.
+        // Pedido explícito del usuario: "un motorizado se puede llevar
+        // varios pedidos... la cooperativa [tiene que tener] esta
+        // información también" — antes era keyBy() (un solo valor por
+        // motorizado, pisaba silenciosamente las demás si llevaba más de
+        // una entrega a la vez); agrupado (groupBy) para no perder
+        // ninguna.
         $activeDeliveriesByCourier = Delivery::query()
             ->whereIn('courier_user_id', $courierIds)
             ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
             ->with('business:id,name')
             ->get()
-            ->keyBy('courier_user_id');
+            ->groupBy('courier_user_id');
 
         // Entregas de ESTE pool (delivery_cooperative_id = mía, ver
         // DeliveryDispatchAdvancer::expandSearch()) que ya tienen oferta
@@ -100,7 +106,7 @@ class DeliveryCooperativeDashboardController extends Controller
             'country' => ($cooperative->user->country() ?? Country::default())->publicPayload(),
             'couriers' => $memberships->map(function ($membership) use ($activeDeliveriesByCourier) {
                 $profile = $membership->courier->courierProfile;
-                $activeDelivery = $activeDeliveriesByCourier->get($membership->courier_user_id);
+                $activeDeliveries = $activeDeliveriesByCourier->get($membership->courier_user_id, collect());
 
                 return [
                     'membership_id' => $membership->id,
@@ -112,11 +118,16 @@ class DeliveryCooperativeDashboardController extends Controller
                     'lat' => $profile?->current_lat,
                     'lng' => $profile?->current_lng,
                     'location_updated_at' => $profile?->location_updated_at?->toIso8601String(),
-                    'active_delivery' => $activeDelivery ? [
-                        'id' => $activeDelivery->id,
-                        'status' => $activeDelivery->status,
-                        'business_name' => $activeDelivery->business?->name,
-                    ] : null,
+                    // Pedido explícito del usuario: "un motorizado se puede
+                    // llevar varios pedidos... la cooperativa [tiene que
+                    // tener] esta información" — antes solo se veía UNA
+                    // (keyBy pisaba las demás si llevaba más de una).
+                    'active_deliveries_count' => $activeDeliveries->count(),
+                    'active_deliveries' => $activeDeliveries->map(fn ($active) => [
+                        'id' => $active->id,
+                        'status' => $active->status,
+                        'business_name' => $active->business?->name,
+                    ])->values(),
                 ];
             })->values(),
             'needsAssignment' => $needsAssignment,

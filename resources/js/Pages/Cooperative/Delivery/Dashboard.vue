@@ -218,7 +218,8 @@ onBeforeUnmount(() => {
                             <span class="flex items-center gap-2 text-arka-text-muted">
                                 <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: STATUS_COLOR[courier.operational_status] }"></span>
                                 {{ STATUS_LABEL[courier.operational_status] }}
-                                <template v-if="courier.active_delivery"> · {{ courier.active_delivery.business_name }}</template>
+                                <template v-if="courier.active_deliveries_count === 1"> · {{ courier.active_deliveries[0].business_name }}</template>
+                                <template v-else-if="courier.active_deliveries_count > 1"> · lleva {{ courier.active_deliveries_count }} pedidos a la vez</template>
                             </span>
                         </li>
                     </ul>

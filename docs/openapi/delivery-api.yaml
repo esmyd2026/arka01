@@ -99,6 +99,13 @@ paths:
         `POST /deliveries`. No expone el roster de la cooperativa (es de
         ella, no del negocio) — solo confirma si hay una configurada, para
         poder mandar `dispatch_pool: "cooperative"`.
+
+        v1.1 — `is_available` solo dice si está conectado, NUNCA si ya va
+        cargando otro pedido: no hay ningún límite de cuántos pedidos
+        puede llevar un mismo motorizado a la vez (`assign_courier_user_id`
+        lo acepta igual aunque ya tenga otros en curso). Use
+        `active_deliveries_count` para decidir con esa información en vez
+        de asignarlo a ciegas.
       operationId: getFleet
       tags: [Flota]
       responses:
@@ -123,6 +130,9 @@ paths:
                           nullable: true
                         is_available:
                           type: boolean
+                        active_deliveries_count:
+                          type: integer
+                          description: Cuántos pedidos tiene en curso ahora mismo (0 = libre). No bloquea `assign_courier_user_id` — es solo para decidir con información, no a ciegas.
                   cooperative:
                     type: object
                     nullable: true

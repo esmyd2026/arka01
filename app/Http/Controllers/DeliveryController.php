@@ -260,20 +260,29 @@ class DeliveryController extends Controller
         $business = $request->user()->business()->firstOrFail();
         abort_unless($delivery->business_id === $business->id, 403);
 
-        $busyCourierIds = Delivery::query()
+        // Pedido explícito del usuario: "un motorizado se puede llevar
+        // varios pedidos... solo tengo ese motorizado disponible y
+        // necesito sacar el pedido" — "ocupado" ya NO bloquea la
+        // asignación manual (nunca lo hizo del lado del backend, ver
+        // DeliveryController::assignCourier()), acá solo faltaba
+        // mostrarle al negocio CUÁNTOS pedidos ya lleva ese motorizado
+        // para que decida con esa información, en vez de ocultársela.
+        $activeDeliveriesCountByCourier = Delivery::query()
             ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
             ->where('id', '!=', $delivery->id)
-            ->pluck('courier_user_id')
-            ->filter()
-            ->all();
+            ->whereNotNull('courier_user_id')
+            ->selectRaw('courier_user_id, count(*) as total')
+            ->groupBy('courier_user_id')
+            ->pluck('total', 'courier_user_id');
 
         $couriers = $business->primaryDeliveryFleet()->activeMembers()
             ->with('courier.courierProfile')
             ->get()
             ->filter(fn ($member) => $member->courier?->courierProfile)
-            ->map(function ($member) use ($busyCourierIds, $delivery) {
+            ->map(function ($member) use ($activeDeliveriesCountByCourier, $delivery) {
                 $profile = $member->courier->courierProfile;
                 $hasPosition = $profile->current_lat !== null && $profile->current_lng !== null;
+                $activeCount = (int) ($activeDeliveriesCountByCourier[$member->courier_user_id] ?? 0);
 
                 return [
                     'user_id' => $member->courier_user_id,
@@ -284,8 +293,9 @@ class DeliveryController extends Controller
                         (float) $delivery->origin_lat, (float) $delivery->origin_lng,
                         (float) $profile->current_lat, (float) $profile->current_lng,
                     ), 2) : null,
+                    'active_deliveries_count' => $activeCount,
                     'operational_status' => match (true) {
-                        in_array($member->courier_user_id, $busyCourierIds, true) => 'busy',
+                        $activeCount > 0 => 'busy',
                         $profile->is_available && ! $profile->isStale() => 'available',
                         default => 'offline',
                     },

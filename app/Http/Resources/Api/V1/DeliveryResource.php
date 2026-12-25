@@ -75,6 +75,16 @@ class DeliveryResource extends JsonResource
             // negocio está en modo pago periódico, ver
             // DeliveryLifecycle::recordWalletEntries().
             'business_payout_enabled' => $this->business?->hasPlatformPayout() ?? false,
+            // Varios pedidos a la vez (pedido explícito del usuario: "que
+            // el motorizado también tenga presente cuál fue el primer
+            // pedido... y cuál le queda más cerca") — null si esta entrega
+            // ni siquiera está en la "corrida activa" (ver
+            // CourierActiveRunResolver::ACTIVE_STATUSES), por ejemplo
+            // mientras sigue como oferta sin aceptar.
+            'assignment_order' => $this->assignment_order ?? null,
+            'route_rank' => $this->route_rank ?? null,
+            'next_stop_distance_km' => $this->next_stop_distance_km ?? null,
+            'next_stop' => $this->next_stop ?? null,
             'payment_method' => $this->payment_method,
             // Cobro contra entrega (pedido explícito del usuario): cómo
             // paga el CLIENTE el pedido — distinto de `payment_method`

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Country;
 use App\Models\Delivery;
 use App\Models\DeliveryFleetMember;
+use App\Services\Delivery\CourierActiveRunResolver;
 use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryIncidentReporter;
 use App\Services\Delivery\DeliveryLifecycle;
@@ -38,6 +39,19 @@ class CourierDeliveryController extends Controller
             ->where('requests_disabled', false)
             ->pluck('delivery_fleet_id');
 
+        // Varios pedidos a la vez (pedido explícito del usuario: "que el
+        // motorizado también tenga presente cuál fue el primer pedido...
+        // y cuál le queda más cerca") — ver CourierActiveRunResolver.
+        $assigned = CourierActiveRunResolver::annotate(
+            Delivery::query()
+                ->where('courier_user_id', $courierId)
+                ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+                ->with('business', 'branch')
+                ->latest()
+                ->get(),
+            $request->user(),
+        );
+
         return Inertia::render('Courier/Deliveries/Index', [
             'available' => Delivery::query()
                 ->whereIn('delivery_fleet_id', $fleetIds)
@@ -50,12 +64,7 @@ class CourierDeliveryController extends Controller
                 ->with('business', 'branch')
                 ->latest()
                 ->get(),
-            'assigned' => Delivery::query()
-                ->where('courier_user_id', $courierId)
-                ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
-                ->with('business', 'branch')
-                ->latest()
-                ->get(),
+            'assigned' => $assigned,
             // Reporte dividido (pedido explícito del usuario: "las entregas
             // debería existir un reporte dividido por lo entregado, lo que
             // está en gestión y las nuevas solicitudes... en todas [las
@@ -83,6 +92,7 @@ class CourierDeliveryController extends Controller
         // tiene sentido mostrarlo si el negocio está en modo pago
         // periódico (ver DeliveryLifecycle::recordWalletEntries()).
         $delivery->business_payout_enabled = $delivery->business?->hasPlatformPayout() ?? false;
+        CourierActiveRunResolver::annotate(collect([$delivery]), $request->user());
         // Desglose del precio (pedido explícito del usuario, confirmado con
         // pregunta directa: el motorizado SÍ debe ver el mismo desglose en
         // dólares que el negocio — revierte la regla anterior de nunca

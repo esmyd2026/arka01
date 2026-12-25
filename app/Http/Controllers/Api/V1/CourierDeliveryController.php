@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\DeliveryResource;
 use App\Models\Delivery;
 use App\Models\DeliveryFleetMember;
+use App\Services\Delivery\CourierActiveRunResolver;
 use App\Services\Delivery\DeliveryDispatchAdvancer;
 use App\Services\Delivery\DeliveryIncidentReporter;
 use App\Services\Delivery\DeliveryLifecycle;
@@ -57,12 +58,15 @@ class CourierDeliveryController extends Controller
             ->latest()
             ->get();
 
-        $assigned = Delivery::query()
-            ->where('courier_user_id', $courierId)
-            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
-            ->with('business', 'branch')
-            ->latest()
-            ->get();
+        $assigned = CourierActiveRunResolver::annotate(
+            Delivery::query()
+                ->where('courier_user_id', $courierId)
+                ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+                ->with('business', 'branch')
+                ->latest()
+                ->get(),
+            $request->user(),
+        );
 
         // Reporte dividido (pedido explícito del usuario: "las entregas
         // debería existir un reporte dividido por lo entregado, lo que
@@ -92,6 +96,7 @@ class CourierDeliveryController extends Controller
         // 'rating' (pedido explícito del usuario: "las entregas no me
         // muestras la calificación y el comentario del cliente").
         $delivery->load('business', 'branch', 'events.causedBy', 'incidents.reportedBy', 'courierWalletEntry', 'rating');
+        CourierActiveRunResolver::annotate(collect([$delivery]), $request->user());
 
         return response()->json(['delivery' => new DeliveryResource($delivery)]);
     }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\External;
 
 use App\Http\Controllers\Controller;
 use App\Models\Business;
+use App\Models\Delivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -25,16 +26,33 @@ class DeliveryFleetController extends Controller
         $business = $request->attributes->get('business');
         $fleet = $business->primaryDeliveryFleet();
 
-        $fleetCouriers = $fleet->activeMembers()
+        $members = $fleet->activeMembers()
             ->where('requests_disabled', false)
             ->with('courier.courierProfile')
             ->get()
-            ->filter(fn ($member) => $member->courier?->courierProfile?->verification_status === 'approved')
+            ->filter(fn ($member) => $member->courier?->courierProfile?->verification_status === 'approved');
+
+        // Pregunta explícita de un integrador externo: "¿tiene una
+        // limitante para los negocios? ¿se le puede asignar a un
+        // motorizado varios pedidos?" — confirmado, no hay límite (mismo
+        // criterio que el panel web, ver DeliveryController::fleetMap());
+        // `is_available` de abajo solo dice si está conectado, NUNCA si ya
+        // va cargando otro pedido — sin esto, Piqueos no tenía forma de
+        // saberlo antes de mandar `assign_courier_user_id`.
+        $activeDeliveriesCountByCourier = Delivery::query()
+            ->whereIn('courier_user_id', $members->pluck('courier_user_id'))
+            ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])
+            ->selectRaw('courier_user_id, count(*) as total')
+            ->groupBy('courier_user_id')
+            ->pluck('total', 'courier_user_id');
+
+        $fleetCouriers = $members
             ->map(fn ($member) => [
                 'courier_user_id' => $member->courier_user_id,
                 'name' => $member->courier->full_name,
                 'phone' => $member->courier->phone,
                 'is_available' => (bool) $member->courier->courierProfile->is_available,
+                'active_deliveries_count' => (int) ($activeDeliveriesCountByCourier[$member->courier_user_id] ?? 0),
             ])
             ->values();
 

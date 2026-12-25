@@ -175,7 +175,17 @@ function runAssignSearch() {
     assignSearchTimeout = setTimeout(() => fetchAssignResults(assignSearchTerm.value), 300);
 }
 
-function assignCourier(courier) {
+// Pedido explícito del usuario: "un motorizado se puede llevar varios
+// pedidos... puede ser que no quede cerca de su ruta, pero solo tengo ese
+// motorizado disponible y necesito sacar el pedido" — asignar a alguien ya
+// ocupado nunca estuvo bloqueado del lado del backend, solo se confirma acá
+// para que quien asigna sepa conscientemente que lo está apilando.
+async function assignCourier(courier) {
+    if (courier.active_deliveries_count > 0) {
+        const plural = courier.active_deliveries_count === 1 ? 'otro pedido' : `otros ${courier.active_deliveries_count} pedidos`;
+        if (! (await confirmDialog(`${courier.name} ya lleva ${plural} en curso. ¿Ofrecerle igual esta entrega?`))) return;
+    }
+
     assigningUserId.value = courier.user_id;
     useForm({ courier_user_id: courier.user_id }).post(route('business.deliveries.assign-courier', props.delivery.id), {
         preserveScroll: true,
@@ -255,11 +265,15 @@ onBeforeUnmount(() => {
                                     <p class="text-sm text-arka-text-muted">
                                         <span v-if="courier.distance_km != null">{{ courier.distance_km }} km del punto de recogida</span>
                                         <span v-else>Sin ubicación reciente</span>
+                                        <!-- Pedido explícito del usuario: "un motorizado se puede
+                                             llevar varios pedidos" — ocupado NO es lo mismo que
+                                             desconectado, se le puede seguir asignando a propósito. -->
+                                        <span v-if="courier.active_deliveries_count > 0"> · lleva {{ courier.active_deliveries_count }} pedido{{ courier.active_deliveries_count === 1 ? '' : 's' }} en curso</span>
                                     </p>
                                 </div>
                                 <PrimaryButton
                                     size="sm"
-                                    :disabled="courier.operational_status !== 'available' || assigningUserId === courier.user_id"
+                                    :disabled="courier.operational_status === 'offline' || assigningUserId === courier.user_id"
                                     @click="assignCourier(courier)"
                                 >
                                     {{ assigningUserId === courier.user_id ? 'Enviando…' : 'Enviar oferta' }}

@@ -4,6 +4,7 @@ import { router, usePage, Head, Link } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import DangerButton from '@/Components/DangerButton.vue';
+import FleetMap from '@/Components/FleetMap.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 import { computed } from 'vue';
 
@@ -21,7 +22,28 @@ const myId = usePage().props.auth.user.id;
 // `assigned` también traía la oferta pendiente (status 'searching_courier')
 // que ya tiene su lugar propio en "Nuevas solicitudes" (junto a `available`)
 // — sin este filtro, una misma oferta aparecía en las dos secciones a la vez.
-const managing = computed(() => props.assigned.filter((delivery) => delivery.status !== 'searching_courier'));
+// Pedido explícito del usuario: "un motorizado se puede llevar varios
+// pedidos... que tenga presente cuál le queda más cerca" — ordenado por
+// `route_rank` (ya viene calculado del servidor, ver CourierActiveRunResolver),
+// no por fecha de creación.
+const managing = computed(() => props.assigned
+    .filter((delivery) => delivery.status !== 'searching_courier')
+    .sort((a, b) => (a.route_rank ?? 999) - (b.route_rank ?? 999)));
+
+const STOP_LABEL = { pickup: 'Recoger en', dropoff: 'Entregar en' };
+
+const managingMapMarkers = computed(() => managing.value
+    .filter((delivery) => delivery.route_rank != null)
+    .map((delivery) => {
+        const isPickup = delivery.next_stop === 'pickup';
+
+        return {
+            id: `stop-${delivery.id}`,
+            lat: Number(isPickup ? delivery.origin_lat : delivery.destination_lat),
+            lng: Number(isPickup ? delivery.origin_lng : delivery.destination_lng),
+            label: `${delivery.route_rank}. ${delivery.business?.name ?? ''}`,
+        };
+    }));
 
 const STATUS_LABEL = {
     courier_assigned: 'Asignada',
@@ -69,12 +91,27 @@ onBeforeUnmount(() => {
             <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">
                     <h3 class="text-lg font-medium text-arka-text">En gestión</h3>
+                    <!-- Pedido explícito del usuario: "se le pueda construir la
+                         ruta" — todas las paradas pendientes juntas en un
+                         mismo mapa, solo cuando lleva más de un pedido a la
+                         vez (con uno solo no aporta nada nuevo). -->
+                    <div v-if="managingMapMarkers.length > 1" class="-mx-4 sm:-mx-6 -mt-1 overflow-hidden">
+                        <FleetMap :markers="managingMapMarkers" :dark="false" height="220px" />
+                    </div>
                     <Link v-for="delivery in managing" :key="delivery.id" :href="route('courier.deliveries.show', delivery.id)" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka hover:bg-arka-base/50">
                         <div>
-                            <p class="text-arka-text font-medium">{{ delivery.business?.name }}</p>
-                            <p class="text-sm text-arka-text-muted">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</p>
+                            <p class="text-arka-text font-medium flex items-center gap-2">
+                                {{ delivery.business?.name }}
+                                <span v-if="managing.length > 1 && delivery.assignment_order" class="shrink-0 rounded-full bg-arka-text-muted/15 px-2 py-0.5 text-[11px] font-medium text-arka-text-muted">Pedido #{{ delivery.assignment_order }} asignado</span>
+                                <span v-if="managing.length > 1 && delivery.route_rank === 1" class="shrink-0 rounded-full bg-arka-primary/15 px-2 py-0.5 text-[11px] font-medium text-arka-primary-bright">Más cerca ahora</span>
+                            </p>
+                            <p class="text-sm text-arka-text-muted">
+                                {{ STOP_LABEL[delivery.next_stop] ?? '' }}
+                                {{ delivery.next_stop === 'pickup' ? (delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`) : (delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`) }}
+                                <span v-if="delivery.next_stop_distance_km != null"> · {{ delivery.next_stop_distance_km }} km</span>
+                            </p>
                         </div>
-                        <span class="text-sm text-arka-text-muted">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</span>
+                        <span class="text-sm text-arka-text-muted shrink-0">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</span>
                     </Link>
                     <p v-if="!managing.length" class="text-sm text-arka-text-muted">No tiene entregas en curso.</p>
                 </div>

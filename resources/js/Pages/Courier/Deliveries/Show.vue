@@ -170,6 +170,17 @@ onBeforeUnmount(() => {
                     <p class="text-sm font-medium text-arka-primary">Estado: {{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
                 </div>
 
+                <!-- Pedido explícito del usuario: "que el motorizado también
+                     tenga presente cuál fue el primer pedido que se le
+                     asignó... cuál le queda más cerca" — solo tiene sentido
+                     mencionarlo si de verdad tiene más de un pedido activo. -->
+                <p v-if="delivery.assignment_order && delivery.route_rank" class="text-sm text-arka-text-muted">
+                    Pedido #{{ delivery.assignment_order }} que se te asignó.
+                    <Link :href="route('courier.deliveries.index')" class="text-arka-primary underline">
+                        {{ delivery.route_rank === 1 ? 'Es el que te queda más cerca ahora.' : `Ver el que te queda más cerca →` }}
+                    </Link>
+                </p>
+
                 <div class="bg-arka-card rounded-arka shadow overflow-hidden">
                     <FleetMap :markers="mapMarkers" :route="routeCoords" :zones="delivery.risk_zones" height="260px" />
                     <p v-if="etaMinutes !== null" class="px-4 py-2 text-xs text-arka-text-muted border-t border-arka-border">

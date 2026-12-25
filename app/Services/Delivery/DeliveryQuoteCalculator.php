@@ -58,6 +58,12 @@ class DeliveryQuoteCalculator
         }
 
         $cooperativePrice = $cooperative?->priceForDistance($distanceKm);
+        // Tabla de tramos del propio negocio (o del país, si el negocio no
+        // armó la suya — pedido explícito del usuario: "la tabla... los
+        // rangos por kilómetro"). Solo se consulta si NO hay una
+        // cooperativa con su propio precio para esta ruta — misma
+        // prioridad que ya regía entre cooperativa y tarifa plana.
+        $tieredPrice = $cooperativePrice === null ? $settings->priceForDistance($distanceKm) : null;
         $effectiveRatePerKm = (float) $settings->rate_per_km;
 
         if ($cooperativePrice !== null) {
@@ -67,7 +73,14 @@ class DeliveryQuoteCalculator
             // equivalente solo para que `rate_per_km_snapshot` (auditoría)
             // siga teniendo un número que tenga sentido.
             $effectiveRatePerKm = $distanceKm > 0 ? round($cooperativePrice / $distanceKm, 4) : 0.0;
+        } elseif ($tieredPrice !== null) {
+            $basePrice = max($tieredPrice, (float) $settings->minimum_fare);
+            $effectiveRatePerKm = $distanceKm > 0 ? round($tieredPrice / $distanceKm, 4) : 0.0;
         } else {
+            // Pedido explícito del usuario: "si el tramo no existe toma el
+            // cálculo por costo por km" — mismo cálculo de siempre, ya sea
+            // porque el negocio nunca armó una tabla o porque esta
+            // distancia en particular cayó en un hueco de la suya.
             $basePrice = max(
                 round($distanceKm * (float) $settings->rate_per_km, 2) + (float) $settings->base_fee,
                 (float) $settings->minimum_fare,

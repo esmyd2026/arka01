@@ -49,6 +49,7 @@ use App\Http\Controllers\CourierWalletController;
 use App\Http\Controllers\BusinessBranchController;
 use App\Http\Controllers\BusinessDeliveryCooperativeController;
 use App\Http\Controllers\BusinessDeliveryFleetController;
+use App\Http\Controllers\BusinessDeliveryPricingController;
 use App\Http\Controllers\BusinessDeliveryZoneController;
 use App\Http\Controllers\BusinessProfileController;
 use App\Http\Controllers\BusinessWebhookController;
@@ -356,6 +357,13 @@ Route::middleware('auth')->group(function () {
             Route::get('/negocio/cooperativa-delivery', [BusinessDeliveryCooperativeController::class, 'edit'])->name('business.delivery-cooperative.edit');
             Route::post('/negocio/cooperativa-delivery', [BusinessDeliveryCooperativeController::class, 'update'])->name('business.delivery-cooperative.update');
             Route::delete('/negocio/cooperativa-delivery', [BusinessDeliveryCooperativeController::class, 'destroy'])->name('business.delivery-cooperative.destroy');
+
+            // Tarifa de envío propia del negocio (vertical Delivery) —
+            // pedido explícito del usuario: antes el costo por km solo lo
+            // tocaba el admin, por país, sin tabla de tramos (ver
+            // Admin\DeliveryPricingController).
+            Route::get('/negocio/tarifas', [BusinessDeliveryPricingController::class, 'edit'])->name('business.delivery-pricing.edit');
+            Route::patch('/negocio/tarifas', [BusinessDeliveryPricingController::class, 'update'])->name('business.delivery-pricing.update');
 
             // API externa + webhooks salientes (vertical Delivery) — el
             // negocio gestiona sus propias API-keys y destinos de webhook
