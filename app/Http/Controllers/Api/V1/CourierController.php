@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Api\V1\CourierHazardReportResource;
 use App\Http\Resources\Api\V1\CourierProfileResource;
 use App\Http\Resources\Api\V1\CourierStatusResource;
 use App\Models\Country;
@@ -10,6 +11,7 @@ use App\Models\CourierProfile;
 use App\Models\DeliveryZone;
 use App\Models\User;
 use App\Services\Delivery\CourierAvailabilityUpdater;
+use App\Services\Delivery\CourierHazardReportFinder;
 use App\Services\Delivery\CourierProfileUpdater;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,6 +27,7 @@ class CourierController extends Controller
     public function __construct(
         private readonly CourierAvailabilityUpdater $availabilityUpdater,
         private readonly CourierProfileUpdater $profileUpdater,
+        private readonly CourierHazardReportFinder $hazardReportFinder,
     ) {}
 
     public function status(Request $request): JsonResponse
@@ -42,6 +45,15 @@ class CourierController extends Controller
             // también en su mapa") — mismo criterio de país que ya aplica
             // DeliveryQuoteCalculator al cotizar, acá solo para pintarlas.
             'risk_zones' => $this->riskZonesFor($request->user()),
+            // Zonas de riesgo colaborativas (puntos reportados por otros
+            // motorizados, estilo Waze) — solo si ya hay una última
+            // ubicación conocida; si nunca se conectó, no hay desde dónde
+            // medir "cerca". El siguiente ping de updateLocation() las trae.
+            'hazard_reports' => $profile->current_lat !== null && $profile->current_lng !== null
+                ? CourierHazardReportResource::collection(
+                    $this->hazardReportFinder->near((float) $profile->current_lat, (float) $profile->current_lng),
+                )
+                : [],
         ]);
     }
 
@@ -74,7 +86,16 @@ class CourierController extends Controller
 
         $this->availabilityUpdater->update($profile, (float) $validated['lat'], (float) $validated['lng'], (bool) $validated['is_available']);
 
-        return response()->json(['courier' => new CourierStatusResource($profile->fresh())]);
+        return response()->json([
+            'courier' => new CourierStatusResource($profile->fresh()),
+            // Mismo ping de ubicación que ya se repite cada 20s mientras está
+            // conectado (ver LocationTracker en la app Flutter) — se aprovecha
+            // para traer también las zonas de riesgo colaborativas cerca de
+            // su posición actual, sin agregar un endpoint ni un timer nuevo.
+            'hazard_reports' => CourierHazardReportResource::collection(
+                $this->hazardReportFinder->near((float) $validated['lat'], (float) $validated['lng']),
+            ),
+        ]);
     }
 
     public function profile(Request $request): JsonResponse

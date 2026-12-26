@@ -123,7 +123,15 @@ Si el origen o destino cae fuera del alcance configurado, o dentro de una zona d
 { "errors": { "destination_lat": ["El origen o el destino cae dentro de una zona donde no se hacen entregas por ahora."] } }
 ```
 
-Revisa la clave de `errors` (no el texto) para ramificar tu lógica: `distance_km` = fuera de alcance, `destination_lat`/`origin_lat` = zona de riesgo bloqueada.
+**v1.1** — nuevo: si el punto de recogida (`origin_lat`/`origin_lng`, o el de la sucursal si mandaste `business_branch_id`) queda muy lejos de dónde el negocio realmente opera, también es `422`:
+
+```json
+{ "errors": { "origin_lat": ["El punto de recogida está fuera de cobertura — la sucursal activa más cercana queda a 187.32 km (el máximo configurado es 30.00 km)."] } }
+```
+
+Es el radio de cobertura del negocio (por defecto 30km desde su sucursal activa más cercana, configurable desde `/negocio/tarifas`) — a diferencia de `distance_km` (que mide el tramo completo origen→destino), esto mide solo qué tan lejos cae el ORIGEN de donde el negocio de verdad tiene presencia. Ejemplo real: un negocio con sucursales solo en Guayaquil, y les llega un pedido con origen en Quito — antes pasaba sin error, ahora se rechaza acá. Sin efecto si el negocio todavía no registró ninguna sucursal (nada contra qué medir).
+
+Revisa la clave de `errors` (no el texto) para ramificar tu lógica: `distance_km` = fuera de alcance, `destination_lat`/`origin_lat` = zona de riesgo bloqueada, `origin_lat` con el texto "fuera de cobertura" = el punto de recogida está lejos de la operación real del negocio.
 
 ## 4. Guardar el registro en tu lado
 

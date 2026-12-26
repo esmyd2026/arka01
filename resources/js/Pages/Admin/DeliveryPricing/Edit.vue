@@ -14,6 +14,7 @@ const props = defineProps({
 const form = useForm({
     rate_per_km: props.settings.rate_per_km,
     max_distance_km: props.settings.max_distance_km,
+    coverage_radius_km: props.settings.coverage_radius_km,
     minimum_fare: props.settings.minimum_fare,
     base_fee: props.settings.base_fee,
     night_surcharge_percent: props.settings.night_surcharge_percent,
@@ -57,6 +58,18 @@ const submit = () => {
                                 se rechaza como "fuera de alcance" (pedido de integradores externos como dpikeos).
                             </p>
                             <InputError class="mt-1" :message="form.errors.max_distance_km" />
+                        </div>
+
+                        <div>
+                            <InputLabel value="Radio de cobertura (km)" />
+                            <TextInput type="number" step="0.1" min="0" class="mt-1 block w-full" v-model="form.coverage_radius_km" />
+                            <p class="mt-1 text-xs text-arka-text-muted">
+                                Si el punto de recogida queda más lejos que esto de la sucursal activa más cercana del
+                                negocio, la entrega se rechaza como "fuera de cobertura" — a diferencia de la distancia
+                                máxima de arriba, este sí está activo desde el día uno. Sin efecto en un negocio que
+                                todavía no registró ninguna sucursal.
+                            </p>
+                            <InputError class="mt-1" :message="form.errors.coverage_radius_km" />
                         </div>
 
                         <div>

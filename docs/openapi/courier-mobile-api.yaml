@@ -39,7 +39,12 @@ paths:
       tags: [Perfil]
       responses:
         "200":
-          description: Estado actual.
+          description: >
+            Estado actual, más las zonas de riesgo para pintar en el mapa:
+            `risk_zones` (polígonos de admin/negocio/cooperativa, fijos) y
+            `hazard_reports` (puntos colaborativos reportados por
+            motorizados, cerca de la última ubicación conocida — vacío si
+            el motorizado nunca se conectó).
           content:
             application/json:
               schema:
@@ -47,6 +52,12 @@ paths:
                 properties:
                   courier:
                     $ref: "#/components/schemas/CourierStatus"
+                  risk_zones:
+                    type: array
+                    items: { $ref: "#/components/schemas/RiskZone" }
+                  hazard_reports:
+                    type: array
+                    items: { $ref: "#/components/schemas/HazardReport" }
         "403":
           description: Todavía no activó su perfil de motorizado.
 
@@ -68,7 +79,11 @@ paths:
                 is_available: { type: boolean }
       responses:
         "200":
-          description: Ubicación actualizada.
+          description: >
+            Ubicación actualizada. Este mismo ping (cada 20s mientras está
+            conectado) trae también `hazard_reports` cerca de la posición
+            recién publicada — no hace falta un endpoint ni un timer aparte
+            para mantenerlos al día mientras se mueve.
           content:
             application/json:
               schema:
@@ -76,8 +91,86 @@ paths:
                 properties:
                   courier:
                     $ref: "#/components/schemas/CourierStatus"
+                  hazard_reports:
+                    type: array
+                    items: { $ref: "#/components/schemas/HazardReport" }
         "403":
           description: Sin perfil de motorizado, o no verificado/aprobado para conectarse (desconectarse siempre funciona).
+
+  /courier/hazard-reports:
+    post:
+      summary: Reportar una zona de riesgo en el punto actual (estilo Waze)
+      description: >
+        Si ya hay un reporte activo de la misma categoría a menos de 300m,
+        este reporte se cuenta como confirmación del existente (su
+        `confirmations_count` sube) en vez de crear uno nuevo — ver
+        `App\Services\Delivery\CourierHazardReportRegistrar`.
+      operationId: reportCourierHazard
+      tags: [Zonas de riesgo]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng, category, severity]
+              properties:
+                lat: { type: number, format: float }
+                lng: { type: number, format: float }
+                category:
+                  type: string
+                  enum: [robbery, danger_zone, accident, police_control, road_closed, other]
+                severity:
+                  type: string
+                  enum: [low, medium, high]
+      responses:
+        "201":
+          description: Reporte creado o confirmado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/HazardReport" }
+
+  /courier/hazard-reports/{hazardReport}/confirm:
+    post:
+      summary: "Confirmar un reporte ajeno (\"sigue ahí\")"
+      description: Extiende su expiración y, si este motorizado no había votado antes, suma a `confirmations_count`.
+      operationId: confirmCourierHazard
+      tags: [Zonas de riesgo]
+      parameters:
+        - { name: hazardReport, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Confirmado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/HazardReport" }
+
+  /courier/hazard-reports/{hazardReport}/dismiss:
+    post:
+      summary: "Descartar un reporte ajeno (\"ya no está\")"
+      description: >
+        Si suficientes motorizados lo descartan (la diferencia entre
+        descartes y confirmaciones llega a 2), el reporte se desactiva de
+        inmediato y deja de aparecer para nadie.
+      operationId: dismissCourierHazard
+      tags: [Zonas de riesgo]
+      parameters:
+        - { name: hazardReport, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Descartado (puede venir con `is_active: false` si cruzó el umbral).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/HazardReport" }
 
   /courier/profile:
     get:
@@ -355,6 +448,44 @@ components:
         current_lng: { type: number, nullable: true }
         location_updated_at: { type: string, format: date-time, nullable: true }
         verification_status: { type: string, enum: [pending, approved, rejected] }
+
+    RiskZone:
+      type: object
+      description: Polígono fijo de admin/negocio/cooperativa — ver `App\Models\DeliveryZone`. Nunca cambia por acción del motorizado.
+      properties:
+        id: { type: integer }
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              lat: { type: number }
+              lng: { type: number }
+
+    HazardReport:
+      type: object
+      description: >
+        Punto colaborativo reportado por motorizados (estilo Waze) — ver
+        `App\Models\CourierHazardReport`. Nunca bloquea ni recarga una
+        entrega, es solo una alerta en el mapa.
+      properties:
+        id: { type: integer }
+        category:
+          type: string
+          enum: [robbery, danger_zone, accident, police_control, road_closed, other]
+        severity: { type: string, enum: [low, medium, high] }
+        lat: { type: number }
+        lng: { type: number }
+        confirmations_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        is_active:
+          type: boolean
+          description: Si vino en false (tras un confirm/dismiss), la app debe sacarlo del mapa de inmediato.
+        my_vote:
+          type: string
+          nullable: true
+          enum: [confirm, dismiss]
+          description: Null si el motorizado autenticado todavía no votó este reporte.
 
     CourierProfile:
       type: object

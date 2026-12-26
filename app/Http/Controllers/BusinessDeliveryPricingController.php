@@ -35,6 +35,11 @@ class BusinessDeliveryPricingController extends Controller
                 'rate_per_km' => (float) $settings->rate_per_km,
                 'base_fee' => (float) $settings->base_fee,
                 'minimum_fare' => (float) $settings->minimum_fare,
+                // Pedido explícito del usuario: "rango de cobertura...
+                // por default para cualquier local" — se precarga con el
+                // valor que ya aplica (propio o heredado del país) para
+                // que el negocio pueda angostarlo o ampliarlo.
+                'coverage_radius_km' => (float) $settings->coverage_radius_km,
                 // Si el negocio nunca armó su propia tarifa, no se le copia
                 // la tabla de tramos del país (esa es ajena, armada por el
                 // admin para TODOS los negocios sin tarifa propia) — arranca
@@ -53,6 +58,7 @@ class BusinessDeliveryPricingController extends Controller
             'rate_per_km' => ['required', 'numeric', 'min:0'],
             'base_fee' => ['nullable', 'numeric', 'min:0'],
             'minimum_fare' => ['nullable', 'numeric', 'min:0'],
+            'coverage_radius_km' => ['required', 'numeric', 'min:0', 'max:9999'],
             // "Dejar 'hasta' vacío = en adelante" sigue siendo válido acá
             // (mismo formato de tramo), pero no es obligatorio: a
             // diferencia de la cooperativa, un hueco entre tramos (o no
@@ -95,6 +101,7 @@ class BusinessDeliveryPricingController extends Controller
                 'rate_per_km' => $validated['rate_per_km'],
                 'base_fee' => $validated['base_fee'] ?? 0,
                 'minimum_fare' => $validated['minimum_fare'] ?? 0,
+                'coverage_radius_km' => $validated['coverage_radius_km'],
                 'rate_tiers' => ! empty($validated['rate_tiers'] ?? null) ? $validated['rate_tiers'] : null,
             ],
         );

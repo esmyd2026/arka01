@@ -48,6 +48,7 @@ class BusinessDeliveryPricingTest extends TestCase
         $this->actingAs($business->user)
             ->patch(route('business.delivery-pricing.update'), [
                 'rate_per_km' => 0.5,
+                'coverage_radius_km' => 30,
                 'rate_tiers' => [
                     ['from_km' => 0, 'to_km' => 3, 'price' => 2.50],
                     ['from_km' => 3, 'to_km' => 5, 'price' => 3.00],
@@ -107,6 +108,7 @@ class BusinessDeliveryPricingTest extends TestCase
         $this->actingAs($business->user)
             ->patch(route('business.delivery-pricing.update'), [
                 'rate_per_km' => 0.5,
+                'coverage_radius_km' => 30,
                 'rate_tiers' => [
                     ['from_km' => 0, 'to_km' => 5, 'price' => 2.50],
                     ['from_km' => 3, 'to_km' => 8, 'price' => 3.00],
@@ -123,6 +125,7 @@ class BusinessDeliveryPricingTest extends TestCase
         $this->actingAs($business->user)
             ->patch(route('business.delivery-pricing.update'), [
                 'rate_per_km' => 0.5,
+                'coverage_radius_km' => 30,
                 'rate_tiers' => [
                     ['from_km' => 0, 'to_km' => 3, 'price' => 2.50],
                     ['from_km' => 5, 'to_km' => 8, 'price' => 4.00],
@@ -137,6 +140,7 @@ class BusinessDeliveryPricingTest extends TestCase
 
         $this->actingAs($business->user)->patch(route('business.delivery-pricing.update'), [
             'rate_per_km' => 0.75,
+            'coverage_radius_km' => 30,
             'rate_tiers' => [],
         ]);
 
@@ -152,6 +156,7 @@ class BusinessDeliveryPricingTest extends TestCase
 
         $this->actingAs($business->user)->patch(route('business.delivery-pricing.update'), [
             'rate_per_km' => 9.99,
+            'coverage_radius_km' => 30,
             'rate_tiers' => [],
         ]);
 

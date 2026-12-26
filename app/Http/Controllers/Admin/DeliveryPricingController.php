@@ -42,6 +42,11 @@ class DeliveryPricingController extends Controller
             // Pedido de un integrador externo (dpikeos): que la cotización
             // pueda responder "fuera de alcance" — vacío/null = sin límite.
             'max_distance_km' => ['nullable', 'numeric', 'min:0', 'max:9999'],
+            // Pedido explícito del usuario: "que tenga un rango de
+            // cobertura... por default 30 kilómetros a la redonda. Por
+            // default para cualquier local" — a diferencia de
+            // max_distance_km, este SÍ es obligatorio (siempre activo).
+            'coverage_radius_km' => ['required', 'numeric', 'min:0', 'max:9999'],
             'minimum_fare' => ['required', 'numeric', 'min:0'],
             'base_fee' => ['required', 'numeric', 'min:0'],
             'night_surcharge_percent' => ['required', 'integer', 'min:0', 'max:200'],

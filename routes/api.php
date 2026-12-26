@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\CouponController;
 use App\Http\Controllers\Api\V1\CourierController;
 use App\Http\Controllers\Api\V1\CourierCooperativeController;
 use App\Http\Controllers\Api\V1\CourierDeliveryController;
+use App\Http\Controllers\Api\V1\CourierHazardReportController;
 use App\Http\Controllers\Api\V1\CourierFleetController;
 use App\Http\Controllers\Api\V1\CourierWalletController;
 use App\Http\Controllers\Api\V1\DeviceController;
@@ -186,6 +187,14 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             ->name('courier.profile.update');
         Route::post('/courier/profile/deactivate', [CourierController::class, 'deactivate'])->name('courier.profile.deactivate');
         Route::post('/courier/profile/reactivate', [CourierController::class, 'reactivate'])->name('courier.profile.reactivate');
+
+        // Zonas de riesgo colaborativas (pedido explícito del usuario: "así
+        // como hace Waze con los radares o choques") — los reportes cerca
+        // viajan en /courier/status y /courier/location (ver riskZonesFor),
+        // acá solo las acciones: reportar, confirmar, descartar.
+        Route::post('/courier/hazard-reports', [CourierHazardReportController::class, 'store'])->name('courier.hazard-reports.store');
+        Route::post('/courier/hazard-reports/{hazardReport}/confirm', [CourierHazardReportController::class, 'confirm'])->name('courier.hazard-reports.confirm');
+        Route::post('/courier/hazard-reports/{hazardReport}/dismiss', [CourierHazardReportController::class, 'dismiss'])->name('courier.hazard-reports.dismiss');
 
         Route::get('/courier/deliveries', [CourierDeliveryController::class, 'index'])->name('courier.deliveries.index');
         Route::get('/courier/deliveries/{delivery}', [CourierDeliveryController::class, 'show'])->name('courier.deliveries.show');

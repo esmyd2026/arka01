@@ -57,6 +57,16 @@ class DeliveryQuoteCalculator
             ]);
         }
 
+        // Radio de cobertura (pedido explícito del usuario: "si no estamos
+        // cubriendo Quito porque solo tenemos sucursales en Guayaquil...
+        // que salga sin cobertura") — a diferencia de max_distance_km (el
+        // largo del TRAMO completo), esto mide qué tan lejos cae el PUNTO
+        // DE RECOGIDA de la sucursal activa más cercana del negocio. Activo
+        // desde el día uno (30km por defecto, ver la migración) — nunca se
+        // inventa un radio para un negocio que todavía no registró ninguna
+        // sucursal, ahí no hay contra qué medir.
+        self::assertWithinCoverage($business, $originLat, $originLng, (float) $settings->coverage_radius_km);
+
         $cooperativePrice = $cooperative?->priceForDistance($distanceKm);
         // Tabla de tramos del propio negocio (o del país, si el negocio no
         // armó la suya — pedido explícito del usuario: "la tabla... los
@@ -191,6 +201,38 @@ class DeliveryQuoteCalculator
             'breakdown' => $breakdown,
             'expires_at' => now()->addMinutes(30),
         ]);
+    }
+
+    /**
+     * Pedido explícito del usuario: "que tenga un rango de cobertura y que
+     * salga sin cobertura cuando un cliente pida una solicitud que
+     * sobrepase esa cobertura... por default para cualquier local". Mide
+     * contra TODAS las sucursales activas del negocio y se queda con la
+     * más cercana — con una sola que esté dentro del radio ya alcanza
+     * (puede tener sucursales en varias ciudades). Si el negocio no tiene
+     * ninguna sucursal registrada todavía, no hay nada contra qué medir y
+     * se deja pasar (mismo criterio que `max_distance_km === null`).
+     */
+    private static function assertWithinCoverage(Business $business, float $originLat, float $originLng, float $coverageRadiusKm): void
+    {
+        $branches = $business->branches()->where('is_active', true)->get(['lat', 'lng']);
+
+        if ($branches->isEmpty()) {
+            return;
+        }
+
+        $nearestKm = $branches
+            ->map(fn ($branch) => Haversine::distanceKm($originLat, $originLng, (float) $branch->lat, (float) $branch->lng))
+            ->min();
+
+        if ($nearestKm > $coverageRadiusKm) {
+            throw ValidationException::withMessages([
+                'origin_lat' => sprintf(
+                    'El punto de recogida está fuera de cobertura — la sucursal activa más cercana queda a %.2f km (el máximo configurado es %.2f km).',
+                    $nearestKm, $coverageRadiusKm,
+                ),
+            ]);
+        }
     }
 
     /** Mismo criterio que PriceCalculator::isWithinHourRange() (cruce de medianoche). */

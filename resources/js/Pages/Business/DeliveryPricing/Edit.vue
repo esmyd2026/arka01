@@ -17,6 +17,7 @@ const form = useForm({
     rate_per_km: props.settings.rate_per_km ?? '',
     base_fee: props.settings.base_fee ?? '',
     minimum_fare: props.settings.minimum_fare ?? '',
+    coverage_radius_km: props.settings.coverage_radius_km ?? '',
     // Pedido explícito del usuario: "la tabla... los rangos por
     // kilómetro... de 0 a 3 se cobra 2,50, de 3 a 5 kilómetros $3". A
     // diferencia de la cooperativa, un hueco entre tramos (o no tener
@@ -79,6 +80,18 @@ function submit() {
                         <InputLabel value="Tarifa mínima (opcional)" />
                         <TextInput type="number" step="0.01" min="0" class="mt-1 block w-full" v-model="form.minimum_fare" />
                         <InputError class="mt-1" :message="form.errors.minimum_fare" />
+                    </div>
+
+                    <div>
+                        <InputLabel value="Radio de cobertura (km)" />
+                        <TextInput type="number" step="0.1" min="0" class="mt-1 block w-full" v-model="form.coverage_radius_km" />
+                        <p class="mt-1 text-xs text-arka-text-muted">
+                            Si el punto de recogida de un pedido queda más lejos que esto de tu sucursal activa más
+                            cercana, se rechaza como "fuera de cobertura" — por ejemplo, si solo tienes sucursales en
+                            Guayaquil, un pedido con origen en Quito no entra. Sin efecto si todavía no registraste
+                            ninguna sucursal.
+                        </p>
+                        <InputError class="mt-1" :message="form.errors.coverage_radius_km" />
                     </div>
 
                     <div class="pt-2 border-t border-arka-border">
