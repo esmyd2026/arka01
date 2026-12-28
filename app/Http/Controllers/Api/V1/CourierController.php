@@ -8,6 +8,8 @@ use App\Http\Resources\Api\V1\CourierProfileResource;
 use App\Http\Resources\Api\V1\CourierStatusResource;
 use App\Models\Country;
 use App\Models\CourierProfile;
+use App\Models\Delivery;
+use App\Models\DeliveryFleetMember;
 use App\Models\DeliveryZone;
 use App\Models\User;
 use App\Services\Delivery\CourierAvailabilityUpdater;
@@ -54,7 +56,63 @@ class CourierController extends Controller
                     $this->hazardReportFinder->near((float) $profile->current_lat, (float) $profile->current_lng),
                 )
                 : [],
+            // Pedido explícito del usuario: "colocar en el mapa las
+            // sucursales o los negocios al cual está afiliado y indicarle
+            // de dónde están saliendo más pedidos ahora... y con eso se
+            // acerca" — sucursales activas de SUS flotas (nunca de un
+            // negocio ajeno), con cuántos pedidos sin motorizado tiene
+            // AHORA ese negocio, para que decida hacia dónde moverse.
+            'affiliated_points' => $this->affiliatedPointsFor($request->user()),
         ]);
+    }
+
+    /** @return array<int, array{id: string, business_name: string, name: ?string, lat: float, lng: float, open_orders_count: int}> */
+    private function affiliatedPointsFor(User $courier): array
+    {
+        $branches = DeliveryFleetMember::query()
+            ->where('courier_user_id', $courier->id)
+            ->whereNull('left_at')
+            ->with('deliveryFleet.business.activeBranches')
+            ->get()
+            ->pluck('deliveryFleet.business')
+            ->filter()
+            ->unique('id')
+            ->flatMap(fn ($business) => $business->activeBranches->map(fn ($branch) => [$business, $branch]));
+
+        if ($branches->isEmpty()) {
+            return [];
+        }
+
+        // Conteo por NEGOCIO, no por sucursal puntual — un pedido no
+        // siempre trae `business_branch_id` (es opcional, ver
+        // CreateDeliveryRequest), así que agrupar por sucursal exacta
+        // subcontaría. Si un negocio tiene varias sucursales, todas
+        // muestran el mismo total del negocio — suficiente para "hacia
+        // qué negocio acercarse", no pretende ser por sucursal exacta.
+        $businessIds = $branches->map(fn ($pair) => $pair[0]->id)->unique();
+        $openCountsByBusiness = Delivery::query()
+            ->whereIn('business_id', $businessIds)
+            ->where('status', 'searching_courier')
+            ->whereNull('courier_user_id')
+            ->selectRaw('business_id, count(*) as total')
+            ->groupBy('business_id')
+            ->pluck('total', 'business_id');
+
+        return $branches
+            ->map(function (array $pair) use ($openCountsByBusiness) {
+                [$business, $branch] = $pair;
+
+                return [
+                    'id' => "branch-{$branch->id}",
+                    'business_name' => $business->name,
+                    'name' => $branch->name,
+                    'lat' => (float) $branch->lat,
+                    'lng' => (float) $branch->lng,
+                    'open_orders_count' => (int) ($openCountsByBusiness[$business->id] ?? 0),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     private function riskZonesFor(User $user): array
@@ -95,6 +153,10 @@ class CourierController extends Controller
             'hazard_reports' => CourierHazardReportResource::collection(
                 $this->hazardReportFinder->near((float) $validated['lat'], (float) $validated['lng']),
             ),
+            // Mismo criterio que arriba: se refresca en cada ping para que
+            // "dónde hay más pedidos ahora" no quede desactualizado
+            // mientras sigue conectado.
+            'affiliated_points' => $this->affiliatedPointsFor($request->user()),
         ]);
     }
 

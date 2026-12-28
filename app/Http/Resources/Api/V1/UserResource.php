@@ -21,6 +21,14 @@ class UserResource extends JsonResource
             'last_name' => $this->last_name,
             'full_name' => $this->full_name,
             'email' => $this->email,
+            // La app móvil de motorizados lo usa para saber si vale la pena
+            // mostrar el correo como editable de entrada o como "agregar
+            // correo" (pedido explícito del usuario: "que le llegue al
+            // correo los códigos" — el respaldo por email del código de
+            // login, `LoginCodeDispatcher::sendByEmail()`, ya existe pero
+            // nunca se dispara para una cuenta creada solo con teléfono
+            // porque queda con un correo de relleno, no uno real).
+            'has_real_email' => $this->hasRealEmail(),
             'phone' => $this->phone,
             'birth_date' => $this->birth_date?->toDateString(),
             'city_id' => $this->city_id,

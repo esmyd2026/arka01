@@ -433,6 +433,12 @@ onMounted(() => {
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: false,
+        // Pedido explícito del usuario: quitar el texto "Combinaciones de
+        // teclas" del pie del mapa — a diferencia del logo "Google" y
+        // "Datos del mapa © / Términos", que los Términos de Servicio de
+        // Google Maps exigen mantener siempre visibles, este control SÍ es
+        // opcional y se puede desactivar sin problema.
+        keyboardShortcuts: false,
         clickableIcons: false,
         gestureHandling: 'greedy',
         zoomControlOptions: { position: google.maps.ControlPosition.LEFT_TOP },

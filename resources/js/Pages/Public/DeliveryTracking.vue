@@ -122,8 +122,19 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
 <template>
     <Head title="Seguimiento de entrega" />
 
-    <div class="arka-app-background min-h-screen flex flex-col">
-        <header class="bg-arka-card border-b border-arka-border px-4 py-3">
+    <!-- Pedido explícito del usuario: "el mapa en dispositivos móviles quede
+         completo en la pantalla y las otras ventanitas, los otros cards
+         queden como flotando" — mismo criterio ya usado en Ride/Show.vue
+         (mapa fijo estilo Uber/DiDi), acá armado desde cero porque esta
+         página pública no usa AuthenticatedLayout (sin sesión). El mapa
+         llena TODO el viewport por detrás; la barra de arriba y la lámina
+         de abajo flotan encima con su propio fondo semitransparente. -->
+    <div class="relative h-dvh w-full overflow-hidden arka-app-background">
+        <div class="absolute inset-0">
+            <FleetMap :markers="mapMarkers" :route="routeCoords" :zones="riskZones" height="100%" :rounded="false" />
+        </div>
+
+        <header class="absolute top-0 inset-x-0 z-10 px-4 py-3 bg-arka-card/90 backdrop-blur-sm border-b border-arka-border">
             <a href="/" target="_blank" rel="noopener" class="inline-block mb-1">
                 <ApplicationLogo size="h-6" />
             </a>
@@ -135,82 +146,85 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
             </p>
         </header>
 
-        <main class="flex-1 p-4 max-w-2xl w-full mx-auto space-y-4">
-            <div class="p-4 bg-arka-card rounded-arka shadow flex items-center justify-between">
-                <span class="text-arka-text-muted">Estado</span>
-                <span class="text-arka-text font-medium">{{ STATUS_LABELS[current.status] ?? current.status }}</span>
-            </div>
+        <!-- Lámina flotante: pantalla completa de ancho en móvil (como un
+             bottom sheet), tarjeta angosta anclada abajo a la izquierda en
+             pantallas grandes — mismo criterio de "bottom sheet, no modal
+             lateral" ya establecido para el resto de la app. -->
+        <div class="absolute inset-x-0 bottom-0 z-10 sm:inset-x-auto sm:left-4 sm:bottom-4 sm:w-full sm:max-w-sm">
+            <div class="max-h-[65vh] sm:max-h-[80vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-arka-card/95 backdrop-blur-sm shadow-2xl border border-arka-border p-4 space-y-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-arka-text-muted">Estado</span>
+                    <span class="text-arka-text font-medium">{{ STATUS_LABELS[current.status] ?? current.status }}</span>
+                </div>
 
-            <!-- Respaldo si el código de entrega no llegó por WhatsApp (ver
-                 App\Services\WhatsAppDeliveryCodeSender) — solo visible
-                 mientras la entrega está en vivo. -->
-            <div v-if="current.delivery_code" class="p-4 bg-arka-primary/10 rounded-arka shadow text-center">
-                <p class="text-sm text-arka-text-muted">Dale este código al motorizado cuando te entregue el pedido</p>
-                <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ current.delivery_code }}</p>
-            </div>
+                <!-- Respaldo si el código de entrega no llegó por WhatsApp (ver
+                     App\Services\WhatsAppDeliveryCodeSender) — solo visible
+                     mientras la entrega está en vivo. -->
+                <div v-if="current.delivery_code" class="p-4 bg-arka-primary/10 rounded-arka text-center">
+                    <p class="text-sm text-arka-text-muted">Dale este código al motorizado cuando te entregue el pedido</p>
+                    <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ current.delivery_code }}</p>
+                </div>
 
-            <div class="bg-arka-card rounded-arka shadow overflow-hidden">
-                <FleetMap :markers="mapMarkers" :route="routeCoords" :zones="riskZones" height="380px" />
-                <p v-if="etaMinutes !== null" class="px-4 py-2 text-sm text-arka-text border-t border-arka-border">
+                <p v-if="etaMinutes !== null" class="text-sm text-arka-text">
                     Tiempo estimado de llegada: <strong>~{{ etaMinutes }} min</strong>
                 </p>
-            </div>
 
-            <p v-if="isLive(current.status)" class="text-xs text-arka-text-muted text-center">
-                Este mapa se actualiza solo cada pocos segundos.
-            </p>
-            <p v-else class="text-xs text-arka-text-muted text-center">
-                Esta es la última posición registrada.
-            </p>
-            <p v-if="riskZones.length" class="text-xs text-arka-text-muted text-center">
-                El área sombreada es una zona de riesgo declarada por el negocio o la cooperativa — por eso el envío incluye ese recargo.
-            </p>
+                <p v-if="isLive(current.status)" class="text-xs text-arka-text-muted">
+                    Este mapa se actualiza solo cada pocos segundos.
+                </p>
+                <p v-else class="text-xs text-arka-text-muted">
+                    Esta es la última posición registrada.
+                </p>
+                <p v-if="riskZones.length" class="text-xs text-arka-text-muted">
+                    El área sombreada es una zona de riesgo declarada por el negocio o la cooperativa — por eso el envío incluye ese recargo.
+                </p>
 
-            <DeliveryPriceBreakdown v-if="current.price_breakdown" :breakdown="current.price_breakdown" :country="current.country" />
+                <DeliveryPriceBreakdown v-if="current.price_breakdown" :breakdown="current.price_breakdown" :country="current.country" />
 
-            <!-- Calificación automática del motorizado — solo cuando ya se
-                 entregó y todavía no se calificó (vertical Delivery). -->
-            <div v-if="current.status === 'delivered'" class="p-4 bg-arka-card rounded-arka shadow text-center">
-                <template v-if="current.rating">
-                    <p class="text-arka-text font-medium">¡Gracias por calificar!</p>
-                    <p class="mt-1 text-2xl">
-                        <span v-for="n in 5" :key="n" :class="n <= current.rating ? 'text-arka-primary' : 'text-arka-border'">★</span>
-                    </p>
-                </template>
-                <template v-else>
-                    <p class="text-arka-text font-medium">¿Cómo fue tu entrega?</p>
-                    <p class="mt-1 text-2xl">
+                <!-- Calificación automática del motorizado — solo cuando ya se
+                     entregó y todavía no se calificó (vertical Delivery). -->
+                <div v-if="current.status === 'delivered'" class="p-4 bg-arka-base rounded-arka text-center">
+                    <template v-if="current.rating">
+                        <p class="text-arka-text font-medium">¡Gracias por calificar!</p>
+                        <p class="mt-1 text-2xl">
+                            <span v-for="n in 5" :key="n" :class="n <= current.rating ? 'text-arka-primary' : 'text-arka-border'">★</span>
+                        </p>
+                    </template>
+                    <template v-else>
+                        <p class="text-arka-text font-medium">¿Cómo fue tu entrega?</p>
+                        <p class="mt-1 text-2xl">
+                            <button
+                                v-for="n in 5"
+                                :key="n"
+                                type="button"
+                                class="px-0.5"
+                                :class="(hoveredStar || selectedStars) >= n ? 'text-arka-primary' : 'text-arka-border'"
+                                @mouseenter="hoveredStar = n"
+                                @mouseleave="hoveredStar = 0"
+                                @click="selectedStars = n"
+                            >★</button>
+                        </p>
+                        <textarea
+                            v-if="selectedStars > 0"
+                            v-model="comment"
+                            rows="2"
+                            maxlength="1000"
+                            placeholder="Comentario (opcional)"
+                            class="mt-2 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text text-sm"
+                        ></textarea>
+                        <p v-if="ratingError" class="mt-1 text-xs text-arka-danger">{{ ratingError }}</p>
                         <button
-                            v-for="n in 5"
-                            :key="n"
+                            v-if="selectedStars > 0"
                             type="button"
-                            class="px-0.5"
-                            :class="(hoveredStar || selectedStars) >= n ? 'text-arka-primary' : 'text-arka-border'"
-                            @mouseenter="hoveredStar = n"
-                            @mouseleave="hoveredStar = 0"
-                            @click="selectedStars = n"
-                        >★</button>
-                    </p>
-                    <textarea
-                        v-if="selectedStars > 0"
-                        v-model="comment"
-                        rows="2"
-                        maxlength="1000"
-                        placeholder="Comentario (opcional)"
-                        class="mt-2 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text text-sm"
-                    ></textarea>
-                    <p v-if="ratingError" class="mt-1 text-xs text-arka-danger">{{ ratingError }}</p>
-                    <button
-                        v-if="selectedStars > 0"
-                        type="button"
-                        :disabled="submittingRating"
-                        class="mt-3 w-full py-2 rounded-arka bg-arka-primary text-white font-medium disabled:opacity-60"
-                        @click="submitRating"
-                    >
-                        {{ submittingRating ? 'Enviando…' : 'Enviar calificación' }}
-                    </button>
-                </template>
+                            :disabled="submittingRating"
+                            class="mt-3 w-full py-2 rounded-arka bg-arka-primary text-white font-medium disabled:opacity-60"
+                            @click="submitRating"
+                        >
+                            {{ submittingRating ? 'Enviando…' : 'Enviar calificación' }}
+                        </button>
+                    </template>
+                </div>
             </div>
-        </main>
+        </div>
     </div>
 </template>
