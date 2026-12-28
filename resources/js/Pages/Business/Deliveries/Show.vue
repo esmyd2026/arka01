@@ -249,11 +249,25 @@ onBeforeUnmount(() => {
                      debe aceptarla. -->
                 <div v-if="delivery.status === 'searching_courier'" class="bg-arka-card shadow rounded-arka overflow-hidden">
                     <FleetMap :markers="fleetMapMarkers" :dark="false" height="240px" />
-                    <div class="p-4 sm:p-6 space-y-3">
-                        <h3 class="text-lg font-medium text-arka-text">Tu flota, ordenada por cercanía</h3>
+                    <div class="p-4 sm:p-6 space-y-4">
+                        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wider text-arka-primary">Asignación rápida</p>
+                                <h3 class="mt-1 text-lg font-medium text-arka-text">Elige quién llevará esta entrega</h3>
+                                <p class="mt-1 text-sm text-arka-text-muted">Primero mostramos tu flota más cercana. El motorizado debe aceptar la oferta.</p>
+                            </div>
+                            <span class="shrink-0 rounded-full bg-arka-primary/10 px-3 py-1 text-xs font-semibold text-arka-primary">
+                                {{ fleetCouriers.filter((courier) => courier.operational_status === 'available').length }} disponibles
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-3 rounded-arka bg-arka-base/40 px-3 py-2 text-xs text-arka-text-muted">
+                            <span class="h-2.5 w-2.5 rounded-full bg-arka-primary"></span>
+                            <span>Más cerca del punto de recogida</span>
+                            <span class="ml-auto">{{ fleetCouriers.length }} en tu flota</span>
+                        </div>
                         <p v-if="!fleetCouriers.length" class="text-sm text-arka-text-muted">Todavía no tienes motorizados en tu flota.</p>
                         <div v-else class="space-y-2">
-                            <div v-for="courier in fleetCouriers" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
+                            <div v-for="courier in fleetCouriers" :key="courier.user_id" class="flex items-center justify-between gap-4 rounded-arka border border-transparent bg-arka-base/30 p-3 transition hover:border-arka-primary/30 hover:bg-arka-primary/5">
                                 <div class="min-w-0">
                                     <p class="text-arka-text font-medium truncate flex items-center gap-2">
                                         {{ courier.name }}
@@ -281,16 +295,19 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
 
-                        <details class="pt-2">
-                            <summary class="cursor-pointer text-sm text-arka-primary">¿No lo ves acá? Buscar por nombre, usuario o código</summary>
-                            <div class="mt-3 space-y-3">
-                                <p class="text-xs text-arka-text-muted">
-                                    Este buscador no se limita a tu flota — puedes ofrecerle la entrega a cualquier motorizado aprobado.
-                                </p>
+                        <div class="border-t border-arka-border pt-4">
+                            <div class="mb-3 flex items-center justify-between gap-3">
+                                <div>
+                                    <h4 class="text-sm font-semibold text-arka-text">Buscar otro motorizado</h4>
+                                    <p class="mt-1 text-xs text-arka-text-muted">Busca por nombre, usuario o código, incluso fuera de tu flota.</p>
+                                </div>
+                                <span class="rounded-full bg-arka-base px-2 py-1 text-[11px] text-arka-text-muted">Búsqueda global</span>
+                            </div>
+                            <div class="space-y-3">
                                 <TextInput
                                     class="block w-full"
                                     v-model="assignSearchTerm"
-                                    placeholder="Ej. Juan Pérez, jperez o FMRQWYPF"
+                                    placeholder="Buscar por nombre, usuario o código…"
                                     @input="runAssignSearch"
                                 />
 
@@ -326,7 +343,7 @@ onBeforeUnmount(() => {
                                     No encontramos ningún motorizado con ese dato.
                                 </p>
                             </div>
-                        </details>
+                        </div>
                     </div>
                 </div>
 

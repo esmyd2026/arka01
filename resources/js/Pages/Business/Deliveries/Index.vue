@@ -43,6 +43,7 @@ const STATUS_LABEL = {
 };
 
 const creating = ref(false);
+const createStep = ref(1);
 const form = useForm({
     business_branch_id: '',
     origin_lat: '',
@@ -64,10 +65,40 @@ function submit() {
     form.post(route('business.deliveries.store'), {
         onSuccess: () => {
             creating.value = false;
+            createStep.value = 1;
             form.reset();
             quote.value = null;
         },
     });
+}
+
+function closeCreate() {
+    creating.value = false;
+    createStep.value = 1;
+    quote.value = null;
+    quoteError.value = '';
+    form.clearErrors();
+}
+
+function nextCreateStep() {
+    if (createStep.value === 1) {
+        if (!form.destination_lat || (!form.business_branch_id && !form.origin_lat)) {
+            quoteError.value = 'Selecciona el origen y el destino desde las sugerencias del mapa.';
+            return;
+        }
+        quoteError.value = '';
+    }
+
+    if (createStep.value === 2 && !form.recipient_name.trim()) {
+        form.setError('recipient_name', 'Indica quién recibirá el pedido.');
+        return;
+    }
+
+    createStep.value = Math.min(3, createStep.value + 1);
+}
+
+function previousCreateStep() {
+    createStep.value = Math.max(1, createStep.value - 1);
 }
 
 // Cotizador (vertical Delivery, Fase 7) — preview de precio sin crear la
@@ -122,14 +153,38 @@ onBeforeUnmount(() => {
     <AuthenticatedLayout>
         <template #header>
             <div class="flex items-center justify-between">
-                <h2 class="font-semibold text-xl text-arka-text leading-tight">Entregas</h2>
+                <div>
+                    <h2 class="font-semibold text-xl text-arka-text leading-tight">Entregas</h2>
+                    <p class="mt-1 text-sm text-arka-text-muted">Crea pedidos y encuentra el motorizado ideal para cada ruta.</p>
+                </div>
                 <PrimaryButton v-if="!creating" @click="creating = true">Nueva entrega</PrimaryButton>
             </div>
         </template>
 
         <div class="py-12">
-            <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <form v-if="creating" @submit.prevent="submit" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">
+            <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                <form v-if="creating" @submit.prevent="submit" class="overflow-hidden bg-arka-card shadow rounded-arka">
+                    <div class="border-b border-arka-border bg-arka-base/40 px-4 py-5 sm:px-6">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wider text-arka-primary">Nueva entrega</p>
+                                <h3 class="mt-1 text-lg font-semibold text-arka-text">Armemos tu envío en 3 pasos</h3>
+                                <p class="mt-1 text-sm text-arka-text-muted">Primero la ruta, luego el destinatario y finalmente la confirmación.</p>
+                            </div>
+                            <button type="button" class="rounded-full p-2 text-arka-text-muted hover:bg-arka-card hover:text-arka-text" aria-label="Cerrar" @click="closeCreate">✕</button>
+                        </div>
+                        <div class="mt-5 grid grid-cols-3 gap-2">
+                            <button v-for="step in 3" :key="step" type="button" class="text-left" @click="step < createStep && (createStep = step)">
+                                <div class="mb-2 h-1.5 rounded-full" :class="step <= createStep ? 'bg-arka-primary' : 'bg-arka-border'"></div>
+                                <span class="text-xs font-medium" :class="step === createStep ? 'text-arka-primary' : 'text-arka-text-muted'">
+                                    {{ step === 1 ? 'Ruta' : step === 2 ? 'Destinatario' : 'Confirmar' }}
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-5 p-4 sm:p-6">
+                    <div v-show="createStep === 1" class="space-y-5">
                     <div v-if="branches.length">
                         <InputLabel value="Recoger en sucursal (opcional)" />
                         <select v-model="form.business_branch_id" class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
@@ -182,7 +237,7 @@ onBeforeUnmount(() => {
                         <p class="mt-1 text-xs text-arka-text-muted">Las áreas sombreadas son zonas de riesgo — pueden bloquear el envío o sumar un recargo.</p>
                     </div>
 
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
                         <SecondaryButton type="button" :disabled="quoting || !form.destination_lat || !form.destination_lng" @click="fetchQuote">
                             {{ quoting ? 'Cotizando…' : 'Ver precio estimado' }}
                         </SecondaryButton>
@@ -190,8 +245,10 @@ onBeforeUnmount(() => {
                         <p v-if="quoteError" class="text-sm text-arka-danger">{{ quoteError }}</p>
                     </div>
                     <DeliveryPriceBreakdown v-if="quote" :breakdown="quote" :country="country" title="Precio estimado" />
+                    </div>
 
-                    <div class="grid grid-cols-2 gap-3">
+                    <div v-show="createStep === 2" class="space-y-5">
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <InputLabel value="Nombre del destinatario" />
                             <TextInput class="mt-1 block w-full" v-model="form.recipient_name" required />
@@ -232,11 +289,17 @@ onBeforeUnmount(() => {
                         ></textarea>
                         <InputError class="mt-1" :message="form.errors.package_description" />
                     </div>
+                    </div>
 
                     <!-- Cobro contra entrega (pedido explícito del usuario): si es
                          transferencia el motorizado no cobra nada; si es efectivo,
                          cuánto cobrarle al cliente. -->
-                    <div class="grid grid-cols-2 gap-3">
+                    <div v-show="createStep === 3" class="space-y-5">
+                    <div class="rounded-arka border border-arka-primary/30 bg-arka-primary/10 p-4">
+                        <p class="text-sm font-semibold text-arka-primary">Revisa antes de crear</p>
+                        <p class="mt-1 text-xs text-arka-text-muted">La entrega se publicará para los motorizados elegibles de tu flota.</p>
+                    </div>
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <InputLabel value="Cómo paga el cliente (opcional)" />
                             <select v-model="form.order_payment_method" class="mt-1 block w-full rounded-arka border-arka-border bg-arka-base text-arka-text">
@@ -251,10 +314,19 @@ onBeforeUnmount(() => {
                             <InputError class="mt-1" :message="form.errors.cash_to_collect" />
                         </div>
                     </div>
+                    </div>
 
-                    <div class="flex gap-2">
-                        <PrimaryButton :disabled="form.processing || (!form.business_branch_id && !form.origin_lat) || !form.destination_lat">Crear entrega</PrimaryButton>
-                        <SecondaryButton type="button" @click="creating = false">Cancelar</SecondaryButton>
+                    <div class="flex flex-col-reverse gap-3 border-t border-arka-border pt-5 sm:flex-row sm:justify-between">
+                        <SecondaryButton type="button" @click="createStep === 1 ? closeCreate() : previousCreateStep()">
+                            {{ createStep === 1 ? 'Cancelar' : 'Atrás' }}
+                        </SecondaryButton>
+                        <PrimaryButton v-if="createStep < 3" type="button" @click="nextCreateStep">
+                            Continuar <span aria-hidden="true">→</span>
+                        </PrimaryButton>
+                        <PrimaryButton v-else :disabled="form.processing || (!form.business_branch_id && !form.origin_lat) || !form.destination_lat">
+                            {{ form.processing ? 'Creando…' : 'Crear entrega' }}
+                        </PrimaryButton>
+                    </div>
                     </div>
                 </form>
 
