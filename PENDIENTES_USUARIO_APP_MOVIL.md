@@ -59,6 +59,21 @@ tanto, simplemente no manda nada.
 **Por qué hace falta:** es la cuenta que permite subir el `.aab` a Google
 Play.
 
+**Ya resuelto de mi lado (2026-12-28)**: identificador de paquete definitivo
+confirmado (`com.arka01.app`), keystore de release generado y protegido
+(`android/upload-keystore.jks` + `android/key.properties`, ambos ignorados
+por git) y el Android App Bundle firmado ya compilado
+(`android/app/build/outputs/bundle/release/app-release.aab`, 3.3 MB) — listo
+para subir en cuanto exista la cuenta.
+
+**⚠️ Importante sobre el keystore**: `android/upload-keystore.jks` +
+`android/key.properties` son los únicos que firman la app con esa identidad.
+Si se pierden, Google Play nunca más deja subir una actualización bajo el
+mismo paquete — tocaría publicar como app nueva, perdiendo reseñas e
+instalaciones. Hacé un respaldo de esos dos archivos fuera de esta PC (un
+gestor de contraseñas, un disco externo) antes de que algo les pase a estos
+archivos.
+
 - [ ] Crear la cuenta en https://play.google.com/console (pago único de
   registro, verificar el monto vigente en ese momento — no lo asumo yo).
 - [ ] Decidir si la cuenta va a nombre tuyo (persona) o de una empresa —
@@ -93,9 +108,9 @@ reseñas e instalaciones) — conviene decidirlas con calma antes de la
 primera publicación, no hace falta ahora mismo mientras sigo con
 backend/diseño.
 
-- [ ] **Identificador de paquete definitivo** (hoy está puesto
-  `com.arka01.app` como valor provisional). Formato típico:
-  `com.tuempresa.arka01` o similar — decime cuál preferís.
+- [x] **Identificador de paquete definitivo**: confirmado el 2026-12-28,
+  se queda `com.arka01.app` (ya no es provisional, el keystore de release
+  ya está firmado con este paquete).
 - [ ] **Nombre público en las tiendas** (puede ser distinto al nombre
   interno "Arka01" si querés, ej. agregar la ciudad/país).
 - [ ] Política de privacidad publicada en una URL accesible sin login

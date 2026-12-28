@@ -60,32 +60,75 @@ function submit() {
     <Head title="Mi cooperativa de motorizados" />
 
     <AuthenticatedLayout>
-        <div class="py-12">
-            <div class="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <div class="p-4 rounded-arka" :class="cooperative.status === 'approved' ? 'bg-arka-primary/10' : 'bg-arka-warning/10'">
-                    <p class="text-sm font-medium" :class="cooperative.status === 'approved' ? 'text-arka-primary' : 'text-arka-warning'">
-                        Estado: {{ STATUS_LABEL[cooperative.status] ?? cooperative.status }}
-                    </p>
-                    <p v-if="cooperative.status !== 'approved'" class="mt-1 text-xs text-arka-text-muted">
-                        {{ cooperative.status === 'rejected' || cooperative.status === 'suspended'
-                            ? cooperative.rejection_reason
-                            : 'Complete los datos de su cooperativa — un administrador debe aprobarla antes de que pueda operar.' }}
-                    </p>
-                    <div v-else class="mt-2 flex flex-wrap gap-4 text-sm">
-                        <Link :href="route('delivery-cooperative.couriers.index')" class="text-arka-primary hover:text-arka-primary-bright">
-                            Ver mis motorizados &rarr;
-                        </Link>
-                        <Link :href="route('delivery-cooperative.deliveries.index')" class="text-arka-primary hover:text-arka-primary-bright">
-                            Panel de entregas &rarr;
-                        </Link>
-                        <Link :href="route('delivery-cooperative.delivery-zones.index')" class="text-arka-primary hover:text-arka-primary-bright">
-                            Mis zonas de riesgo &rarr;
+        <template #header>
+            <div class="flex items-center justify-between gap-4">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-arka-primary">Centro de operaciones</p>
+                    <h2 class="mt-1 font-semibold text-xl text-arka-text leading-tight">{{ cooperative.name || 'Mi cooperativa' }}</h2>
+                </div>
+                <span class="rounded-full px-3 py-1 text-xs font-semibold" :class="cooperative.status === 'approved' ? 'bg-arka-primary/15 text-arka-primary' : 'bg-arka-warning/15 text-arka-warning'">
+                    {{ STATUS_LABEL[cooperative.status] ?? cooperative.status }}
+                </span>
+            </div>
+        </template>
+
+        <div class="py-8 sm:py-12">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                    <div class="rounded-arka bg-arka-primary p-5 text-white shadow lg:col-span-2">
+                        <p class="text-sm font-medium text-white/75">Panel principal</p>
+                        <h1 class="mt-2 text-2xl font-semibold">Coordina tus entregas con claridad.</h1>
+                        <p class="mt-2 max-w-xl text-sm leading-6 text-white/80">
+                            Administra tu flota, asigna pedidos y mantén la operación bajo control desde un solo lugar.
+                        </p>
+                        <div class="mt-5 flex flex-wrap gap-3">
+                            <Link :href="route('delivery-cooperative.deliveries.index')" class="rounded-full bg-white px-4 py-2 text-sm font-semibold text-arka-primary transition hover:bg-white/90">
+                                Ver panel de entregas &rarr;
+                            </Link>
+                            <Link :href="route('delivery-cooperative.couriers.index')" class="rounded-full border border-white/40 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10">
+                                Gestionar motorizados
+                            </Link>
+                        </div>
+                    </div>
+                    <div class="rounded-arka border border-arka-border bg-arka-card p-5 shadow-sm">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-arka-text-muted">Estado de cuenta</p>
+                        <div class="mt-4 flex items-center gap-3">
+                            <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-arka-primary/15 text-xl text-arka-primary">✓</span>
+                            <div>
+                                <p class="font-semibold text-arka-text">{{ STATUS_LABEL[cooperative.status] ?? cooperative.status }}</p>
+                                <p class="mt-1 text-xs text-arka-text-muted">
+                                    {{ cooperative.status === 'approved' ? 'Puedes operar y recibir entregas.' : 'Completa tu información para continuar.' }}
+                                </p>
+                            </div>
+                        </div>
+                        <Link :href="route('delivery-cooperative.delivery-zones.index')" class="mt-5 block text-sm font-medium text-arka-primary hover:text-arka-primary-bright">
+                            Configurar zonas de riesgo &rarr;
                         </Link>
                     </div>
                 </div>
 
-                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
-                    <form @submit.prevent="submit" class="space-y-4">
+                <div v-if="cooperative.status !== 'approved'" class="rounded-arka border border-arka-warning/30 bg-arka-warning/10 p-4">
+                    <p class="text-sm font-medium text-arka-warning">Tu cooperativa aún no está lista para operar</p>
+                    <p class="mt-1 text-xs text-arka-text-muted">
+                        {{ cooperative.status === 'rejected' || cooperative.status === 'suspended'
+                            ? cooperative.rejection_reason
+                            : 'Completa los datos y un administrador revisará tu solicitud.' }}
+                    </p>
+                </div>
+
+                <div class="overflow-hidden rounded-arka bg-arka-card shadow">
+                    <div class="border-b border-arka-border bg-arka-base/30 px-5 py-5 sm:px-7">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-arka-primary">Configuración</p>
+                        <h2 class="mt-1 text-xl font-semibold text-arka-text">Información de la cooperativa</h2>
+                        <p class="mt-1 text-sm text-arka-text-muted">Estos datos se usan para identificarte y calcular tus entregas.</p>
+                    </div>
+                    <form @submit.prevent="submit" class="space-y-8 p-5 sm:p-7">
+                        <section class="space-y-4">
+                            <div>
+                                <h3 class="font-semibold text-arka-text">Datos generales</h3>
+                                <p class="mt-1 text-xs text-arka-text-muted">La información que verán tus negocios clientes.</p>
+                            </div>
+                            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div>
                             <InputLabel value="Nombre comercial" />
                             <TextInput class="mt-1 block w-full" v-model="form.name" required />
@@ -111,6 +154,14 @@ function submit() {
                                 <option v-for="city in cities" :key="city.id" :value="city.id">{{ city.name }}</option>
                             </select>
                         </div>
+                            </div>
+                        </section>
+
+                        <section class="space-y-4 border-t border-arka-border pt-7">
+                            <div>
+                                <h3 class="font-semibold text-arka-text">Contacto y cobertura</h3>
+                                <p class="mt-1 text-xs text-arka-text-muted">Define cómo contactarte y desde dónde recibes solicitudes.</p>
+                            </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <InputLabel value="Teléfono" />
@@ -135,6 +186,13 @@ function submit() {
                             <InputLabel value="Radio máximo de cobertura en km (opcional)" />
                             <TextInput type="number" min="1" max="500" class="mt-1 block w-full" v-model="form.max_request_distance_km" />
                         </div>
+                        </section>
+
+                        <section class="space-y-4 border-t border-arka-border pt-7">
+                            <div>
+                                <h3 class="font-semibold text-arka-text">Tarifas y pagos</h3>
+                                <p class="mt-1 text-xs text-arka-text-muted">Configura lo que paga el negocio y lo que recibe el motorizado.</p>
+                            </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <InputLabel value="Tarifa al negocio por km (opcional)" />
@@ -166,11 +224,23 @@ function submit() {
                             <InputError class="mt-1" :message="form.errors.rate_tiers" />
                         </div>
 
-                        <div>
-                            <InputLabel value="Logo (opcional)" />
-                            <input type="file" accept="image/*" class="mt-1 block w-full text-sm text-arka-text-muted" @input="form.logo = $event.target.files[0]" />
+                        </section>
+
+                        <section class="space-y-4 border-t border-arka-border pt-7">
+                            <div>
+                                <h3 class="font-semibold text-arka-text">Imagen de marca</h3>
+                                <p class="mt-1 text-xs text-arka-text-muted">Agrega un logo para reconocer tu cooperativa.</p>
+                            </div>
+                            <div>
+                                <InputLabel value="Logo (opcional)" />
+                                <input type="file" accept="image/*" class="mt-1 block w-full text-sm text-arka-text-muted" @input="form.logo = $event.target.files[0]" />
+                            </div>
+                        </section>
+
+                        <div class="flex flex-col-reverse gap-3 border-t border-arka-border pt-5 sm:flex-row sm:items-center sm:justify-between">
+                            <p class="text-xs text-arka-text-muted">Puedes actualizar esta información cuando quieras.</p>
+                            <PrimaryButton :disabled="form.processing">{{ form.processing ? 'Guardando…' : 'Guardar cambios' }}</PrimaryButton>
                         </div>
-                        <PrimaryButton :disabled="form.processing">Guardar</PrimaryButton>
                     </form>
                 </div>
             </div>
