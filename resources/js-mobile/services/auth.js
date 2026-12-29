@@ -155,6 +155,24 @@ export async function getCountries() {
     }
 }
 
+// Mismo endpoint de arranque de arriba — número para armar el link "wa.me"
+// de "No me llegó el código" (ver Login.vue y
+// App\Services\Chatbot\IntentActionHandlers\ResendVerificationCodeHandler,
+// mismo patrón que resources/js/Utils/whatsapp.js del lado web). null si el
+// negocio todavía no configuró un número.
+export async function getWhatsAppBusinessNumber() {
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/config`, {
+            headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) return null;
+        const data = await response.json();
+        return data.whatsapp_business_number ?? null;
+    } catch {
+        return null;
+    }
+}
+
 export async function getToken() {
     const value = await SecureStorage.get(TOKEN_KEY);
     return value ?? null;

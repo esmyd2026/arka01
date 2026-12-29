@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Country;
+use App\Services\WhatsAppConfig;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -29,6 +30,11 @@ class ConfigController extends Controller
             // país") — antes el selector de país del registro móvil traía
             // una lista de prefijos fija en el bundle de la app.
             'countries' => Country::active()->map->publicPayload()->values(),
+            // Para armar el link "wa.me" de "No me llegó el código" en la
+            // app móvil (mismo patrón que resources/js/Utils/whatsapp.js del
+            // lado web, ver ResendVerificationCodeHandler) — null si el
+            // negocio todavía no configuró un número.
+            'whatsapp_business_number' => WhatsAppConfig::businessNumber(),
         ]);
     }
 }

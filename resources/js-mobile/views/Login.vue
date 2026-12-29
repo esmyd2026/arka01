@@ -5,6 +5,7 @@ import { Browser } from '@capacitor/browser';
 import {
     completeProfileName,
     getCountries,
+    getWhatsAppBusinessNumber,
     login,
     loginWithCode,
     sendLoginCode,
@@ -40,7 +41,9 @@ import { APP_VERSION } from '../version';
 const router = useRouter();
 
 // phone → code → name  |  password (camino alternativo)
-const step = ref('phone');
+// La web presenta primero el acceso clásico; el acceso por código de WhatsApp
+// sigue disponible desde el enlace inferior y conserva todo su flujo.
+const step = ref('password');
 
 const countryCode = ref('+593');
 const countryCodes = ref(['+593']);
@@ -58,6 +61,24 @@ const showPassword = ref(false);
 const error = ref(null);
 const loading = ref(false);
 const resendIn = ref(0);
+const whatsappBusinessNumber = ref(null);
+
+// Pedido explícito del usuario: si el código por WhatsApp no llega,
+// escribirle al bot con "No me llegó el código" abre la ventana de 24h y se
+// lo manda como texto libre — ver
+// App\Services\Chatbot\IntentActionHandlers\ResendVerificationCodeHandler
+// (mismo patrón que resources/js/Utils/whatsapp.js::buildResendCodeWhatsAppUrl
+// del lado web).
+const resendCodeWhatsAppUrl = computed(() => (whatsappBusinessNumber.value
+    ? `https://wa.me/${whatsappBusinessNumber.value}?text=${encodeURIComponent('No me llegó el código')}`
+    : null));
+
+// Capacitor Browser en vez de <a href target="_blank">: un link plano
+// dentro del WebView empaquetado no garantiza abrir la app nativa de
+// WhatsApp (mismo motivo que startGoogleSignIn() en services/googleAuth.js).
+function openResendCodeWhatsApp() {
+    if (resendCodeWhatsAppUrl.value) Browser.open({ url: resendCodeWhatsAppUrl.value });
+}
 
 let resendTimer = null;
 
@@ -103,16 +124,12 @@ async function requestCode() {
     clearError();
 
     try {
-        const { debugCode } = await sendLoginCode(fullPhone.value);
+        await sendLoginCode(fullPhone.value);
         code.value = '';
         codeInvalid.value = false;
         step.value = 'code';
         startResendCountdown();
-
-        // Solo llega con APP_DEBUG=true en el servidor: permite probar el flujo
-        // completo sin el proveedor de WhatsApp conectado.
-        if (debugCode) notify.info(`Código de prueba: ${debugCode}`, { duration: 20000 });
-        else notify.success('Te enviamos un código por WhatsApp.');
+        notify.success('Te enviamos un código por WhatsApp.');
     } catch (e) {
         fail(e.message);
     } finally {
@@ -216,6 +233,7 @@ onMounted(async () => {
         countryCodes.value = list.map((item) => item.phone_prefix);
         countryCode.value = (list.find((item) => item.is_default) ?? list[0]).phone_prefix;
     }
+    whatsappBusinessNumber.value = await getWhatsAppBusinessNumber();
 });
 
 onBeforeUnmount(() => {
@@ -328,6 +346,19 @@ onBeforeUnmount(() => {
                 >
                     <AppIcon name="refresh" :size="15" />
                     {{ resendIn > 0 ? `Reenviar en ${resendIn}s` : 'Reenviar el código' }}
+                </button>
+
+                <!-- Si el código no llega por la plantilla de WhatsApp (puede
+                     fallar por configuración de Meta), escribirle al bot con
+                     "No me llegó el código" abre la ventana de 24h y el bot
+                     lo manda como texto libre, sin depender de la plantilla. -->
+                <button
+                    v-if="resendCodeWhatsAppUrl"
+                    type="button"
+                    class="auth__whatsapp-link"
+                    @click="openResendCodeWhatsApp"
+                >
+                    Escribirle al WhatsApp de Arka01: "No me llegó el código" →
                 </button>
             </form>
 
@@ -587,6 +618,22 @@ onBeforeUnmount(() => {
     font-weight: 700;
 }
 .auth__link:disabled { color: var(--arka-faint); }
+
+.auth__whatsapp-link {
+    margin-top: .3rem;
+    padding: .55rem .75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    border: 1px solid var(--arka-primary-soft);
+    border-radius: var(--r-md);
+    background: var(--arka-primary-soft);
+    color: var(--arka-primary);
+    font-size: var(--fs-xs);
+    font-weight: 650;
+    text-align: center;
+}
 
 .auth__aside { margin: 0; text-align: center; color: var(--arka-muted); font-size: var(--fs-sm); }
 .auth__aside a { color: var(--arka-primary); font-weight: 750; text-decoration: none; }

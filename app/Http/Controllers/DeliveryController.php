@@ -60,12 +60,33 @@ class DeliveryController extends Controller
 
         $country = $business->user->country() ?? Country::default();
 
+        // Pedido explícito del usuario: que el campo de dirección también
+        // ofrezca "lugares ya usados antes" (como AddressAutocomplete ya
+        // hace del lado cliente) — últimos destinos distintos de este
+        // negocio, sin repetir el mismo texto dos veces. Se limita la
+        // consulta a las últimas 50 entregas antes de deduplicar para no
+        // traer el historial completo de un negocio con miles de pedidos.
+        $recentDestinations = $business->deliveries()
+            ->whereNotNull('destination_address')
+            ->latest()
+            ->limit(50)
+            ->get(['destination_address', 'destination_lat', 'destination_lng'])
+            ->unique('destination_address')
+            ->take(8)
+            ->map(fn (Delivery $delivery) => [
+                'address' => $delivery->destination_address,
+                'lat' => $delivery->destination_lat,
+                'lng' => $delivery->destination_lng,
+            ])
+            ->values();
+
         return Inertia::render('Business/Deliveries/Index', [
             'deliveries' => $deliveries,
             'bucket' => $bucket,
             'bucketCounts' => $bucketCounts,
             'bucketLabels' => DeliveryStatusBucket::LABELS,
             'branches' => $business->activeBranches()->get(['id', 'name', 'address', 'lat', 'lng']),
+            'recentDestinations' => $recentDestinations,
             // Moneda del negocio (pedido explícito del usuario: "arka01 debe
             // funcionar en cualquier país") — mismo criterio que
             // Admin\UserProfileController::show(), nunca "$" a mano.

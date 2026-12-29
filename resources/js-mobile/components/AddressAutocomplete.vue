@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, onBeforeUnmount, onMounted } from 'vue';
+import { computed, nextTick, ref, shallowRef, onBeforeUnmount, onMounted } from 'vue';
 import { loadGooglePlaces } from '../utils/googleMaps';
 import AppIcon from './ui/AppIcon.vue';
 import { getStoredUser } from '../services/auth';
@@ -24,6 +24,37 @@ let selectionToken = 0;
 
 const suggestions = shallowRef([]);
 const open = ref(false);
+const inputEl = ref(null);
+const suggestionBox = ref({});
+
+// El buscador vive dentro de una hoja con scroll. Un dropdown absoluto queda
+// recortado por esa hoja y, en algunas pantallas, termina apareciendo arriba
+// del campo. Lo posicionamos en coordenadas de viewport para que siga al
+// input y sólo suba cuando no queda espacio debajo.
+const suggestionStyle = computed(() => suggestionBox.value);
+
+function positionSuggestions() {
+    if (!open.value || !inputEl.value) return;
+
+    const rect = inputEl.value.getBoundingClientRect();
+    const gap = 6;
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const placeAbove = below < 150 && above > below;
+    const maxHeight = Math.min(256, Math.max(120, placeAbove ? above : below));
+
+    suggestionBox.value = {
+        left: `${rect.left}px`,
+        width: `${rect.width}px`,
+        top: `${placeAbove ? Math.max(8, rect.top - maxHeight - gap) : rect.bottom + gap}px`,
+        maxHeight: `${maxHeight}px`,
+    };
+}
+
+async function revealSuggestions() {
+    await nextTick();
+    positionSuggestions();
+}
 
 // Región de búsqueda de Google Places (pedido explícito del usuario: "arka01
 // debe funcionar en cualquier país") — antes 'ec' fijo acá, ahora sale del
@@ -87,6 +118,7 @@ async function fetchSuggestions(text) {
         if (requestId !== suggestionRequest) return;
         suggestions.value = results ?? [];
         open.value = suggestions.value.length > 0;
+        revealSuggestions();
     } catch (error) {
         console.warn('Arka01: Google Places respondió pero no se pudieron armar las sugerencias.', error);
         if (requestId !== suggestionRequest) return;
@@ -132,19 +164,29 @@ function close() {
     open.value = false;
 }
 
-onBeforeUnmount(() => clearTimeout(debounceTimer));
+onMounted(() => {
+    window.addEventListener('resize', positionSuggestions, { passive: true });
+    window.addEventListener('scroll', positionSuggestions, { passive: true, capture: true });
+});
+
+onBeforeUnmount(() => {
+    clearTimeout(debounceTimer);
+    window.removeEventListener('resize', positionSuggestions);
+    window.removeEventListener('scroll', positionSuggestions, true);
+});
 </script>
 
 <template>
     <div class="address-autocomplete">
         <input
             type="text"
+            ref="inputEl"
             :value="modelValue"
             :placeholder="placeholder"
             autocomplete="off"
             @input="onInput"
             @keydown.escape="close"
-            @focus="() => { ensurePlacesLoaded(); open = suggestions.length > 0; }"
+            @focus="() => { ensurePlacesLoaded(); open = suggestions.length > 0; revealSuggestions(); }"
         />
         <button v-if="modelValue?.trim()" type="button" class="clear-btn" aria-label="Limpiar" @click="clearField">
             <AppIcon name="close" :size="15" :stroke="2.2" />
@@ -152,7 +194,7 @@ onBeforeUnmount(() => clearTimeout(debounceTimer));
 
         <div v-if="open" class="backdrop" @click="close" />
 
-        <ul v-if="open && suggestions.length" class="suggestions">
+        <ul v-if="open && suggestions.length" class="suggestions" :style="suggestionStyle">
             <li v-for="suggestion in suggestions" :key="suggestion.placePrediction.placeId">
                 <button type="button" @click="selectSuggestion(suggestion)">
                     <AppIcon name="pin" :size="16" />
@@ -202,10 +244,10 @@ input::placeholder { color: var(--arka-faint); }
 .backdrop { position: fixed; inset: 0; z-index: 30; }
 
 .suggestions {
-    position: absolute;
+    position: fixed;
     z-index: 40;
-    top: calc(100% + .35rem);
-    right: 0;
+    top: 0;
+    right: auto;
     left: 0;
     max-height: 16rem;
     overflow-y: auto;

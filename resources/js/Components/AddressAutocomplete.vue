@@ -58,6 +58,30 @@ let sessionToken = null;
 let debounceTimer = null;
 let suggestionRequest = 0;
 
+// Pedido explícito del usuario: pegar una coordenada o un link de Google Maps
+// directamente en el campo (en vez de buscar el lugar por nombre) y que fije
+// la ubicación exacta igual que si se hubiera elegido una sugerencia — útil
+// para direcciones que Google Places no encuentra bien (urbanizaciones,
+// recintos) pero que el cliente ya tiene como link compartido desde Maps.
+// Cubre los tres formatos que de verdad comparte la gente:
+// 1. "lat,lng" suelto (lo que se copia al mantener presionado un pin en Maps).
+// 2. "...maps?q=lat,lng..." (compartir "Ubicación" desde la app de Maps).
+// 3. "...maps/@lat,lng,15z..." (la URL que queda en la barra al mover el mapa).
+function extractCoordinatesFromText(text) {
+    const value = text.trim();
+    const bare = value.match(/^(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/);
+    const queryParam = value.match(/[?&]q=(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);
+    const atSign = value.match(/@(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);
+    const match = bare ?? queryParam ?? atSign;
+    if (!match) return null;
+
+    const lat = Number(match[1]);
+    const lng = Number(match[2]);
+    if (Number.isNaN(lat) || Number.isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+
+    return { lat, lng };
+}
+
 // Bug real reportado por el usuario (lista de sugerencias con datos válidos
 // en la respuesta de Google, pero "Unhandled error during execution of
 // render function" al pintarla): un ref() común envuelve su contenido en un
@@ -156,6 +180,19 @@ function onInput(event) {
         return;
     }
 
+    // Coordenada o link de Google Maps pegado: fija la ubicación de una,
+    // sin pasar por Places (no hay nada que "autocompletar" acá, el punto ya
+    // viene exacto).
+    const coordinates = extractCoordinatesFromText(value);
+    if (coordinates) {
+        suggestions.value = [];
+        open.value = false;
+        const address = `Ubicación (${coordinates.lat.toFixed(6)}, ${coordinates.lng.toFixed(6)})`;
+        emit('update:modelValue', address);
+        emit('place-selected', { lat: coordinates.lat, lng: coordinates.lng, address });
+        return;
+    }
+
     if (value.trim().length < 3) {
         suggestions.value = [];
         open.value = false;
@@ -177,7 +214,16 @@ function selectFavorite(place) {
     emit('update:modelValue', place.address);
     // sectorId solo viene en favoritos (ya se sabía de cuando se usó antes) —
     // una sugerencia de Google en vivo no tiene forma de saber el sector.
-    emit('place-selected', { lat: place.lat, lng: place.lng, address: place.address, sectorId: place.sector_id ?? null });
+    // branchId viaja solo cuando el favorito es una sucursal declarada (ver
+    // Business/Deliveries/Index.vue), para que el padre pueda fijar
+    // business_branch_id igual que si se hubiera elegido del selector.
+    emit('place-selected', {
+        lat: place.lat,
+        lng: place.lng,
+        address: place.address,
+        sectorId: place.sector_id ?? null,
+        branchId: place.type === 'branch' ? place.id : null,
+    });
     open.value = false;
 }
 
@@ -382,8 +428,10 @@ onBeforeUnmount(() => {
                     :class="light || flat ? 'text-arka-ink hover:bg-arka-cream' : 'text-arka-text hover:bg-arka-base'"
                     @click="selectFavorite(place)"
                 >
-                    <span class="text-arka-primary-bright shrink-0">★</span>
-                    <span class="line-clamp-2 leading-snug">{{ place.address }}</span>
+                    <span class="text-arka-primary-bright shrink-0">{{ place.type === 'branch' ? '🏢' : '★' }}</span>
+                    <span class="line-clamp-2 leading-snug">
+                        <span v-if="place.type === 'branch'" class="font-semibold">{{ place.name }} — </span>{{ place.address }}
+                    </span>
                 </button>
             </li>
         </ul>
@@ -417,8 +465,10 @@ onBeforeUnmount(() => {
                 <li class="sticky top-0 border-b border-arka-ink/10 bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-[0.14em] text-arka-ink/45">Lugares recientes</li>
                 <li v-for="place in favorites" :key="place.address">
                     <button type="button" class="flex w-full items-center gap-2 px-3 py-3 text-start text-sm text-arka-ink active:bg-arka-cream" @click="selectFavorite(place)">
-                        <span class="shrink-0 text-arka-primary">★</span>
-                        <span class="line-clamp-2">{{ place.address }}</span>
+                        <span class="shrink-0 text-arka-primary">{{ place.type === 'branch' ? '🏢' : '★' }}</span>
+                        <span class="line-clamp-2">
+                            <span v-if="place.type === 'branch'" class="font-semibold">{{ place.name }} — </span>{{ place.address }}
+                        </span>
                     </button>
                 </li>
             </ul>

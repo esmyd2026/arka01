@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useForm, Head, Link, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
@@ -17,12 +17,30 @@ import { formatCurrency } from '@/Utils/currency';
 const props = defineProps({
     deliveries: { type: Object, required: true },
     branches: { type: Array, required: true },
+    recentDestinations: { type: Array, default: () => [] },
     country: { type: Object, required: true },
     riskZones: { type: Array, default: () => [] },
     bucket: { type: String, required: true },
     bucketCounts: { type: Object, required: true },
     bucketLabels: { type: Object, required: true },
 });
+
+// Pedido explícito del usuario: que el campo de dirección también ofrezca
+// las sucursales declaradas y los destinos ya usados antes, no solo lo que
+// se escribe — AddressAutocomplete ya sabe mostrar "favoritos" al enfocar un
+// campo vacío (ver su prop `favorites`), acá solo se arma la lista
+// combinada. Las sucursales llevan `type: 'branch'` para el ícono distinto
+// en el dropdown (ver AddressAutocomplete.vue).
+const branchFavorites = computed(() => props.branches.map((branch) => ({
+    type: 'branch',
+    id: branch.id,
+    name: branch.name,
+    address: branch.address,
+    lat: branch.lat,
+    lng: branch.lng,
+})));
+const originFavorites = branchFavorites;
+const destinationFavorites = computed(() => [...branchFavorites.value, ...props.recentDestinations]);
 
 function goToBucket(bucket) {
     router.get(route('business.deliveries.index'), { bucket }, { preserveState: true, replace: true });
@@ -197,8 +215,9 @@ onBeforeUnmount(() => {
                         <AddressAutocomplete
                             class="mt-1"
                             v-model="form.origin_address"
-                            placeholder="Buscar dirección de recogida…"
-                            @place-selected="(place) => { form.origin_lat = place.lat; form.origin_lng = place.lng; form.origin_address = place.address; }"
+                            placeholder="Buscar dirección, pegar coordenadas o un link de Google Maps…"
+                            :favorites="originFavorites"
+                            @place-selected="(place) => { form.origin_lat = place.lat; form.origin_lng = place.lng; form.origin_address = place.address; if (place.branchId) form.business_branch_id = place.branchId; }"
                             @clear="() => { form.origin_lat = ''; form.origin_lng = ''; }"
                         />
                         <InputError class="mt-1" :message="form.errors.origin_lat" />
@@ -210,7 +229,8 @@ onBeforeUnmount(() => {
                         <AddressAutocomplete
                             class="mt-1"
                             v-model="form.destination_address"
-                            placeholder="Buscar dirección de destino…"
+                            placeholder="Buscar dirección, pegar coordenadas o un link de Google Maps…"
+                            :favorites="destinationFavorites"
                             @place-selected="(place) => { form.destination_lat = place.lat; form.destination_lng = place.lng; form.destination_address = place.address; }"
                             @clear="() => { form.destination_lat = ''; form.destination_lng = ''; }"
                         />

@@ -546,8 +546,6 @@ async function submit() {
 <template>
     <MobileShell
         role="cliente"
-        :title="editingRoute ? '¿A dónde vas?' : 'Elige tu conductor'"
-        :subtitle="editingRoute ? 'El origen lo tomamos de tu ubicación' : etaLabel || 'Tu flota aparece primero'"
         back
         flush
         hide-nav
@@ -570,7 +568,7 @@ async function submit() {
             </div>
         </div>
 
-        <MapSheet v-model:expanded="sheetExpanded" :peek="editingRoute ? '20rem' : '18rem'" max-height="78dvh">
+        <MapSheet v-model:expanded="sheetExpanded" :peek="editingRoute ? '20rem' : '18rem'" max-height="82dvh">
             <template #default>
                 <!-- ============ PASO 1: la ruta ============ -->
                 <template v-if="editingRoute">

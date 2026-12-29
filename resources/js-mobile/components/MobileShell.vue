@@ -61,9 +61,9 @@ const navItems = computed(() => isDriver.value ? [
     { name: 'profile', label: 'Perfil', icon: 'user' },
 ] : [
     { name: 'home', label: 'Inicio', icon: 'home' },
-    { name: 'ride-history', label: 'Mis viajes', icon: 'car' },
-    { name: 'quick', label: 'Pedir', icon: 'plus', primary: true },
     { name: 'fleet', label: 'Flotas', icon: 'users' },
+    { name: 'quick', label: 'Pedir', icon: 'plus', primary: true },
+    { name: 'ride-history', label: 'Carreras', icon: 'car' },
     { name: 'profile', label: 'Perfil', icon: 'user' },
 ]);
 
@@ -157,6 +157,12 @@ function goBack() {
 
             <div class="header-actions">
                 <slot name="header-action" />
+                <RouterLink :to="{ name: 'directory' }" class="header-action" aria-label="Buscar conductores">
+                    <AppIcon name="search" :size="21" />
+                </RouterLink>
+                <RouterLink :to="{ name: 'support' }" class="header-action" aria-label="Ayuda">
+                    <AppIcon name="help" :size="20" />
+                </RouterLink>
                 <MobileThemeToggle />
                 <RouterLink :to="{ name: 'profile' }" class="header-avatar" aria-label="Abrir perfil">
                     <AppAvatar :name="userName" :size="34" />
@@ -226,7 +232,10 @@ function goBack() {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: var(--arka-bg);
+    background:
+        radial-gradient(circle at 12% 0%, rgba(23, 139, 98, .10) 0%, transparent 30%),
+        radial-gradient(circle at 92% 22%, rgba(52, 211, 153, .07) 0%, transparent 24%),
+        linear-gradient(180deg, #f8faf9 0%, #f2f6f4 52%, #edf2ef 100%);
 }
 
 .app-header {
@@ -263,6 +272,16 @@ function goBack() {
 .header-title p { font-size: var(--fs-xs); }
 
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
+.header-action {
+    width: 2.35rem;
+    height: 2.35rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--arka-muted);
+    text-decoration: none;
+}
+.header-action:active { background: var(--arka-surface); }
 .header-avatar { display: grid; border-radius: 50%; text-decoration: none; }
 
 .app-viewport {
@@ -280,6 +299,24 @@ function goBack() {
 /* Las pantallas de mapa se montan acá sin scroll propio: el mapa llena el
    espacio y el panel inferior se encarga del contenido. */
 .app-viewport.flush { overflow: hidden; display: flex; flex-direction: column; }
+
+/* En los flujos con mapa, el panel es una capa sobre el mapa, no un hermano
+   que le quite altura. Así el mapa conserva toda la pantalla visible y la
+   hoja se comporta como la versión web al deslizarse encima. */
+.app-viewport.flush { position: relative; display: block; }
+.app-viewport.flush > .map-area {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.app-viewport.flush > .map-sheet {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+}
 
 .bottom-nav {
     position: relative;
@@ -350,6 +387,7 @@ function goBack() {
 }
 
 .nav-item--primary:active .nav-fab { transform: scale(.93); }
+.nav-item--primary .nav-text { display: none; }
 
 /* Menú rápido */
 .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }

@@ -92,6 +92,7 @@ const ICONS = {
     luggage: '<rect x="5.5" y="8" width="13" height="11.6" rx="2.2"/><path d="M9.6 8V5.8a1.5 1.5 0 0 1 1.5-1.5h1.8a1.5 1.5 0 0 1 1.5 1.5V8M9.6 19.6V21m4.8-1.4V21"/>',
     briefcase: '<rect x="3.5" y="8" width="17" height="11" rx="2.2"/><path d="M9 8V6.6A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.6V8M3.5 12.6h17"/>',
     search: '<circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.1 4.1"/>',
+    help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.2a2.5 2.5 0 1 1 4.1 1.9c-.9.7-1.7 1.2-1.7 2.5M12 17.2v.1"/>',
     sliders: '<path d="M4.5 8h8.5m3.8 0h2.7M4.5 16h2.7m3.8 0h8.5"/><circle cx="14.8" cy="8" r="1.9"/><circle cx="9" cy="16" r="1.9"/>',
     edit: '<path d="M5 19h4l10-10-4-4L5 15v4Z"/><path d="m13.6 6.4 4 4"/>',
     trash: '<path d="M5.5 7.5h13m-10 0V5.8a1.3 1.3 0 0 1 1.3-1.3h4.4a1.3 1.3 0 0 1 1.3 1.3v1.7M7.2 7.5l.8 11.2a1.5 1.5 0 0 0 1.5 1.4h5a1.5 1.5 0 0 0 1.5-1.4l.8-11.2"/>',
@@ -112,7 +113,7 @@ const props = defineProps({
     // 20px es el tamaño de cuerpo; 24 para barras de navegación, 16 para
     // texto pequeño y 28+ para los íconos de encabezado.
     size: { type: [Number, String], default: 20 },
-    stroke: { type: [Number, String], default: 1.75 },
+    stroke: { type: [Number, String], default: 2 },
     // `filled` solo tiene sentido en los íconos que funcionan como indicador
     // (estrella de calificación, corazón de favorito).
     filled: { type: Boolean, default: false },
