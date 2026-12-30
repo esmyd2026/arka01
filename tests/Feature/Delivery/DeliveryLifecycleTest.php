@@ -128,6 +128,43 @@ class DeliveryLifecycleTest extends TestCase
         $this->assertNotNull($delivery->assigned_at);
     }
 
+    /**
+     * Bug real reportado por el usuario (captura: "Tu perfil está en
+     * revisión" y aun así le llegaban entregas para reclamar) — ser
+     * miembro de una flota no implica estar aprobado.
+     */
+    public function test_an_unapproved_courier_in_the_fleet_cannot_claim_a_delivery(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $courier->forceFill(['verification_status' => 'pending'])->save();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.claim', $delivery))
+            ->assertForbidden();
+
+        $this->assertNull($delivery->fresh()->courier_user_id);
+    }
+
+    /**
+     * Bug real reportado por el usuario (captura): el mismo perfil en
+     * revisión seguía viendo la entrega en su lista de "disponibles" para
+     * reclamar, no solo el botón de reclamar fallaba.
+     */
+    public function test_an_unapproved_courier_does_not_see_available_deliveries(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $courier->forceFill(['verification_status' => 'pending'])->save();
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $response = $this->actingAs($courier->user)->get(route('courier.deliveries.index'));
+
+        $response->assertInertia(fn ($page) => $page->where('available', []));
+    }
+
     public function test_a_courier_outside_the_fleet_cannot_claim_a_delivery(): void
     {
         $business = $this->approvedBusiness();
@@ -267,6 +304,65 @@ class DeliveryLifecycleTest extends TestCase
         $delivery->refresh();
         $this->assertSame('delivery_failed', $delivery->status);
         $this->assertSame('Destinatario no respondió', $delivery->failure_reason);
+    }
+
+    /**
+     * Pedido explícito del usuario: "que si fue asignado un pedido para él
+     * también pueda rechazar ese pedido... y que en la parte del negocio
+     * aparezca como que no tiene motorizado asignado".
+     */
+    public function test_a_courier_can_release_an_assigned_delivery_before_pickup(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.release', $delivery))
+            ->assertRedirect(route('courier.deliveries.index'));
+
+        $delivery->refresh();
+        $this->assertSame('searching_courier', $delivery->status);
+        $this->assertNull($delivery->courier_user_id);
+        $this->assertNull($delivery->assigned_at);
+    }
+
+    public function test_a_courier_cannot_release_a_delivery_already_picked_up(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+        foreach (['to_pickup', 'arrived_pickup', 'picked_up'] as $step) {
+            $payload = $step === 'picked_up' ? ['code' => $delivery->pickup_code] : [];
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
+        }
+
+        $this->actingAs($courier->user)
+            ->post(route('courier.deliveries.release', $delivery))
+            ->assertSessionHasErrors('delivery');
+
+        $this->assertSame('picked_up', $delivery->fresh()->status);
+        $this->assertSame($courier->user_id, $delivery->fresh()->courier_user_id);
+    }
+
+    public function test_another_courier_cannot_release_someone_elses_delivery(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $otherCourier = $this->courierInFleetOf($business);
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+
+        $this->actingAs($otherCourier->user)
+            ->post(route('courier.deliveries.release', $delivery))
+            ->assertSessionHasErrors('delivery');
+
+        $this->assertSame($courier->user_id, $delivery->fresh()->courier_user_id);
     }
 
     public function test_another_business_cannot_see_someone_elses_delivery(): void

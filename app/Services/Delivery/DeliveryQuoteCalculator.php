@@ -216,16 +216,24 @@ class DeliveryQuoteCalculator
      * Haversine con un colchón del 30% (aproximación conocida de cuánto más
      * larga es una ruta real que la línea recta en una ciudad típica) —
      * sigue siendo mejor que cobrar la línea recta sola.
+     *
+     * Colchón fijo de 200 m adicionales (pedido explícito del usuario, tras
+     * sus propias pruebas: "subí 200m... y queda mejor") sobre el resultado
+     * final, venga de la ruta real o del respaldo — compensa el tramo final
+     * a la puerta que ni Google ni la línea recta miden exactamente igual
+     * al recorrido real de la moto. Se suma UNA sola vez acá, nunca en cada
+     * lugar que muestra `distance_km` — así el desglose, el precio y el
+     * seguimiento siempre coinciden con el mismo número.
      */
     private static function resolveDistanceKm(float $originLat, float $originLng, float $destinationLat, float $destinationLng): float
     {
         $route = app(GoogleRoutesService::class)->route($originLat, $originLng, $destinationLat, $destinationLng);
 
-        if ($route !== null && $route['distance_km'] !== null) {
-            return $route['distance_km'];
-        }
+        $distanceKm = ($route !== null && $route['distance_km'] !== null)
+            ? $route['distance_km']
+            : round(Haversine::distanceKm($originLat, $originLng, $destinationLat, $destinationLng) * 1.3, 3);
 
-        return round(Haversine::distanceKm($originLat, $originLng, $destinationLat, $destinationLng) * 1.3, 3);
+        return round($distanceKm + 0.2, 3);
     }
 
     /**

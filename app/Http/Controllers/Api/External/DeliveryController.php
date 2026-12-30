@@ -46,10 +46,12 @@ class DeliveryController extends Controller
 
         $delivery->load('courier:id,name,phone', 'branch', 'events', 'rating');
         // El negocio es quien opera la caja — necesita el código de
-        // recogida para dictárselo al motorizado (mismo criterio que
-        // DeliveryController::show() del lado web). delivery_code sigue
-        // oculto: es solo del destinatario.
-        $delivery->makeVisible('pickup_code');
+        // recogida para dictárselo al motorizado. Pedido explícito del
+        // usuario (v1.2, mismo cambio que ya tiene DeliveryController::show()
+        // del lado web): delivery_code también se expone acá — por si el
+        // destinatario lo pierde y le pregunta al negocio, no porque el
+        // motorizado deba conocerlo de antemano (eso no cambia).
+        $delivery->makeVisible(['pickup_code', 'delivery_code']);
 
         return response()->json($this->deliveryPayload($delivery));
     }
@@ -195,7 +197,7 @@ class DeliveryController extends Controller
             DeliveryDispatchAdvancer::expandSearch($delivery, 'cooperative');
         }
 
-        $delivery->refresh()->makeVisible('pickup_code');
+        $delivery->refresh()->makeVisible(['pickup_code', 'delivery_code']);
 
         return response()->json($this->deliveryPayload($delivery), 201);
     }

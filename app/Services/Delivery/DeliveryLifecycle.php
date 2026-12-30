@@ -7,6 +7,7 @@ use App\Models\BusinessWalletEntry;
 use App\Models\CourierWalletEntry;
 use App\Models\Delivery;
 use App\Models\User;
+use App\Notifications\DeliveryCourierReleasedPushNotification;
 use App\Services\WhatsAppDeliveryCodeSender;
 use App\Services\WhatsAppFreeformSender;
 use Illuminate\Support\Facades\DB;
@@ -72,6 +73,41 @@ class DeliveryLifecycle
             $delivery->offer_candidate_ids = null;
             $delivery->current_offer_expires_at = null;
             $this->transition($delivery, 'courier_assigned', $courier);
+        });
+    }
+
+    /**
+     * Pedido explícito del usuario: el motorizado puede arrepentirse de una
+     * entrega que ya había aceptado (no solo durante la ventana de 30s de
+     * una oferta automática, ver CourierDeliveryController::rejectOffer())
+     * — mientras todavía no recogió el paquete (después de eso ya es un
+     * problema de entrega en curso, no de asignación: ver fail()). Vuelve a
+     * 'searching_courier' sin motorizado, igual que cuando se agota la cola
+     * automática (ver DeliveryDispatchAdvancer::markPoolExhausted()) — el
+     * negocio la vuelve a ver como "buscando motorizado" y puede reasignarla
+     * a mano o esperar a que alguien más de su flota la reclame.
+     */
+    public function releaseByCourier(Delivery $delivery, User $courier): void
+    {
+        DB::transaction(function () use ($delivery, $courier) {
+            $delivery->refresh();
+
+            if ($delivery->courier_user_id !== $courier->id) {
+                throw ValidationException::withMessages(['delivery' => 'Esta entrega no está asignada a usted.']);
+            }
+
+            if (! in_array($delivery->status, ['courier_assigned', 'to_pickup', 'arrived_pickup'], true)) {
+                throw ValidationException::withMessages(['delivery' => 'Ya recogió el paquete — no se puede soltar la entrega. Reporte el problema en vez de esto.']);
+            }
+
+            $delivery->courier_user_id = null;
+            $delivery->assigned_at = null;
+            $delivery->to_pickup_at = null;
+            $delivery->arrived_pickup_at = null;
+            $this->transition($delivery, 'searching_courier', $courier);
+
+            $delivery->loadMissing('business.user');
+            $delivery->business?->user?->notify(new DeliveryCourierReleasedPushNotification($delivery, $courier->name));
         });
     }
 

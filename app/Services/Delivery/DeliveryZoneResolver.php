@@ -25,9 +25,16 @@ use Illuminate\Support\Collection;
 class DeliveryZoneResolver
 {
     /**
+     * Pública a propósito (pedido explícito del usuario: "aparece dos
+     * zonas de riesgo del mismo lugar... duplicado porque uno es del admin
+     * y el otro es del negocio") — Api\V1\CourierController::riskZonesFor()
+     * la usa para pintarle al motorizado SOLO las zonas que de verdad le
+     * aplican a cada negocio/cooperativa suyo (la misma cascada que ya usa
+     * el cotizador), en vez de la unión cruda de todas las zonas del país.
+     *
      * @return Collection<int, DeliveryZone>
      */
-    private static function ownZones(Country $country, ?Business $business, ?DeliveryCooperative $cooperative): Collection
+    public static function ownZones(Country $country, ?Business $business, ?DeliveryCooperative $cooperative): Collection
     {
         if ($business) {
             $own = DeliveryZone::query()->where('business_id', $business->id)->where('is_active', true)->get();

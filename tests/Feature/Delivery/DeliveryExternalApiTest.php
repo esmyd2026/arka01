@@ -115,6 +115,32 @@ class DeliveryExternalApiTest extends TestCase
         $this->assertDatabaseHas('deliveries', ['public_id' => $response->json('public_id'), 'status' => 'searching_courier']);
     }
 
+    /**
+     * Pedido explícito del usuario (v1.2): "y lo del código de entrega?" —
+     * el negocio externo también necesita delivery_code, no solo
+     * pickup_code, por si el destinatario lo pierde y le escribe pidiéndolo.
+     */
+    public function test_creating_and_showing_a_delivery_exposes_both_codes(): void
+    {
+        [$business, $plainTextKey] = $this->approvedBusinessWithKey();
+
+        $createResponse = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->postJson(route('api.external.deliveries.store'), $this->deliveryPayload())
+            ->assertCreated();
+
+        $this->assertNotEmpty($createResponse->json('pickup_code'));
+        $this->assertNotEmpty($createResponse->json('delivery_code'));
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $showResponse = $this->withHeaders(['X-Api-Key' => $plainTextKey])
+            ->getJson(route('api.external.deliveries.show', $delivery->public_id))
+            ->assertOk();
+
+        $this->assertSame($delivery->pickup_code, $showResponse->json('pickup_code'));
+        $this->assertSame($delivery->delivery_code, $showResponse->json('delivery_code'));
+    }
+
     public function test_it_can_list_only_its_own_deliveries(): void
     {
         [$business, $plainTextKey] = $this->approvedBusinessWithKey();
@@ -416,16 +442,19 @@ class DeliveryExternalApiTest extends TestCase
         $cooperative = DeliveryCooperative::query()->create([
             'user_id' => User::factory()->create()->id,
             'name' => 'Cooperativa Norte',
+            // Tramo ensanchado a 5.5 (antes 5) para seguir cubriendo los
+            // ≈5.04 km que resultan ahora con el colchón fijo de 200 m
+            // (DeliveryQuoteCalculator::resolveDistanceKm()).
             'rate_tiers' => [
-                ['from_km' => 0, 'to_km' => 5, 'price' => 2.5],
-                ['from_km' => 5, 'to_km' => null, 'price' => 6],
+                ['from_km' => 0, 'to_km' => 5.5, 'price' => 2.5],
+                ['from_km' => 5.5, 'to_km' => null, 'price' => 6],
             ],
         ]);
         $business->update(['delivery_cooperative_id' => $cooperative->id]);
 
-        // La distancia de deliveryPayload() es ≈4.84 km — con la tarifa
-        // plana del negocio costaría 4.84, pero la tabla de la cooperativa
-        // dice 2.5 para ese tramo.
+        // La distancia de deliveryPayload() es ≈4.84 km + colchón de 200 m
+        // = 5.04 — con la tarifa plana del negocio costaría 5.04, pero la
+        // tabla de la cooperativa dice 2.5 para ese tramo.
         $quoteResponse = $this->withHeaders(['X-Api-Key' => $plainTextKey])
             ->postJson(route('api.external.quotes.store'), [...$this->deliveryPayload(), 'dispatch_pool' => 'cooperative'])
             ->assertCreated();

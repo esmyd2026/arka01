@@ -58,11 +58,12 @@ class DeliveryQuoteCalculatorTest extends TestCase
         $business = $this->approvedBusiness();
         DeliveryPricingResolver::forBusiness($business)->update(['rate_per_km' => 1.0, 'base_fee' => 0.5, 'minimum_fare' => 0, 'night_surcharge_percent' => 0]);
 
-        // -0.1807,-78.4678 a -0.2100,-78.5000 ≈ 4.84 km (Haversine).
+        // -0.1807,-78.4678 a -0.2100,-78.5000 ≈ 4.84 km (Haversine) + colchón
+        // fijo de 200 m (DeliveryQuoteCalculator::resolveDistanceKm()) = 5.04.
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
 
-        $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
-        $this->assertEqualsWithDelta(4.84 * 1.0 + 0.5, $quote['base_price'], 0.05);
+        $this->assertEqualsWithDelta(5.04, $quote['distance_km'], 0.1);
+        $this->assertEqualsWithDelta(5.04 * 1.0 + 0.5, $quote['base_price'], 0.05);
         $this->assertSame(0.0, $quote['night_surcharge']);
         $this->assertSame(0.0, $quote['risk_surcharge']);
     }
@@ -136,7 +137,8 @@ class DeliveryQuoteCalculatorTest extends TestCase
 
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
 
-        $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
+        // 4.84 km (Haversine, fakeado como ruta) + colchón fijo de 200 m.
+        $this->assertEqualsWithDelta(5.04, $quote['distance_km'], 0.1);
     }
 
     public function test_a_null_max_distance_never_blocks_anything(): void
@@ -146,7 +148,7 @@ class DeliveryQuoteCalculatorTest extends TestCase
 
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000);
 
-        $this->assertEqualsWithDelta(4.84, $quote['distance_km'], 0.1);
+        $this->assertEqualsWithDelta(5.04, $quote['distance_km'], 0.1);
     }
 
     /**
@@ -163,13 +165,16 @@ class DeliveryQuoteCalculatorTest extends TestCase
         $cooperative = DeliveryCooperative::query()->create([
             'user_id' => User::factory()->create()->id,
             'name' => 'Cooperativa Norte',
+            // Tramo ensanchado a 5.5 (antes 5) para seguir cubriendo los
+            // ≈5.04 km que resultan ahora con el colchón fijo de 200 m.
             'rate_tiers' => [
-                ['from_km' => 0, 'to_km' => 5, 'price' => 2.5],
-                ['from_km' => 5, 'to_km' => null, 'price' => 6],
+                ['from_km' => 0, 'to_km' => 5.5, 'price' => 2.5],
+                ['from_km' => 5.5, 'to_km' => null, 'price' => 6],
             ],
         ]);
 
-        // ≈ 4.84 km — cae en el tramo [0,5) = 2.5, no en 4.84 × 1.0 = 4.84.
+        // ≈ 5.04 km (4.84 + colchón de 200 m) — cae en el tramo [0,5.5) =
+        // 2.5, no en 5.04 × 1.0 = 5.04.
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, cooperative: $cooperative);
 
         $this->assertSame(2.5, $quote['base_price']);
@@ -188,7 +193,7 @@ class DeliveryQuoteCalculatorTest extends TestCase
 
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, cooperative: $cooperative);
 
-        $this->assertEqualsWithDelta(4.84 * 2.0, $quote['base_price'], 0.2);
+        $this->assertEqualsWithDelta(5.04 * 2.0, $quote['base_price'], 0.2);
     }
 
     public function test_it_falls_back_to_the_business_rate_when_the_cooperative_has_no_rate_configured(): void
@@ -200,7 +205,7 @@ class DeliveryQuoteCalculatorTest extends TestCase
 
         $quote = DeliveryQuoteCalculator::calculate($business, -0.1807, -78.4678, -0.2100, -78.5000, cooperative: $cooperative);
 
-        $this->assertEqualsWithDelta(4.84 * 1.0, $quote['base_price'], 0.2);
+        $this->assertEqualsWithDelta(5.04 * 1.0, $quote['base_price'], 0.2);
     }
 
     public function test_total_price_is_rounded_up_to_a_dime_never_down(): void

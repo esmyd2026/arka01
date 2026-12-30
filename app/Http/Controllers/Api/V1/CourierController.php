@@ -6,15 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\CourierHazardReportResource;
 use App\Http\Resources\Api\V1\CourierProfileResource;
 use App\Http\Resources\Api\V1\CourierStatusResource;
+use App\Models\Business;
 use App\Models\Country;
 use App\Models\CourierProfile;
 use App\Models\Delivery;
+use App\Models\DeliveryCooperative;
+use App\Models\DeliveryCooperativeMembership;
 use App\Models\DeliveryFleetMember;
 use App\Models\DeliveryZone;
 use App\Models\User;
 use App\Services\Delivery\CourierAvailabilityUpdater;
 use App\Services\Delivery\CourierHazardReportFinder;
 use App\Services\Delivery\CourierProfileUpdater;
+use App\Services\Delivery\DeliveryZoneResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -115,14 +119,52 @@ class CourierController extends Controller
             ->all();
     }
 
+    /**
+     * Pedido explícito del usuario (con evidencia real: dos zonas del mismo
+     * lugar en el mapa, una del admin y otra del negocio): antes acá se
+     * mezclaban TODAS las zonas activas del país sin aplicar la misma
+     * cascada que ya usa DeliveryQuoteCalculator (negocio > cooperativa >
+     * admin, nunca combinadas) — un motorizado afiliado a un negocio con
+     * zona propia veía ADEMÁS la global del admin para la misma área,
+     * duplicada. Ahora se resuelve esa cascada para cada negocio/
+     * cooperativa al que esté afiliado y se unen los resultados (sin
+     * repetir zonas); si todavía no está afiliado a ninguno, se cae a las
+     * globales del país, igual que antes.
+     */
     private function riskZonesFor(User $user): array
     {
         $country = $user->country() ?? Country::default();
 
-        return DeliveryZone::query()
-            ->where('country_id', $country->id)
-            ->where('is_active', true)
-            ->get(['id', 'polygon'])
+        $businessIds = DeliveryFleetMember::query()
+            ->where('courier_user_id', $user->id)
+            ->whereNull('left_at')
+            ->with('deliveryFleet')
+            ->get()
+            ->pluck('deliveryFleet.business_id')
+            ->filter()
+            ->unique();
+
+        $cooperativeIds = DeliveryCooperativeMembership::query()
+            ->where('courier_user_id', $user->id)
+            ->where('status', 'accepted')
+            ->whereNull('ended_at')
+            ->pluck('delivery_cooperative_id')
+            ->unique();
+
+        if ($businessIds->isEmpty() && $cooperativeIds->isEmpty()) {
+            $zones = DeliveryZoneResolver::ownZones($country, null, null);
+        } else {
+            $zones = $businessIds
+                ->map(fn ($businessId) => DeliveryZoneResolver::ownZones($country, Business::find($businessId), null))
+                ->reduce(fn ($carry, $set) => $carry->merge($set), collect());
+
+            $zones = $cooperativeIds
+                ->map(fn ($cooperativeId) => DeliveryZoneResolver::ownZones($country, null, DeliveryCooperative::find($cooperativeId)))
+                ->reduce(fn ($carry, $set) => $carry->merge($set), $zones);
+        }
+
+        return $zones
+            ->unique('id')
             ->map(fn (DeliveryZone $zone) => ['id' => $zone->id, 'points' => $zone->polygon])
             ->values()
             ->all();

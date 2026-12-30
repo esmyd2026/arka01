@@ -29,9 +29,14 @@ class Delivery extends Model
     public const TRANSITIONS = [
         'created' => ['searching_courier', 'cancelled'],
         'searching_courier' => ['courier_assigned', 'cancelled'],
-        'courier_assigned' => ['to_pickup', 'cancelled'],
-        'to_pickup' => ['arrived_pickup', 'cancelled'],
-        'arrived_pickup' => ['picked_up', 'cancelled'],
+        // 'searching_courier' de vuelta (pedido explícito del usuario: "que
+        // si fue asignado un pedido para él también pueda rechazar ese
+        // pedido") — el motorizado puede soltar una entrega que ya aceptó
+        // mientras todavía no recogió el paquete; después de eso ya es un
+        // problema de entrega, no de asignación (ver DeliveryLifecycle::fail()).
+        'courier_assigned' => ['to_pickup', 'cancelled', 'searching_courier'],
+        'to_pickup' => ['arrived_pickup', 'cancelled', 'searching_courier'],
+        'arrived_pickup' => ['picked_up', 'cancelled', 'searching_courier'],
         'picked_up' => ['in_transit', 'delivery_failed'],
         'in_transit' => ['arrived_destination', 'delivery_failed'],
         'arrived_destination' => ['delivered', 'delivery_failed'],

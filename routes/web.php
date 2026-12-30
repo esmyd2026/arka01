@@ -499,6 +499,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/motorizado/entregas/{delivery}', [CourierDeliveryController::class, 'show'])->name('courier.deliveries.show');
     Route::post('/motorizado/entregas/{delivery}/reclamar', [CourierDeliveryController::class, 'claim'])->name('courier.deliveries.claim');
     Route::post('/motorizado/entregas/{delivery}/rechazar-oferta', [CourierDeliveryController::class, 'rejectOffer'])->name('courier.deliveries.reject-offer');
+    Route::post('/motorizado/entregas/{delivery}/soltar', [CourierDeliveryController::class, 'release'])->name('courier.deliveries.release');
     Route::post('/motorizado/entregas/{delivery}/avanzar/{status}', [CourierDeliveryController::class, 'advance'])
         ->whereIn('status', ['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'])
         ->name('courier.deliveries.advance');

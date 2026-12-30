@@ -38,11 +38,20 @@ class CourierDeliveryController extends Controller
     {
         $courierId = $request->user()->id;
 
-        $fleetIds = DeliveryFleetMember::query()
-            ->where('courier_user_id', $courierId)
-            ->whereNull('left_at')
-            ->where('requests_disabled', false)
-            ->pluck('delivery_fleet_id');
+        // Bug real reportado por el usuario (captura: "Tu perfil está en
+        // revisión" y aun así le llegaban entregas para reclamar) — ser
+        // miembro de una flota no implica estar aprobado; el despacho
+        // automático (ver DeliveryDispatchCandidates::isConnected()) ya
+        // exige aprobado, pero el reclamo manual nunca lo chequeaba.
+        $isApproved = $request->user()->courierProfile?->verification_status === 'approved';
+
+        $fleetIds = $isApproved
+            ? DeliveryFleetMember::query()
+                ->where('courier_user_id', $courierId)
+                ->whereNull('left_at')
+                ->where('requests_disabled', false)
+                ->pluck('delivery_fleet_id')
+            : collect();
 
         // Bug real: una oferta puntual (courier_user_id = yo, con cronómetro
         // propio) aparecía acá Y en $assigned al mismo tiempo — la misma
@@ -104,11 +113,25 @@ class CourierDeliveryController extends Controller
     public function claim(Request $request, Delivery $delivery): JsonResponse
     {
         $courier = $request->user();
+        abort_unless($courier->courierProfile?->verification_status === 'approved', 403);
         abort_unless($delivery->deliveryFleet && $delivery->deliveryFleet->isActiveMember($courier->id), 403);
 
         $this->lifecycle->claim($delivery, $courier);
 
         return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch']))]);
+    }
+
+    /**
+     * Pedido explícito del usuario: "que si fue asignado un pedido para él
+     * también pueda rechazar ese pedido" — a diferencia de rejectOffer()
+     * (solo durante la ventana de 30s de una oferta automática), esto suelta
+     * una entrega YA aceptada, mientras todavía no se recogió el paquete.
+     */
+    public function release(Request $request, Delivery $delivery): JsonResponse
+    {
+        $this->lifecycle->releaseByCourier($delivery, $request->user());
+
+        return response()->json(['message' => 'Entrega soltada.']);
     }
 
     public function rejectOffer(Request $request, Delivery $delivery): JsonResponse

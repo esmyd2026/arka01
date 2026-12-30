@@ -200,6 +200,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/courier/deliveries/{delivery}', [CourierDeliveryController::class, 'show'])->name('courier.deliveries.show');
         Route::post('/courier/deliveries/{delivery}/claim', [CourierDeliveryController::class, 'claim'])->name('courier.deliveries.claim');
         Route::post('/courier/deliveries/{delivery}/reject-offer', [CourierDeliveryController::class, 'rejectOffer'])->name('courier.deliveries.reject-offer');
+        Route::post('/courier/deliveries/{delivery}/release', [CourierDeliveryController::class, 'release'])->name('courier.deliveries.release');
         Route::post('/courier/deliveries/{delivery}/advance/{status}', [CourierDeliveryController::class, 'advance'])
             ->whereIn('status', ['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'])
             ->name('courier.deliveries.advance');

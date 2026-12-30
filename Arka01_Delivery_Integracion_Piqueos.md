@@ -113,6 +113,33 @@ Pedido explícito de un integrador externo: saber el % de recargo por zona de ri
 - Mismo desglose, con el precio ya real (no estimado), viaja en `GET/POST /deliveries` como el campo `price_breakdown`, y en cada webhook (ver sección 5) — así que tu checkout, tu "Mis pedidos" y tu bot pueden leer SIEMPRE la misma forma sin importar en qué punto del flujo estén.
 - Para tu mapeo en `StorefrontDeliveryQuoteService::quote()`: la fila a mostrar bajo "Envío $X" es literalmente `surcharges[0].concept` + `surcharges[0].amount` (si hay más de uno, iterá el arreglo completo — nunca se suman dos zonas entre sí, pero zona + recargo nocturno sí pueden venir juntos).
 
+### Novedad v1.2 — `distance_km` ahora es de ruta real, no línea recta
+
+Hasta v1.1, `distance_km` salía de la línea recta entre origen y destino (Haversine) — en ciudades con ríos, cerros o avenidas que obligan a dar vuelta, eso subestimaba bastante el recorrido real (y por lo tanto el costo). Desde v1.2:
+
+- `distance_km` sale de la distancia de RUTA real (Google Routes), igual que la que ya se dibuja en el mapa de seguimiento en vivo.
+- Se le suma un colchón fijo de **+200 m** sobre ese resultado (cubre el tramo final a la puerta, que ninguna API mide exacto) — ya viene sumado, no hay que ajustarlo de tu lado.
+- Si la API de rutas no responde, se cae a línea recta × 1.3 (con el mismo colchón de 200 m encima) — nunca bloquea la cotización ni la entrega.
+- El nombre, el tipo (`number`) y el significado del campo ("distancia del tramo, en km") no cambiaron — solo el método de cálculo. Si comparas el valor contra una línea recta trazada a mano en un mapa vas a ver un número más alto; es esperado.
+- El precio (`base_price`, `total_price`) ya sale calculado sobre este `distance_km` nuevo — no hace falta que recalcules nada, solo que no te sorprenda si el número de km es distinto al que esperabas con la versión anterior.
+
+### Novedad v1.2 — `delivery_code` ahora viaja en `GET`/`POST /deliveries`
+
+Hasta v1.1, `GET /deliveries/{id}` y la respuesta de `POST /deliveries` solo traían `pickup_code` (el que tu cajero le dicta al motorizado al recoger). El código que el motorizado le pide al CLIENTE FINAL al entregar (`delivery_code`) se quedaba oculto — el destinatario lo recibe por WhatsApp y en su `tracking_url` apenas el motorizado sale con el paquete, pero si lo pierde o no lo vio, no había forma de que tú se lo dieras.
+
+Desde v1.2, `delivery_code` viaja en ambas respuestas, igual que `pickup_code`:
+
+```json
+{
+  "public_id": "d41f9c72-6cc4-40d8-beab-3b4fccffede1",
+  "pickup_code": "4821",
+  "delivery_code": "9757",
+  "...": "resto de los campos de siempre"
+}
+```
+
+Úsalo para que, si tu cliente te escribe diciendo que no le llegó el código, puedas dárselo tú directamente (por tu propio chat, WhatsApp Business, o como ya le hables a tus clientes) — no hace falta que lo mandes de entrada, el sistema ya se lo manda apenas sale el motorizado; esto es solo tu respaldo si algo falla de su lado.
+
 Si el origen o destino cae fuera del alcance configurado, o dentro de una zona donde no se hacen entregas, la respuesta es `422` con un mensaje claro y predecible:
 
 ```json

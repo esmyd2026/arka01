@@ -33,11 +33,22 @@ class CourierDeliveryController extends Controller
     {
         $courierId = $request->user()->id;
 
-        $fleetIds = DeliveryFleetMember::query()
-            ->where('courier_user_id', $courierId)
-            ->whereNull('left_at')
-            ->where('requests_disabled', false)
-            ->pluck('delivery_fleet_id');
+        // Bug real reportado por el usuario (captura: "Tu perfil está en
+        // revisión" y aun así le llegaban entregas para reclamar) — ser
+        // miembro de una flota no implica estar aprobado (un admin/negocio
+        // puede agregarlo antes, o el admin puede revertirle la
+        // verificación después); el despacho automático (ver
+        // DeliveryDispatchCandidates::isConnected()) ya exige aprobado,
+        // pero el reclamo manual nunca lo chequeaba.
+        $isApproved = $request->user()->courierProfile?->verification_status === 'approved';
+
+        $fleetIds = $isApproved
+            ? DeliveryFleetMember::query()
+                ->where('courier_user_id', $courierId)
+                ->whereNull('left_at')
+                ->where('requests_disabled', false)
+                ->pluck('delivery_fleet_id')
+            : collect();
 
         // Varios pedidos a la vez (pedido explícito del usuario: "que el
         // motorizado también tenga presente cuál fue el primer pedido...
@@ -110,11 +121,25 @@ class CourierDeliveryController extends Controller
     public function claim(Request $request, Delivery $delivery): RedirectResponse
     {
         $courier = $request->user();
+        abort_unless($courier->courierProfile?->verification_status === 'approved', 403);
         abort_unless($delivery->deliveryFleet && $delivery->deliveryFleet->isActiveMember($courier->id), 403);
 
         $this->lifecycle->claim($delivery, $courier);
 
         return redirect()->route('courier.deliveries.show', $delivery)->with('status', 'Entrega asignada.');
+    }
+
+    /**
+     * Pedido explícito del usuario: "que si fue asignado un pedido para él
+     * también pueda rechazar ese pedido" — a diferencia de rejectOffer()
+     * (solo durante la ventana de 30s de una oferta automática), esto suelta
+     * una entrega YA aceptada, mientras todavía no se recogió el paquete.
+     */
+    public function release(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $this->lifecycle->releaseByCourier($delivery, $request->user());
+
+        return redirect()->route('courier.deliveries.index')->with('status', 'Entrega soltada — vuelve a estar disponible para su flota.');
     }
 
     public function rejectOffer(Request $request, Delivery $delivery): RedirectResponse

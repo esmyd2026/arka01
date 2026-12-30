@@ -21,6 +21,18 @@ const props = defineProps({
     country: { type: Object, required: true },
 });
 
+// Pedido explícito del usuario: "el negocio debería enviárselo al cliente
+// por mensaje" — reenvío manual del código de entrega por si el cliente no
+// lo tiene a la mano (perdió el WhatsApp automático o el link de
+// seguimiento). Mismo criterio que el resto de los wa.me directos de la
+// app: solo dígitos en el teléfono, sin pasar por el número oficial de
+// Arka01 (acá es el propio negocio escribiéndole a su cliente).
+function sendDeliveryCodeToRecipient() {
+    const phone = props.delivery.recipient_phone.replace(/\D/g, '');
+    const message = `Hola! Tu código de entrega es: ${props.delivery.delivery_code}. Dáselo al motorizado cuando te entregue tu pedido.`;
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank');
+}
+
 const INCIDENT_TYPE_LABEL = {
     paquete_danado: 'Paquete dañado',
     direccion_incorrecta: 'Dirección incorrecta',
@@ -265,6 +277,14 @@ onBeforeUnmount(() => {
                 <div v-if="['picked_up', 'in_transit', 'arrived_destination'].includes(delivery.status)" class="p-4 bg-arka-card shadow rounded-arka text-center">
                     <p class="text-sm text-arka-text-muted">Código de entrega del cliente — por si lo pierde y le pregunta</p>
                     <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ delivery.delivery_code }}</p>
+                    <!-- Pedido explícito del usuario: "el negocio debería
+                         enviárselo al cliente por mensaje" — además del
+                         WhatsApp automático que ya le llega al cliente, el
+                         negocio puede reenviárselo él mismo si no lo tiene a
+                         la mano. -->
+                    <SecondaryButton v-if="delivery.recipient_phone" class="mt-3" @click="sendDeliveryCodeToRecipient">
+                        Enviar código por WhatsApp al cliente
+                    </SecondaryButton>
                 </div>
 
                 <!-- Mapa de la flota propia + asignación a mano (pedido

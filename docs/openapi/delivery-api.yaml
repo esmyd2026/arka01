@@ -17,7 +17,7 @@ info:
     integraciones que necesitan elegir de antemano, `GET /fleet` muestra
     quién está disponible y `POST /deliveries` acepta `assign_courier_user_id`
     o `dispatch_pool: "cooperative"` para dirigir la entrega directamente.
-  version: "1.1.0"
+  version: "1.2.0"
 servers:
   - url: https://{host}/api/external/v1
     variables:
@@ -489,6 +489,16 @@ components:
           nullable: true
         distance_km:
           type: number
+          description: >
+            v1.2 — distancia de RUTA real (Google Routes, no línea recta),
+            con un colchón fijo de +200 m sobre el resultado para cubrir el
+            tramo final a la puerta. Antes de v1.2 era distancia en línea
+            recta (Haversine): si recalculas esto vos mismo para comparar,
+            vas a ver un número un poco más alto que una línea recta en el
+            mapa — es intencional, ya está sumado antes de calcular el
+            precio, no hace falta que lo ajustes de tu lado. Si la API de
+            rutas no responde, cae a línea recta × 1.3 (mismo colchón de
+            +200 m encima) — nunca bloquea la cotización.
         price:
           type: number
           nullable: true
@@ -500,6 +510,18 @@ components:
         pickup_code:
           type: string
           description: Código de 4 dígitos para dictárselo al motorizado cuando llegue a recoger el paquete al local. El motorizado no lo ve de antemano en su app — lo exige el backend para avanzar la entrega a `picked_up`. No confundir con el código de entrega (ese lo recibe el destinatario, no el negocio).
+        delivery_code:
+          type: string
+          description: >
+            v1.2 — código de 4 dígitos que el motorizado le pide al
+            DESTINATARIO al entregar (lo exige el backend para avanzar la
+            entrega a `delivered`). El destinatario ya lo tiene desde el
+            inicio en `tracking_url` y se lo mandamos por WhatsApp apenas el
+            motorizado sale con el paquete — este campo es para que vos
+            (el negocio) también lo tengas a mano y puedas dárselo si tu
+            cliente te escribe diciendo que lo perdió. El motorizado nunca
+            lo ve de antemano en su app, se lo pide de palabra al
+            destinatario.
         rating:
           type: object
           nullable: true
@@ -572,12 +594,17 @@ components:
         Respuesta de `POST /quotes` — v1.1 agrega `night_surcharge_percent`,
         `risk_surcharge_percent`, `risk_zone_name` y `surcharges`; los 7
         campos que ya existían (`distance_km`...`is_night`) no cambiaron de
-        nombre ni de significado.
+        nombre ni de significado. v1.2 cambia CÓMO se calcula `distance_km`
+        (ver su descripción abajo), nunca su nombre ni tipo.
       allOf:
         - type: object
           properties:
             distance_km:
               type: number
+              description: >
+                v1.2 — distancia de RUTA real (Google Routes, no línea
+                recta) + colchón fijo de 200 m. Ver la misma nota en el
+                schema `Delivery`.
             rate_per_km:
               type: number
         - $ref: "#/components/schemas/PriceBreakdown"
