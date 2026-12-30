@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\CourierProfile;
 use App\Models\DeliveryFleetInvitation;
 use App\Models\DeliveryFleetMember;
+use App\Services\Delivery\CourierRatingSummary;
 use App\Services\Delivery\CourierSearch;
 use App\Services\Delivery\DeliveryFleetInvitationManager;
+use App\Services\Trust\CourierTrustIndexCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -25,6 +27,8 @@ class BusinessDeliveryFleetController extends Controller
     public function __construct(
         private readonly DeliveryFleetInvitationManager $invitationManager,
         private readonly CourierSearch $courierSearch,
+        private readonly CourierTrustIndexCalculator $trustIndex,
+        private readonly CourierRatingSummary $ratingSummary,
     ) {}
 
     /**
@@ -53,8 +57,26 @@ class BusinessDeliveryFleetController extends Controller
             'invitations' => fn ($query) => $query->where('status', 'pending')->with('courier'),
         ]);
 
+        // Pedido explícito del usuario: "la foto del conductor y los
+        // indicadores también como hacemos en Arka de los conductores...
+        // quiero igual con los motorizados" — mismo criterio que
+        // FleetController::fleetDetails() (memberStats keyed por user_id).
+        $courierUserIds = $fleet->activeMembers->pluck('courier_user_id');
+        $ratings = $this->ratingSummary->forMany($courierUserIds->all());
+
+        $courierStats = $fleet->activeMembers->mapWithKeys(function (DeliveryFleetMember $member) use ($ratings) {
+            $rating = $ratings->get($member->courier_user_id, ['average' => 0.0, 'count' => 0]);
+
+            return [$member->courier_user_id => [
+                'trust' => $this->trustIndex->calculate($member->courier),
+                'average_rating' => $rating['average'],
+                'review_count' => $rating['count'],
+            ]];
+        });
+
         return Inertia::render('Business/Fleet/Index', [
             'fleet' => $fleet,
+            'courierStats' => $courierStats,
             'payoutEnabled' => $business->hasPlatformPayout(),
             'autoReassignCourier' => $business->auto_reassign_courier,
         ]);

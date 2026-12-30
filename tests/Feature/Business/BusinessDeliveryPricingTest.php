@@ -7,6 +7,8 @@ use App\Models\Delivery;
 use App\Models\DeliveryPricingSetting;
 use App\Models\User;
 use App\Services\Delivery\DeliveryPricingResolver;
+use App\Services\GoogleRoutesService;
+use App\Services\Haversine;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -21,6 +23,25 @@ use Tests\TestCase;
 class BusinessDeliveryPricingTest extends TestCase
 {
     use RefreshDatabase;
+
+    /**
+     * El cotizador ahora pide la distancia de ruta real a
+     * GoogleRoutesService (ver DeliveryQuoteCalculator::resolveDistanceKm())
+     * — se fakea para que devuelva la distancia Haversine tal cual, así los
+     * tramos de este test siguen cayendo donde el test espera.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->mock(GoogleRoutesService::class, function ($mock) {
+            $mock->shouldReceive('route')->andReturnUsing(fn (float $oLat, float $oLng, float $dLat, float $dLng) => [
+                'encoded_polyline' => '',
+                'distance_km' => Haversine::distanceKm($oLat, $oLng, $dLat, $dLng),
+                'duration_min' => null,
+            ]);
+        });
+    }
 
     private function approvedBusiness(): Business
     {

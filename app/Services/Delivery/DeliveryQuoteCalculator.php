@@ -6,6 +6,7 @@ use App\Models\Business;
 use App\Models\Country;
 use App\Models\DeliveryCooperative;
 use App\Models\DeliveryQuote;
+use App\Services\GoogleRoutesService;
 use App\Services\Haversine;
 use App\Services\PriceCalculator;
 use Carbon\Carbon;
@@ -42,7 +43,7 @@ class DeliveryQuoteCalculator
         $at ??= now();
         $business->loadMissing('user');
         $settings = DeliveryPricingResolver::forBusiness($business);
-        $distanceKm = Haversine::distanceKm($originLat, $originLng, $destinationLat, $destinationLng);
+        $distanceKm = self::resolveDistanceKm($originLat, $originLng, $destinationLat, $destinationLng);
 
         // Pedido de un integrador externo (dpikeos): la cotización debe
         // poder responder "está fuera de alcance" con un mensaje claro, no
@@ -201,6 +202,30 @@ class DeliveryQuoteCalculator
             'breakdown' => $breakdown,
             'expires_at' => now()->addMinutes(30),
         ]);
+    }
+
+    /**
+     * Pedido explícito del usuario (con evidencia real: un tramo de 1.4 km
+     * en línea recta que en Google Maps son casi 5 km de recorrido real,
+     * por un río/cerro de por medio): la línea recta (Haversine) subestima
+     * brutalmente el costo en cualquier ciudad con barreras geográficas —
+     * ahora se cotiza con la distancia de RUTA real, mismo
+     * GoogleRoutesService que ya dibuja el trazado en el seguimiento en
+     * vivo (antes solo se usaba para eso, nunca para el precio). Si la API
+     * no está configurada o falla, nunca se bloquea la cotización: se cae a
+     * Haversine con un colchón del 30% (aproximación conocida de cuánto más
+     * larga es una ruta real que la línea recta en una ciudad típica) —
+     * sigue siendo mejor que cobrar la línea recta sola.
+     */
+    private static function resolveDistanceKm(float $originLat, float $originLng, float $destinationLat, float $destinationLng): float
+    {
+        $route = app(GoogleRoutesService::class)->route($originLat, $originLng, $destinationLat, $destinationLng);
+
+        if ($route !== null && $route['distance_km'] !== null) {
+            return $route['distance_km'];
+        }
+
+        return round(Haversine::distanceKm($originLat, $originLng, $destinationLat, $destinationLng) * 1.3, 3);
     }
 
     /**

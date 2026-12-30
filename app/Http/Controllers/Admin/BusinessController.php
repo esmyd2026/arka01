@@ -4,7 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Business;
+use App\Models\DeliveryFleetMember;
 use App\Services\AdminAuditLogger;
+use App\Services\Delivery\CourierRatingSummary;
+use App\Services\Delivery\CourierSearch;
+use App\Services\Trust\CourierTrustIndexCalculator;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -40,11 +45,72 @@ class BusinessController extends Controller
         ]);
     }
 
-    public function show(Business $business): Response
+    /**
+     * Pedido explícito del usuario: "ver la lista de motorizados acá...
+     * poder desvincular y agregar... ver el estatus de cada motorizado con
+     * el negocio y sus indicadores" — misma flota que ya administra el
+     * propio negocio desde /negocio/flota, solo que acá entra el admin sin
+     * pasar por la cuenta del dueño.
+     */
+    public function show(Business $business, CourierTrustIndexCalculator $trustIndex, CourierRatingSummary $ratingSummary): Response
     {
         $business->load(['user', 'branches', 'reviewer']);
 
-        return Inertia::render('Admin/Businesses/Show', ['business' => $business]);
+        $members = $business->primaryDeliveryFleet()
+            ->activeMembers()
+            ->with('courier.courierProfile')
+            ->latest('joined_at')
+            ->get();
+
+        $ratings = $ratingSummary->forMany($members->pluck('courier_user_id')->all());
+
+        $fleetMembers = $members
+            ->map(function (DeliveryFleetMember $member) use ($trustIndex, $ratings) {
+                $profile = $member->courier->courierProfile;
+                $rating = $ratings->get($member->courier_user_id, ['average' => 0.0, 'count' => 0]);
+
+                return [
+                    'member_id' => $member->id,
+                    'courier_profile_id' => $profile?->id,
+                    'user_id' => $member->courier_user_id,
+                    'name' => $member->courier->name,
+                    'phone' => $member->courier->phone,
+                    // Mismo UserAvatar.vue que ya usa el roster de
+                    // conductores (pedido explícito del usuario: foto +
+                    // indicadores, igual que con conductores).
+                    'avatar_url' => $member->courier->avatar_url,
+                    'role' => $member->courier->role,
+                    'vehicle_type' => $profile?->vehicle_type,
+                    'vehicle_plate' => $profile?->vehicle_plate,
+                    'is_available' => $profile?->is_available ?? false,
+                    'suspended_at' => $profile?->suspended_at,
+                    'joined_at' => $member->joined_at,
+                    'average_rating' => $rating['average'],
+                    'review_count' => $rating['count'],
+                    'trust_index' => $profile ? $trustIndex->calculate($member->courier) : null,
+                ];
+            })
+            ->values();
+
+        return Inertia::render('Admin/Businesses/Show', [
+            'business' => $business,
+            'fleetMembers' => $fleetMembers,
+        ]);
+    }
+
+    /**
+     * Buscador para agregar un motorizado a la flota de ESTE negocio
+     * (calco de BusinessDeliveryFleetController::searchCouriers, mismo
+     * CourierSearch) — a diferencia de ese, el admin agrega directo con
+     * Admin\CourierController::addToFleet() (sin invitación de por medio).
+     */
+    public function searchCouriers(Request $request, Business $business, CourierSearch $courierSearch): JsonResponse
+    {
+        $validated = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']]);
+
+        $results = $courierSearch->search($business->primaryDeliveryFleet(), $validated['q'], $request->user());
+
+        return response()->json(['couriers' => $results]);
     }
 
     public function approve(Request $request, Business $business): RedirectResponse

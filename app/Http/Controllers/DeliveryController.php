@@ -125,9 +125,13 @@ class DeliveryController extends Controller
         $delivery->load('courier.courierProfile', 'branch', 'events.causedBy', 'incidents.reportedBy', 'returnDelivery', 'businessWalletEntry', 'rating');
         $delivery->can_request_return = $delivery->canRequestReturn();
         // El negocio es quien opera la caja — necesita ver el código de
-        // recogida para dictárselo al motorizado. delivery_code sigue
-        // oculto: es solo del destinatario (ver App\Models\Delivery::$hidden).
-        $delivery->makeVisible('pickup_code');
+        // recogida para dictárselo al motorizado. Pedido explícito del
+        // usuario: el código de entrega (el que pide el destinatario) ya se
+        // lo mostramos a él desde el inicio en el seguimiento público
+        // (Public/DeliveryTracking.vue) — el negocio también lo ve acá por
+        // si el cliente lo pierde o llama preguntando, no porque el
+        // motorizado deba conocerlo de antemano (eso no cambia).
+        $delivery->makeVisible(['pickup_code', 'delivery_code']);
         // Desglose del precio (pedido explícito del usuario: "tanto el
         // cliente, la cooperativa, el motorizado y las empresas" deben
         // poder ver cuánto es el envío normal y cuánto cada recargo).

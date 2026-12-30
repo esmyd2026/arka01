@@ -866,6 +866,9 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/negocios/{business}/suspender', [AdminBusinessController::class, 'suspend'])->name('businesses.suspend');
     Route::post('/negocios/{business}/reactivar', [AdminBusinessController::class, 'reactivate'])->name('businesses.reactivate');
     Route::delete('/negocios/{business}', [AdminBusinessController::class, 'destroy'])->name('businesses.destroy');
+    // Flota de este negocio (pedido explícito del usuario: ver/agregar/
+    // desvincular motorizados desde la propia revisión del negocio).
+    Route::get('/negocios/{business}/buscar-motorizados', [AdminBusinessController::class, 'searchCouriers'])->name('businesses.search-couriers');
     // Billetera de pagos Delivery — gate manual del "fiado" (la plataforma
     // le paga al motorizado, el negocio liquida periódicamente con ella).
     Route::post('/negocios/{business}/pago-periodico/activar', [AdminBusinessController::class, 'enablePayout'])->name('businesses.payout.enable');
@@ -889,6 +892,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     // normal de invitación/aceptación (ver DeliveryFleetInvitationManager/
     // DeliveryCooperativeMembershipManager para ese otro camino).
     Route::get('/motorizados/{courierProfile}/membresias', [AdminCourierController::class, 'memberships'])->name('couriers.memberships');
+    Route::get('/motorizados/{courierProfile}/historial', [AdminCourierController::class, 'history'])->name('couriers.history');
     Route::post('/motorizados/{courierProfile}/flotas', [AdminCourierController::class, 'addToFleet'])->name('couriers.fleets.add');
     Route::delete('/motorizados/flotas/{member}', [AdminCourierController::class, 'removeFromFleet'])->name('couriers.fleets.remove');
     Route::post('/motorizados/{courierProfile}/cooperativas', [AdminCourierController::class, 'addToCooperative'])->name('couriers.cooperatives.add');

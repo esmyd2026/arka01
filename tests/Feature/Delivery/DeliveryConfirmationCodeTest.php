@@ -157,7 +157,13 @@ class DeliveryConfirmationCodeTest extends TestCase
         $this->assertSame('delivered', $delivery->fresh()->status);
     }
 
-    public function test_the_business_can_see_the_pickup_code_but_not_the_delivery_code(): void
+    /**
+     * Pedido explícito del usuario: el negocio ahora también ve el código
+     * de entrega (antes solo el pickup_code) — por si el cliente lo pierde
+     * y llama preguntando. El motorizado sigue sin ver ninguno de los dos,
+     * ver el test de abajo.
+     */
+    public function test_the_business_can_see_both_the_pickup_and_the_delivery_code(): void
     {
         $business = $this->approvedBusiness();
         $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
@@ -167,7 +173,7 @@ class DeliveryConfirmationCodeTest extends TestCase
 
         $response->assertInertia(fn ($page) => $page
             ->where('delivery.pickup_code', $delivery->pickup_code)
-            ->missing('delivery.delivery_code'));
+            ->where('delivery.delivery_code', $delivery->delivery_code));
     }
 
     public function test_the_courier_never_sees_either_code_on_the_web_detail_page(): void

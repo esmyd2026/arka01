@@ -8,6 +8,8 @@ use App\Models\DeliveryPricingSetting;
 use App\Models\User;
 use App\Services\Delivery\DeliveryPricingResolver;
 use App\Services\Delivery\DeliveryQuoteCalculator;
+use App\Services\GoogleRoutesService;
+use App\Services\Haversine;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -19,6 +21,29 @@ use Tests\TestCase;
 class DeliveryQuoteCalculatorTest extends TestCase
 {
     use RefreshDatabase;
+
+    /**
+     * Pedido explícito del usuario (con evidencia real de un tramo donde la
+     * línea recta subestimaba brutalmente el recorrido real): el cotizador
+     * ahora pide la distancia de RUTA a GoogleRoutesService, con Haversine
+     * solo como respaldo (×1.3) si esa API falla. Estos tests siguen
+     * probando la lógica de tarifas/tramos/redondeo, no la API externa —
+     * se fakea para que devuelva exactamente la distancia Haversine (sin el
+     * colchón del respaldo), así los números históricos de estos tests
+     * (≈4.84 km) siguen siendo válidos.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->mock(GoogleRoutesService::class, function ($mock) {
+            $mock->shouldReceive('route')->andReturnUsing(fn (float $oLat, float $oLng, float $dLat, float $dLng) => [
+                'encoded_polyline' => '',
+                'distance_km' => Haversine::distanceKm($oLat, $oLng, $dLat, $dLng),
+                'duration_min' => null,
+            ]);
+        });
+    }
 
     private function approvedBusiness(): Business
     {

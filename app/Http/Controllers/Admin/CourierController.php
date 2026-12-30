@@ -11,6 +11,7 @@ use App\Models\DeliveryCooperativeMembership;
 use App\Models\DeliveryFleetMember;
 use App\Notifications\CourierVerificationResultPushNotification;
 use App\Services\AdminAuditLogger;
+use App\Services\Delivery\CourierRatingSummary;
 use App\Services\Delivery\DeliveryCooperativeMembershipManager;
 use App\Services\Trust\CourierTrustIndexCalculator;
 use App\Services\UserFileCleanup;
@@ -148,6 +149,55 @@ class CourierController extends Controller
         $courierProfile->forceFill(['suspended_at' => null])->save();
 
         return back()->with('status', 'Motorizado reactivado.');
+    }
+
+    /**
+     * Pedido explícito del usuario ("ver el historial de los motorizados
+     * también desde allí cuando se hace clic en cualquiera"): índice de
+     * confianza + últimas entregas (de cualquier negocio, no solo del que
+     * esté mirando el admin en este momento) — mismo cálculo que ya usa
+     * index() para los motorizados aprobados.
+     */
+    public function history(CourierProfile $courierProfile, CourierTrustIndexCalculator $trustIndex, CourierRatingSummary $ratingSummary): JsonResponse
+    {
+        $courierProfile->load('user');
+
+        $recentDeliveries = Delivery::query()
+            ->where('courier_user_id', $courierProfile->user_id)
+            ->with(['business:id,name', 'rating:id,delivery_id,rating,comment'])
+            ->latest('created_at')
+            ->limit(15)
+            ->get()
+            ->map(fn (Delivery $delivery) => [
+                'id' => $delivery->id,
+                'external_order_number' => $delivery->external_order_number,
+                'business_name' => $delivery->business?->name,
+                'status' => $delivery->status,
+                'price' => $delivery->price,
+                'created_at' => $delivery->created_at,
+                'delivered_at' => $delivery->delivered_at,
+                'rating' => $delivery->rating?->rating,
+                'rating_comment' => $delivery->rating?->comment,
+            ]);
+
+        $rating = $ratingSummary->forOne($courierProfile->user_id);
+
+        return response()->json([
+            'profile' => [
+                'name' => $courierProfile->user->name,
+                'phone' => $courierProfile->user->phone,
+                'avatar_url' => $courierProfile->user->avatar_url,
+                'role' => $courierProfile->user->role,
+                'vehicle_type' => $courierProfile->vehicle_type,
+                'vehicle_plate' => $courierProfile->vehicle_plate,
+                'verification_status' => $courierProfile->verification_status,
+                'suspended_at' => $courierProfile->suspended_at,
+            ],
+            'trust_index' => $trustIndex->calculate($courierProfile->user),
+            'average_rating' => $rating['average'],
+            'review_count' => $rating['count'],
+            'recent_deliveries' => $recentDeliveries,
+        ]);
     }
 
     /**

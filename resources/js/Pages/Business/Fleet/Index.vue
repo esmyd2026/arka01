@@ -8,11 +8,15 @@ import DangerButton from '@/Components/DangerButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
-import TrustScoreBadge from '@/Components/TrustScoreBadge.vue';
+import CourierFleetCard from '@/Components/CourierFleetCard.vue';
 import { confirmDialog } from '@/Utils/confirmDialog';
 
 const props = defineProps({
     fleet: { type: Object, required: true },
+    // Pedido explícito del usuario: foto + indicadores de cada motorizado
+    // de la flota, igual que ya se ve con los conductores — keyed por
+    // courier_user_id, ver BusinessDeliveryFleetController::index().
+    courierStats: { type: Object, required: true },
     payoutEnabled: { type: Boolean, required: true },
     autoReassignCourier: { type: Boolean, required: true },
 });
@@ -160,14 +164,14 @@ async function rejectJoinRequest(invitation) {
 
                     <div v-else-if="searchResults.length" class="space-y-2">
                         <div v-for="courier in searchResults" :key="courier.user_id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
-                            <div class="min-w-0">
-                                <p class="text-arka-text font-medium truncate">{{ courier.name }}</p>
-                                <p class="text-sm text-arka-text-muted">
-                                    {{ courier.vehicle_type }}
-                                    <span v-if="courier.deliveries_count"> · {{ courier.deliveries_count }} entregas</span>
-                                </p>
-                                <TrustScoreBadge :trust="courier.trust" compact class="mt-1" />
-                            </div>
+                            <CourierFleetCard
+                                :courier="courier"
+                                :vehicle-type="courier.vehicle_type"
+                                :trust="courier.trust"
+                                :average-rating="courier.average_rating"
+                                :review-count="courier.review_count"
+                                avatar-size-class="h-11 w-11 text-sm"
+                            />
                             <PrimaryButton
                                 v-if="courier.status === 'not_invited'"
                                 size="sm"
@@ -248,13 +252,15 @@ async function rejectJoinRequest(invitation) {
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">
                     <h3 class="text-lg font-medium text-arka-text">Motorizados activos</h3>
                     <div v-for="member in fleet.active_members" :key="member.id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
-                        <div>
-                            <p class="text-arka-text font-medium">{{ member.courier?.full_name }}</p>
-                            <p class="text-sm text-arka-text-muted">
-                                {{ member.courier?.courier_profile?.vehicle_type }}
-                                <span v-if="member.requests_disabled" class="text-arka-warning">· pausado</span>
-                            </p>
-                        </div>
+                        <CourierFleetCard
+                            :courier="{ ...member.courier, name: member.courier?.full_name }"
+                            :vehicle-type="member.courier?.courier_profile?.vehicle_type"
+                            :vehicle-plate="member.courier?.courier_profile?.vehicle_plate"
+                            :trust="courierStats[member.courier_user_id]?.trust"
+                            :average-rating="courierStats[member.courier_user_id]?.average_rating ?? 0"
+                            :review-count="courierStats[member.courier_user_id]?.review_count ?? 0"
+                        />
+                        <span v-if="member.requests_disabled" class="shrink-0 text-xs text-arka-warning">Pausado</span>
                         <DangerButton @click="removeMember(member)">Quitar</DangerButton>
                     </div>
                     <p v-if="!fleet.active_members?.length" class="text-sm text-arka-text-muted">Todavía no tiene motorizados en su flota.</p>

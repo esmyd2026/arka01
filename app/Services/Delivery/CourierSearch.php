@@ -20,7 +20,10 @@ use Illuminate\Support\Collection;
  */
 class CourierSearch
 {
-    public function __construct(private readonly CourierTrustIndexCalculator $trustIndex) {}
+    public function __construct(
+        private readonly CourierTrustIndexCalculator $trustIndex,
+        private readonly CourierRatingSummary $ratingSummary,
+    ) {}
 
     /**
      * `$fleet` es null cuando quien busca no tiene una flota propia de
@@ -65,17 +68,33 @@ class CourierSearch
             ->groupBy('courier_user_id')
             ->pluck('deliveries_count', 'courier_user_id');
 
-        return $couriers->map(function (CourierProfile $courier) use ($activeCourierIds, $pendingCourierIds, $deliveryCounts) {
+        $ratings = $this->ratingSummary->forMany($courierIds->all());
+
+        return $couriers->map(function (CourierProfile $courier) use ($activeCourierIds, $pendingCourierIds, $deliveryCounts, $ratings) {
+            $rating = $ratings->get($courier->user_id, ['average' => 0.0, 'count' => 0]);
+
             return [
                 'user_id' => $courier->user_id,
+                // Pedido explícito del usuario (panel admin de un negocio
+                // puntual): agregar directo a la flota usa el id de
+                // CourierProfile (route model binding de
+                // Admin\CourierController::addToFleet()), no el user_id.
+                'courier_profile_id' => $courier->id,
                 'name' => $courier->user->full_name,
+                // Mismo UserAvatar.vue que ya usa FleetRoster.vue para
+                // conductores (pedido explícito del usuario: "la foto del
+                // conductor... quiero igual con los motorizados") — necesita
+                // name/avatar_url/role tal cual vienen acá.
                 'avatar_url' => $courier->user->avatar_url,
+                'role' => $courier->user->role,
                 'username' => $courier->user->username,
                 'member_code' => $courier->user->member_code,
                 'invite_code' => $courier->invite_code,
                 'vehicle_type' => $courier->vehicle_type,
                 'rate_per_km' => $courier->rate_per_km,
                 'deliveries_count' => $deliveryCounts->get($courier->user_id, 0),
+                'average_rating' => $rating['average'],
+                'review_count' => $rating['count'],
                 'is_available' => $courier->is_available,
                 'trust' => $this->trustIndex->calculate($courier->user),
                 'status' => match (true) {

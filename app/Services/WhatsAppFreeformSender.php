@@ -6,6 +6,7 @@ use App\Events\ChatbotMessageLogged;
 use App\Models\ChatbotConversation;
 use App\Models\ChatbotMessage;
 use App\Models\CooperativeDriverMembership;
+use App\Models\Delivery;
 use App\Models\Ride;
 use App\Models\RideRequest;
 use App\Models\User;
@@ -768,5 +769,29 @@ class WhatsAppFreeformSender
             ."¿No fue usted? Bloquee su cuenta de inmediato:\n{$lockUrl}";
 
         self::sendText($user->phone, $message);
+    }
+
+    /**
+     * Pedido explícito del usuario: el código de entrega ya se le mostraba
+     * al cliente desde el inicio (seguimiento público) y se le mandaba por
+     * WhatsApp al pasar a 'in_transit' (ver WhatsAppDeliveryCodeSender) —
+     * el negocio no se enteraba por ningún lado salvo que entrara a mirar
+     * la entrega. Best-effort a propósito, igual que el resto de los avisos
+     * de WhatsApp: solo sale si el negocio tiene la ventana de 24h abierta
+     * (si no, igual lo puede ver en Business/Deliveries/Show.vue).
+     */
+    public static function sendDeliveryCodeToBusiness(Delivery $delivery): void
+    {
+        $delivery->loadMissing('business.user');
+        $owner = $delivery->business?->user;
+
+        if (! $owner || ! $owner->phone || ! $owner->hasActiveWhatsAppSession()) {
+            return;
+        }
+
+        $message = "📦 El motorizado ya va en camino con el pedido de {$delivery->recipient_name}.\n\n"
+            ."Código de entrega (por si el cliente lo pierde y le pregunta — se lo pide el motorizado a él, no hace falta dárselo antes): {$delivery->delivery_code}";
+
+        self::sendText($owner->phone, $message);
     }
 }

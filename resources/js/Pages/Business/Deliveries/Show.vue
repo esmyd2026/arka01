@@ -257,6 +257,16 @@ onBeforeUnmount(() => {
                     <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ delivery.pickup_code }}</p>
                 </div>
 
+                <!-- Código de entrega (pedido explícito del usuario): es el
+                     que el cliente ya ve desde el inicio en su seguimiento
+                     público y le da al motorizado al recibir el pedido —
+                     acá solo por si el cliente lo pierde y llama al negocio
+                     preguntando. El motorizado nunca lo ve en su app. -->
+                <div v-if="['picked_up', 'in_transit', 'arrived_destination'].includes(delivery.status)" class="p-4 bg-arka-card shadow rounded-arka text-center">
+                    <p class="text-sm text-arka-text-muted">Código de entrega del cliente — por si lo pierde y le pregunta</p>
+                    <p class="mt-1 text-2xl font-bold text-arka-primary tracking-widest">{{ delivery.delivery_code }}</p>
+                </div>
+
                 <!-- Mapa de la flota propia + asignación a mano (pedido
                      explícito del usuario) — disponible de inmediato
                      mientras se sigue buscando automáticamente. Es una

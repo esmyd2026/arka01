@@ -8,6 +8,7 @@ use App\Models\CourierWalletEntry;
 use App\Models\Delivery;
 use App\Models\User;
 use App\Services\WhatsAppDeliveryCodeSender;
+use App\Services\WhatsAppFreeformSender;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -143,6 +144,10 @@ class DeliveryLifecycle
             // seguimiento (ver PublicDeliveryTrackingController).
             if ($status === 'in_transit') {
                 WhatsAppDeliveryCodeSender::send($delivery);
+                // Pedido explícito del usuario: avisarle también al negocio
+                // (por si el cliente le pregunta) — best-effort, no bloquea
+                // nada si no tiene la ventana de WhatsApp abierta.
+                WhatsAppFreeformSender::sendDeliveryCodeToBusiness($delivery);
             }
 
             if ($photo !== null && $previousPhotoPath && $previousPhotoPath !== $photo['path']) {
