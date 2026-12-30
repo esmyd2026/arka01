@@ -10,11 +10,15 @@ use App\Models\DeliveryCooperative;
 use App\Models\DeliveryCooperativeMembership;
 use App\Models\DeliveryFleetMember;
 use App\Notifications\CourierVerificationResultPushNotification;
+use App\Services\AdminAuditLogger;
 use App\Services\Delivery\DeliveryCooperativeMembershipManager;
 use App\Services\Trust\CourierTrustIndexCalculator;
+use App\Services\UserFileCleanup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -241,5 +245,52 @@ class CourierController extends Controller
         $membership->update(['ended_at' => now()]);
 
         return back()->with('status', 'Motorizado quitado de la cooperativa.');
+    }
+
+    /**
+     * Borra una cuenta de motorizado completa (pedido explícito del admin:
+     * "hay muchos de prueba que se crearon") — mismo mecanismo irreversible
+     * que Admin\UserProfileController::destroy() (purga de archivos propios
+     * del rol + cascade de FKs para el resto: entregas, membresías de
+     * flota/cooperativa, calificaciones, sesiones de WhatsApp). Esta
+     * pantalla no muestra el correo del motorizado (son cuentas por
+     * teléfono), así que la confirmación pide el teléfono exacto en vez del
+     * correo que usa la pantalla de clientes/conductores.
+     */
+    public function destroy(Request $request, CourierProfile $courierProfile): RedirectResponse
+    {
+        $user = $courierProfile->user;
+
+        if ($user->is_admin) {
+            abort(403, 'No se pueden eliminar cuentas de administrador desde acá.');
+        }
+
+        $request->validate(['confirm_phone' => ['required', 'string']]);
+
+        $normalize = fn (?string $value): string => preg_replace('/\D/', '', (string) $value);
+
+        if ($normalize($request->string('confirm_phone')) !== $normalize($user->phone)) {
+            throw ValidationException::withMessages([
+                'confirm_phone' => 'El teléfono escrito no coincide con el de esta cuenta.',
+            ]);
+        }
+
+        $summary = ['name' => $user->name, 'phone' => $user->phone];
+
+        DB::transaction(function () use ($user) {
+            UserFileCleanup::purge($user);
+            $user->delete();
+        });
+
+        AdminAuditLogger::log(
+            adminUserId: $request->user()->id,
+            action: 'courier.delete',
+            module: 'motorizados',
+            oldValue: $summary,
+        );
+
+        Log::warning('Cuenta de motorizado eliminada por un admin.', ['admin_id' => $request->user()->id] + $summary);
+
+        return back()->with('status', "Se eliminó la cuenta de {$summary['name']} y todo su historial.");
     }
 }

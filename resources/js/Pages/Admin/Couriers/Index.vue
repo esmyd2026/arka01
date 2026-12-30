@@ -4,10 +4,11 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import DangerButton from '@/Components/DangerButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
+import InputError from '@/Components/InputError.vue';
 import Modal from '@/Components/Modal.vue';
 import FleetMap from '@/Components/FleetMap.vue';
-import { Head, router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { Head, router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 
 const props = defineProps({
     pending: { type: Array, required: true },
@@ -97,6 +98,37 @@ function addToCooperative() {
 function removeFromCooperative(membership) {
     router.delete(route('admin.couriers.cooperatives.remove', membership.id), { preserveScroll: true, onSuccess: reloadMemberships });
 }
+
+// Borrar cuenta de motorizado (pedido explícito del admin: "hay muchos de
+// prueba que se crearon") — mismo mecanismo irreversible que usa
+// Admin/UserProfile.vue para clientes/conductores, pero acá se confirma con
+// el teléfono en vez del correo, porque es el dato que esta pantalla ya
+// muestra de cada motorizado.
+const deletingProfile = ref(null);
+const deleteForm = useForm({ confirm_phone: '' });
+const canDelete = computed(() => {
+    if (!deletingProfile.value) return false;
+    const normalize = (value) => (value || '').replace(/\D/g, '');
+    return normalize(deleteForm.confirm_phone) === normalize(deletingProfile.value.user?.phone);
+});
+
+function openDelete(profile) {
+    deletingProfile.value = profile;
+    deleteForm.reset();
+    deleteForm.clearErrors();
+}
+
+function closeDelete() {
+    deletingProfile.value = null;
+}
+
+function destroyCourier() {
+    if (!canDelete.value) return;
+    deleteForm.delete(route('admin.couriers.destroy', deletingProfile.value.id), {
+        preserveScroll: true,
+        onSuccess: closeDelete,
+    });
+}
 </script>
 
 <template>
@@ -135,6 +167,7 @@ function removeFromCooperative(membership) {
                             <TextInput v-model="reasons[profile.id]" placeholder="Motivo si rechaza" class="w-56" />
                             <PrimaryButton @click="approve(profile)">Aprobar</PrimaryButton>
                             <DangerButton :disabled="!reasons[profile.id]" @click="reject(profile)">Rechazar</DangerButton>
+                            <SecondaryButton @click="openDelete(profile)">Eliminar</SecondaryButton>
                         </div>
                     </div>
                 </div>
@@ -159,6 +192,7 @@ function removeFromCooperative(membership) {
                         <SecondaryButton @click="openManage(profile)">Flota y cooperativa</SecondaryButton>
                         <DangerButton v-if="!profile.suspended_at" @click="suspend(profile)">Suspender</DangerButton>
                         <PrimaryButton v-else @click="reactivate(profile)">Reactivar</PrimaryButton>
+                        <SecondaryButton @click="openDelete(profile)">Eliminar</SecondaryButton>
                     </div>
                 </div>
             </section>
@@ -170,7 +204,10 @@ function removeFromCooperative(membership) {
                         <p class="font-medium text-arka-text">{{ profile.user?.name }}</p>
                         <p class="text-sm text-arka-danger">{{ profile.verification_rejection_reason }}</p>
                     </div>
-                    <PrimaryButton @click="approve(profile)">Aprobar igual</PrimaryButton>
+                    <div class="flex items-center gap-2">
+                        <PrimaryButton @click="approve(profile)">Aprobar igual</PrimaryButton>
+                        <SecondaryButton @click="openDelete(profile)">Eliminar</SecondaryButton>
+                    </div>
                 </div>
             </section>
         </div></div>
@@ -219,6 +256,35 @@ function removeFromCooperative(membership) {
 
                 <div class="mt-6 flex justify-end">
                     <SecondaryButton @click="closeManage">Cerrar</SecondaryButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Eliminar cuenta de motorizado (pedido explícito del admin: limpiar
+             cuentas de prueba) — irreversible, por eso se exige escribir el
+             teléfono exacto antes de habilitar el botón, igual que
+             Admin/UserProfile.vue con el correo. -->
+        <Modal :show="deletingProfile !== null" @close="closeDelete">
+            <div class="p-6" v-if="deletingProfile">
+                <h3 class="text-lg font-semibold text-arka-danger">Eliminar a {{ deletingProfile.user?.name }}</h3>
+                <p class="mt-2 text-sm text-arka-text-muted">
+                    Se borra la cuenta para siempre: su perfil, documentos subidos, historial de entregas, membresías
+                    de flota/cooperativa y calificaciones. No se puede deshacer.
+                </p>
+
+                <div class="mt-4">
+                    <label class="text-xs text-arka-text-muted">
+                        Escriba <span class="font-mono text-arka-text">{{ deletingProfile.user?.phone }}</span> para confirmar
+                    </label>
+                    <TextInput type="text" class="mt-1 block w-full" v-model="deleteForm.confirm_phone" autocomplete="off" />
+                    <InputError class="mt-1" :message="deleteForm.errors.confirm_phone" />
+                </div>
+
+                <div class="mt-6 flex justify-end gap-2">
+                    <SecondaryButton @click="closeDelete">Cancelar</SecondaryButton>
+                    <DangerButton :disabled="!canDelete || deleteForm.processing" @click="destroyCourier">
+                        Eliminar definitivamente
+                    </DangerButton>
                 </div>
             </div>
         </Modal>

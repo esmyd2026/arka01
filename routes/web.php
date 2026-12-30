@@ -879,6 +879,10 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/motorizados/{courierProfile}/suspender', [AdminCourierController::class, 'suspend'])->name('couriers.suspend');
     Route::post('/motorizados/{courierProfile}/reactivar', [AdminCourierController::class, 'reactivate'])->name('couriers.reactivate');
 
+    // Borrar cuenta de motorizado (pedido explícito del admin: limpiar
+    // cuentas de prueba) — mismo mecanismo irreversible que admin.users.destroy.
+    Route::delete('/motorizados/{courierProfile}', [AdminCourierController::class, 'destroy'])->name('couriers.destroy');
+
     // Reasignar un motorizado entre flotas/cooperativas (pedido explícito
     // del usuario: "quitar un motorizado y agregarlo a una cooperativa o a
     // un negocio") — acción directa del admin, sin pasar por el flujo

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Delivery;
 use App\Models\Ride;
 use App\Models\SubscriptionRequest;
 use App\Models\User;
@@ -11,11 +12,12 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Borra del disco todo archivo que un usuario haya subido — avatar, fotos de
  * licencia/vehículo, fotos de sus Viajes en VAN publicados, comprobantes de
- * pago. Nada de esto lo borra el cascade de las FKs (eso solo se lleva las
- * filas de la base), así que hay que llamarlo ANTES de borrar al usuario.
- * Antes vivía solo, duplicada, en Admin\SystemController (reinicio de demo)
- * — se extrajo acá porque Admin\UserProfileController (borrar una cuenta
- * real) necesita exactamente lo mismo.
+ * pago, documentos de motorizado y fotos de sus entregas. Nada de esto lo
+ * borra el cascade de las FKs (eso solo se lleva las filas de la base), así
+ * que hay que llamarlo ANTES de borrar al usuario. Antes vivía solo,
+ * duplicada, en Admin\SystemController (reinicio de demo) — se extrajo acá
+ * porque Admin\UserProfileController (borrar una cuenta real) necesita
+ * exactamente lo mismo.
  */
 class UserFileCleanup
 {
@@ -53,6 +55,36 @@ class UserFileCleanup
                     $trip->photos->each(fn ($photo) => Storage::disk('public')->delete($photo->photo_path));
                 });
         }
+
+        if ($user->courierProfile) {
+            if ($user->courierProfile->identity_document_path) {
+                Storage::disk('local')->delete($user->courierProfile->identity_document_path);
+            }
+            if ($user->courierProfile->license_photo_path) {
+                Storage::disk('local')->delete($user->courierProfile->license_photo_path);
+            }
+            if ($user->courierProfile->vehicle_registration_path) {
+                Storage::disk('local')->delete($user->courierProfile->vehicle_registration_path);
+            }
+        }
+
+        // Fotos de sus entregas (comprobante de entrega y de recolección) —
+        // mismo motivo que con Ride: el cascade de FK se lleva la fila de
+        // `deliveries` pero no sabe nada del archivo en el disco privado.
+        Delivery::query()
+            ->where('courier_user_id', $user->id)
+            ->where(function ($query) {
+                $query->whereNotNull('proof_photo_path')->orWhereNotNull('pickup_photo_path');
+            })
+            ->get()
+            ->each(function (Delivery $delivery) {
+                if ($delivery->proof_photo_path) {
+                    Storage::disk('local')->delete($delivery->proof_photo_path);
+                }
+                if ($delivery->pickup_photo_path) {
+                    Storage::disk('local')->delete($delivery->pickup_photo_path);
+                }
+            });
 
         // Comprobantes de pago subidos — disco privado, ver SubscriptionRequestController.
         SubscriptionRequest::query()
