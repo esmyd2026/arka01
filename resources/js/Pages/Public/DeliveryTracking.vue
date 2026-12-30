@@ -17,6 +17,15 @@ const props = defineProps({
 const current = ref(props.delivery);
 let poller = null;
 
+// Pedido explícito del usuario: "que ese card funcione como un modal que
+// suba desde abajo y se minimice para ver la información y el mapa que
+// cubra toda la pantalla" — antes la lámina siempre ocupaba hasta 65vh,
+// tapando el mapa casi entero en un celular. Arranca minimizada (el mapa
+// manda) y se expande con un toque en la manija; se auto-expande al
+// entregarse porque ahí es cuando de verdad hace falta ver/usar la
+// calificación, no el mapa.
+const sheetExpanded = ref(props.delivery.status === 'delivered');
+
 const STATUS_LABELS = {
     created: 'Creada',
     searching_courier: 'Buscando motorizado',
@@ -46,7 +55,9 @@ async function refresh() {
     try {
         const response = await fetch(props.statusUrl, { headers: { Accept: 'application/json' } });
         if (!response.ok) return;
+        const wasDelivered = current.value.status === 'delivered';
         current.value = await response.json();
+        if (!wasDelivered && current.value.status === 'delivered') sheetExpanded.value = true;
     } catch {
         // Si falla un ping puntual (red intermitente), simplemente se reintenta en el próximo tick.
     }
@@ -131,7 +142,22 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
          de abajo flotan encima con su propio fondo semitransparente. -->
     <div class="relative h-dvh w-full overflow-hidden arka-app-background">
         <div class="absolute inset-0">
-            <FleetMap :markers="mapMarkers" :route="routeCoords" :zones="riskZones" height="100%" :rounded="false" />
+            <!-- Pedido explícito del usuario: "en blanco y sin muchos temas en
+                 el mapa, solo que se vea el recorrido" — mismo estilo claro y
+                 minimalista que ya existe para Inicio (GoogleFleetMap.vue,
+                 MINIMAL_LIGHT_STYLES): sin POIs ni transporte público, solo
+                 calles, agua y el trazado/los pines de esta entrega. -->
+            <FleetMap
+                :markers="mapMarkers"
+                :route="routeCoords"
+                :zones="riskZones"
+                height="100%"
+                :rounded="false"
+                :dark="false"
+                minimal-style
+                origin-marker-style="dot"
+                destination-marker-style="dot"
+            />
         </div>
 
         <header class="absolute top-0 inset-x-0 z-10 px-4 py-3 bg-arka-card/90 backdrop-blur-sm border-b border-arka-border">
@@ -149,14 +175,30 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
         <!-- Lámina flotante: pantalla completa de ancho en móvil (como un
              bottom sheet), tarjeta angosta anclada abajo a la izquierda en
              pantallas grandes — mismo criterio de "bottom sheet, no modal
-             lateral" ya establecido para el resto de la app. -->
+             lateral" ya establecido para el resto de la app. Pedido
+             explícito del usuario: "que funcione como un modal que suba
+             desde abajo y se minimice" — arranca minimizada (solo la
+             manija + el estado) para que el mapa mande; un toque la expande
+             a la altura de siempre. -->
         <div class="absolute inset-x-0 bottom-0 z-10 sm:inset-x-auto sm:left-4 sm:bottom-4 sm:w-full sm:max-w-sm">
-            <div class="max-h-[65vh] sm:max-h-[80vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-arka-card/95 backdrop-blur-sm shadow-2xl border border-arka-border p-4 space-y-4">
-                <div class="flex items-center justify-between">
-                    <span class="text-arka-text-muted">Estado</span>
-                    <span class="text-arka-text font-medium">{{ STATUS_LABELS[current.status] ?? current.status }}</span>
-                </div>
+            <div
+                class="overflow-hidden rounded-t-2xl sm:rounded-2xl bg-arka-card/95 backdrop-blur-sm shadow-2xl border border-arka-border transition-[max-height] duration-300 ease-out"
+                :class="sheetExpanded ? 'max-h-[65vh] sm:max-h-[80vh] overflow-y-auto' : 'max-h-24'"
+            >
+                <button
+                    type="button"
+                    class="flex w-full flex-col items-center gap-2 px-4 pt-3 pb-2"
+                    :aria-expanded="sheetExpanded"
+                    @click="sheetExpanded = !sheetExpanded"
+                >
+                    <span class="h-1.5 w-10 rounded-full bg-arka-border"></span>
+                    <span class="flex w-full items-center justify-between text-sm">
+                        <span class="text-arka-text-muted">Estado</span>
+                        <span class="text-arka-text font-medium">{{ STATUS_LABELS[current.status] ?? current.status }}</span>
+                    </span>
+                </button>
 
+                <div v-show="sheetExpanded" class="space-y-4 px-4 pb-4">
                 <!-- Respaldo si el código de entrega no llegó por WhatsApp (ver
                      App\Services\WhatsAppDeliveryCodeSender) — solo visible
                      mientras la entrega está en vivo. -->
@@ -243,6 +285,7 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
                     <p class="mt-1 text-xs text-arka-text-muted">La plataforma de reparto que está detrás de este pedido — conocé cómo funciona</p>
                     <p class="mt-2 text-sm font-semibold text-arka-primary">Quiero saber más &rarr;</p>
                 </a>
+                </div>
             </div>
         </div>
     </div>
