@@ -183,7 +183,7 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
         <div class="absolute inset-x-0 bottom-0 z-10 sm:inset-x-auto sm:left-4 sm:bottom-4 sm:w-full sm:max-w-sm">
             <div
                 class="overflow-hidden rounded-t-2xl sm:rounded-2xl bg-arka-card/95 backdrop-blur-sm shadow-2xl border border-arka-border transition-[max-height] duration-300 ease-out"
-                :class="sheetExpanded ? 'max-h-[65vh] sm:max-h-[80vh] overflow-y-auto' : 'max-h-24'"
+                :class="sheetExpanded ? 'max-h-[78vh] sm:max-h-[82vh] overflow-y-auto' : 'max-h-[15.5rem]'"
             >
                 <button
                     type="button"
@@ -194,9 +194,52 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
                     <span class="h-1.5 w-10 rounded-full bg-arka-border"></span>
                     <span class="flex w-full items-center justify-between text-sm">
                         <span class="text-arka-text-muted">Estado</span>
-                        <span class="text-arka-text font-medium">{{ STATUS_LABELS[current.status] ?? current.status }}</span>
+                        <span class="flex items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-arka-primary/10 px-2.5 py-1 text-xs font-bold text-arka-primary">
+                                <span class="h-1.5 w-1.5 rounded-full bg-arka-primary"></span>
+                                {{ STATUS_LABELS[current.status] ?? current.status }}
+                            </span>
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="h-5 w-5 text-arka-text-muted transition-transform" :class="sheetExpanded ? 'rotate-180' : ''" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                            </svg>
+                        </span>
                     </span>
                 </button>
+
+                <!-- Resumen visible incluso con la lámina minimizada: el
+                     cliente debe conocer el estado, el ETA y el código sin
+                     perder la vista completa del recorrido. -->
+                <div class="grid grid-cols-2 gap-2 px-4 pb-3">
+                    <div class="rounded-xl border border-arka-border bg-arka-base/70 px-3 py-2.5">
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-arka-text-muted">Tiempo estimado</p>
+                        <p class="mt-0.5 text-sm font-extrabold text-arka-text">
+                            {{ etaMinutes !== null ? `~${etaMinutes} min` : 'Calculando' }}
+                        </p>
+                    </div>
+                    <div class="rounded-xl border border-arka-border bg-arka-base/70 px-3 py-2.5">
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-arka-text-muted">Recorrido</p>
+                        <p class="mt-0.5 text-sm font-extrabold text-arka-text">En actualización</p>
+                    </div>
+                </div>
+
+                <div class="mx-4 mb-3 flex items-center justify-between rounded-xl border border-arka-primary/25 bg-arka-primary/10 px-3 py-2.5">
+                    <div class="flex min-w-0 items-center gap-2">
+                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-arka-primary/15 text-arka-primary">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 7h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3m-6-11H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3m0-11v11m6-11v11M9 10h6m-6 4h6" />
+                            </svg>
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-[10px] font-semibold uppercase tracking-wide text-arka-primary">Código de entrega</p>
+                            <p class="truncate text-sm font-bold text-arka-text">
+                                {{ current.delivery_code ?? 'Se mostrará cuando esté disponible' }}
+                            </p>
+                        </div>
+                    </div>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5 shrink-0 text-arka-primary" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                    </svg>
+                </div>
 
                 <div v-show="sheetExpanded" class="space-y-4 px-4 pb-4">
                 <!-- Respaldo si el código de entrega no llegó por WhatsApp (ver
