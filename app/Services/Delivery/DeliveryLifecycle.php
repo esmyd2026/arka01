@@ -152,14 +152,35 @@ class DeliveryLifecycle
     }
 
     /**
-     * Pedido explícito del usuario (y de un integrador externo, en la
-     * misma consulta): "avisarnos por webhook cuando el motorizado
-     * confirma que ya entregó el efectivo al negocio" — antes no existía
-     * ninguna forma de registrar esto. No es una transición de estado (no
-     * toca `status`), es un dato aparte que se puede marcar en cualquier
-     * momento después de recoger el pedido.
+     * Paso 1, del motorizado: avisa que ya le entregó el efectivo al
+     * negocio — pedido explícito del usuario: antes esto marcaba
+     * directamente `cash_settled_at` solo porque el motorizado lo decía,
+     * sin que el negocio pudiera confirmar ni disputarlo. Ahora es un
+     * aviso previo, no la confirmación final — eso lo decide el negocio en
+     * confirmCashSettlement().
      */
-    public function settleCash(Delivery $delivery, User $actor): void
+    public function requestCashSettlement(Delivery $delivery, User $actor): void
+    {
+        if ($delivery->cash_settled_at !== null || $delivery->cash_settlement_requested_at !== null) {
+            return;
+        }
+
+        $delivery->update(['cash_settlement_requested_at' => now()]);
+        $this->recordEvent($delivery, 'cash_settlement_requested', $actor);
+        DeliveryWebhookNotifier::notify($delivery, 'cash_settlement_requested');
+        broadcast(new DeliveryStatusUpdated($delivery))->toOthers();
+    }
+
+    /**
+     * Paso 2, del negocio: confirma que de verdad recibió el efectivo —
+     * pedido explícito del usuario: "no es limitante que el motorizado sea
+     * quien solicite... lo puede hacer de una vez el local" — el negocio
+     * puede confirmar esto aunque el motorizado nunca haya tocado su botón
+     * de requestCashSettlement(); esta es la confirmación que de verdad
+     * cierra el ciclo (`cash_settled_at`) y la que dispara el webhook
+     * 'cash_settled' que ya consume un integrador externo.
+     */
+    public function confirmCashSettlement(Delivery $delivery, User $actor): void
     {
         if ($delivery->cash_settled_at !== null) {
             return;
@@ -168,6 +189,7 @@ class DeliveryLifecycle
         $delivery->update(['cash_settled_at' => now()]);
         $this->recordEvent($delivery, 'cash_settled', $actor);
         DeliveryWebhookNotifier::notify($delivery, 'cash_settled');
+        broadcast(new DeliveryStatusUpdated($delivery))->toOthers();
     }
 
     /**

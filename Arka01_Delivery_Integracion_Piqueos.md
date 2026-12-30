@@ -142,13 +142,13 @@ Guarda `public_id` + `tracking_url` junto a tu propio pedido. Con eso puedes en 
 
 ## 5. Registrar el webhook (así no tienes que preguntar todo el tiempo)
 
-Desde `/negocio/webhooks`, registra la URL de tu propio backend que va a recibir los avisos. Arka01 manda un `POST` a esa URL **cada vez que la entrega cambia de estado** — no hace falta pedirlo. Además hay un evento que no es un estado de la entrega: `cash_settled` (ver punto 2 de las respuestas más abajo).
+Desde `/negocio/webhooks`, registra la URL de tu propio backend que va a recibir los avisos. Arka01 manda un `POST` a esa URL **cada vez que la entrega cambia de estado** — no hace falta pedirlo. Además hay dos eventos que no son un estado de la entrega: `cash_settlement_requested` y `cash_settled` (ver punto 2 de las respuestas más abajo).
 
 Cada request llega con:
 
 ```
 X-Webhook-Signature: sha256=<firma>
-X-Webhook-Event: <uno de los 11 estados, o cash_settled>
+X-Webhook-Event: <uno de los 11 estados, o cash_settlement_requested/cash_settled>
 ```
 
 ```json
@@ -161,6 +161,7 @@ X-Webhook-Event: <uno de los 11 estados, o cash_settled>
     "recipient_name": "Juan Pérez",
     "order_payment_method": "cash",
     "cash_to_collect": 18.50,
+    "cash_settlement_requested_at": null,
     "cash_settled_at": null,
     "price_breakdown": {
       "base_price": 2.16,
@@ -217,13 +218,13 @@ Si tu endpoint no responde 2xx, Arka01 reintenta 3 veces con backoff creciente (
 | `cancelled` | Se canceló | `cancellation_reason` trae el motivo |
 | `delivery_failed` | No se pudo entregar | `failure_reason` trae el motivo — decidir si reintentar con una entrega nueva |
 
-Aparte de estos 11, hay un webhook más que no es un `status` de la tabla: `cash_settled` — llega cuando el pedido era `order_payment_method: "cash"` y el motorizado confirma que ya le entregó ese efectivo al negocio. Úsalo para marcar la liquidación como cerrada en tu propio sistema sin tener que preguntar.
+Aparte de estos 11, hay dos webhooks más que no son un `status` de la tabla, el cobro contra entrega en dos pasos: `cash_settlement_requested` (el motorizado avisa desde su app que ya le entregó el efectivo al negocio — es solo un aviso previo) y `cash_settled` (**cambio de semántica**: ahora lo dispara el NEGOCIO al confirmar desde su propio panel web — puede hacerlo directo, sin esperar el aviso del motorizado. Si ya escuchabas `cash_settled`, te sigue llegando igual, mismo nombre y payload — solo que ahora es una confirmación real, no una autodeclaración). Usa `cash_settled` para marcar la liquidación como cerrada en tu propio sistema; `cash_settlement_requested` es opcional, útil si querés avisarle a tu propio equipo que hay que confirmar.
 
 Solo en `delivery_failed` y `cancelled` vienen `failure_reason`/`cancellation_reason` con contenido — en el resto de los eventos ambos llegan `null`. `courier` es `null` mientras sigue en `searching_courier` (todavía no se le asignó nadie).
 
 ## 7. Respuestas a la consulta del equipo de Piqueos (dpikeos)
 
-1. **"¿Podrían agregar un campo estructurado para método de pago y monto a cobrar en `POST /deliveries`, y avisarnos por webhook cuando el motorizado confirma que ya entregó el efectivo?"** — Sí, ya está. Manda `order_payment_method` (`transfer`/`cash`) y `cash_to_collect` al crear la entrega (punto 3 de esta guía). Cuando el motorizado marca en su app que ya le entregó el efectivo al negocio, se dispara un webhook nuevo con `event: "cash_settled"` (mismo formato y firma que los demás) y, desde ese momento, `cash_settled_at` deja de ser `null` en cualquier `GET /deliveries/{public_id}` posterior.
+1. **"¿Podrían agregar un campo estructurado para método de pago y monto a cobrar en `POST /deliveries`, y avisarnos por webhook cuando el motorizado confirma que ya entregó el efectivo?"** — Sí, ya está, con un ajuste reciente: manda `order_payment_method` (`transfer`/`cash`) y `cash_to_collect` al crear la entrega (punto 3 de esta guía). El cobro contra entrega quedó en dos pasos — cuando el motorizado marca en su app que ya le entregó el efectivo, se dispara `event: "cash_settlement_requested"` (aviso previo, `cash_settlement_requested_at` deja de ser `null`); cuando el NEGOCIO confirma desde su propio panel web (puede hacerlo directo, sin depender de que el motorizado haya avisado) se dispara `event: "cash_settled"` y recién ahí `cash_settled_at` deja de ser `null`. Si ya integraste `cash_settled`, no tenés que cambiar nada — mismo nombre y payload, solo que ahora es una confirmación real del negocio en vez de la palabra del motorizado.
 2. **"Si en el futuro agregan foto en recogida y entrega, ¿la expondrían en el webhook o en `GET /deliveries/{id}` como una URL?"** — Ya está construido, no es "futuro": `pickup_photo_url` y `proof_photo_url` vienen en ambos lugares — en cada webhook (punto 5) y en `GET /api/external/v1/deliveries/{public_id}` — como enlace firmado temporal, listas para mostrarlas al negocio y al cliente. Tomarlas es opcional para el motorizado (nunca bloquea que la entrega avance), así que pueden llegar `null`.
 3. **"¿Confirman que no existe hoy ningún endpoint de ubicación en tiempo real fuera de `tracking_url`?"** — Confirmado, sigue siendo así: no hay un endpoint de API que devuelva lat/lng en vivo del motorizado para que Piqueos lo consuma directamente. El único lugar con posición en tiempo real es la página pública de `tracking_url` (ahora además muestra la ruta trazada en el mapa y el tiempo estimado de llegada). Para un cliente final, seguir mandándolo a ese enlace es la vía correcta hoy.
 

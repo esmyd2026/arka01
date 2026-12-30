@@ -47,6 +47,21 @@ const CANCELLABLE = ['created', 'searching_courier', 'courier_assigned', 'to_pic
 const cancelling = ref(false);
 const cancelForm = useForm({ reason: '' });
 
+// Cobro contra entrega (pedido explícito del usuario): el negocio confirma
+// que recibió el efectivo del motorizado desde acá mismo — no depende de
+// que el motorizado haya avisado primero (cash_settlement_requested_at
+// puede estar vacío y aun así el negocio confirma directo).
+const settlingCash = ref(false);
+const settleCashForm = useForm({});
+
+async function confirmCashSettlement() {
+    if (! (await confirmDialog('¿Confirmas que ya recibiste el efectivo de esta entrega?'))) return;
+    settlingCash.value = true;
+    settleCashForm.post(route('business.deliveries.confirm-cash-settlement', props.delivery.id), {
+        onFinish: () => (settlingCash.value = false),
+    });
+}
+
 async function submitCancel() {
     if (! (await confirmDialog('¿Cancelar esta entrega?', { danger: true }))) return;
     cancelForm.post(route('business.deliveries.cancel', props.delivery.id), {
@@ -399,9 +414,14 @@ onBeforeUnmount(() => {
                         <p>
                             <span class="text-arka-text-muted">Efectivo entregado por el motorizado:</span>
                             <span :class="delivery.cash_settled_at ? 'text-arka-primary' : 'text-arka-warning'">
-                                {{ delivery.cash_settled_at ? new Date(delivery.cash_settled_at).toLocaleString('es-EC') : 'Pendiente' }}
+                                <template v-if="delivery.cash_settled_at">Confirmado — {{ new Date(delivery.cash_settled_at).toLocaleString('es-EC') }}</template>
+                                <template v-else-if="delivery.cash_settlement_requested_at">El motorizado avisó que ya pagó ({{ new Date(delivery.cash_settlement_requested_at).toLocaleString('es-EC') }}) — falta que lo confirmes</template>
+                                <template v-else>Pendiente</template>
                             </span>
                         </p>
+                        <PrimaryButton v-if="!delivery.cash_settled_at" :disabled="settlingCash" @click="confirmCashSettlement">
+                            Confirmar que recibí el efectivo
+                        </PrimaryButton>
                     </template>
                     <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
                     <div v-if="delivery.courier" class="flex items-center gap-2">

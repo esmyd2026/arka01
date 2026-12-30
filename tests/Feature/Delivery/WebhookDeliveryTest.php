@@ -267,9 +267,12 @@ class WebhookDeliveryTest extends TestCase
     /**
      * Pedido explícito de un integrador externo: "avisarnos por webhook
      * cuando el motorizado confirma que ya entregó el efectivo al
-     * negocio" — evento nuevo, no es ningún status de la entrega.
+     * negocio" — quedó en dos pasos (pedido explícito del usuario: "que
+     * quede pendiente por confirmar"): el aviso del motorizado dispara
+     * 'cash_settlement_requested', la confirmación del negocio dispara
+     * 'cash_settled' — ninguno de los dos es un status de la entrega.
      */
-    public function test_settling_cash_dispatches_its_own_webhook_event(): void
+    public function test_requesting_cash_settlement_dispatches_its_own_webhook_event(): void
     {
         Queue::fake();
 
@@ -283,7 +286,26 @@ class WebhookDeliveryTest extends TestCase
             'cash_to_collect' => 15.0,
         ]);
 
-        app(DeliveryLifecycle::class)->settleCash($delivery, $courier);
+        app(DeliveryLifecycle::class)->requestCashSettlement($delivery, $courier);
+
+        Queue::assertPushed(DispatchWebhookDelivery::class, fn (DispatchWebhookDelivery $job) => $job->endpointId === $endpoint->id && $job->event === 'cash_settlement_requested');
+    }
+
+    public function test_confirming_cash_settlement_dispatches_its_own_webhook_event(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => BusinessWebhookEndpoint::generateSecret()]);
+        $courier = User::factory()->create();
+        $delivery = Delivery::factory()->for($business)->create([
+            'status' => 'picked_up',
+            'courier_user_id' => $courier->id,
+            'order_payment_method' => 'cash',
+            'cash_to_collect' => 15.0,
+        ]);
+
+        app(DeliveryLifecycle::class)->confirmCashSettlement($delivery, $business->user);
 
         Queue::assertPushed(DispatchWebhookDelivery::class, fn (DispatchWebhookDelivery $job) => $job->endpointId === $endpoint->id && $job->event === 'cash_settled');
     }

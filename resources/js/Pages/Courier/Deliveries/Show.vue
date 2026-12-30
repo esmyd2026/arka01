@@ -232,7 +232,10 @@ onBeforeUnmount(() => {
                             Cobrale <strong>{{ formatCurrency(delivery.cash_to_collect, country) }}</strong> en efectivo al cliente.
                         </p>
                         <p v-if="delivery.cash_settled_at" class="text-sm text-arka-primary">
-                            Ya le entregaste ese efectivo al negocio ({{ new Date(delivery.cash_settled_at).toLocaleString('es-EC') }}).
+                            El negocio confirmó que recibió el efectivo ({{ new Date(delivery.cash_settled_at).toLocaleString('es-EC') }}).
+                        </p>
+                        <p v-else-if="delivery.cash_settlement_requested_at" class="text-sm text-arka-warning">
+                            Avisaste al negocio — pendiente de que confirme.
                         </p>
                         <SecondaryButton v-else type="button" :disabled="settlingCash" @click="settleCash">
                             Ya le entregué el efectivo al negocio

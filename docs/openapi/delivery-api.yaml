@@ -464,11 +464,16 @@ components:
         cash_to_collect:
           type: number
           nullable: true
+        cash_settlement_requested_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: "NUEVO: cuándo el motorizado avisó que ya le entregó el efectivo cobrado al negocio — es solo un aviso previo (ver evento de webhook `cash_settlement_requested`), todavía no confirmado por el negocio. Null mientras no haya avisado."
         cash_settled_at:
           type: string
           format: date-time
           nullable: true
-          description: Cuándo el motorizado confirmó que ya le entregó el efectivo cobrado al negocio (acción separada, no es un `status` de la entrega — ver evento de webhook `cash_settled`). Null mientras sigue pendiente.
+          description: "CAMBIO DE SEMÁNTICA: antes se ponía solo con el aviso del motorizado; ahora es la CONFIRMACIÓN del negocio (puede marcarla directo, sin esperar el aviso del motorizado — ver evento de webhook `cash_settled`). Null mientras sigue sin confirmar."
         pickup_photo_url:
           type: string
           format: uri
@@ -656,18 +661,24 @@ x-webhooks:
     `courier_assigned`, `to_pickup`, `arrived_pickup`, `picked_up`,
     `in_transit`, `arrived_destination`, `delivered`, `cancelled`,
     `delivery_failed`. Se dispara uno por cada cambio de estado, en el
-    momento en que ocurre — no hay que pedirlo. Además existe un evento que
-    NO es un status de la entrega: `cash_settled`, que se dispara cuando el
-    motorizado confirma desde su app que ya le entregó al negocio el
-    efectivo cobrado al cliente (ver `cash_to_collect`/`cash_settled_at` en
-    el schema Delivery) — es la respuesta a "¿cómo sabemos que ya nos
-    liquidó?" sin tener que preguntarle. Por defecto el endpoint queda
-    suscrito a todos (ver `events` al crearlo en `/negocio/webhooks` para
-    limitarlo a un subconjunto).
+    momento en que ocurre — no hay que pedirlo. Además existen dos eventos
+    que NO son un status de la entrega, el cobro contra entrega en dos
+    pasos: `cash_settlement_requested` (el motorizado avisa desde su app
+    que ya le entregó al negocio el efectivo cobrado al cliente — un aviso
+    previo, todavía no confirmado) y `cash_settled` (CAMBIO DE SEMÁNTICA:
+    ahora lo dispara el NEGOCIO al confirmar desde su panel web, puede
+    hacerlo directo sin esperar el aviso del motorizado — ver
+    `cash_to_collect`/`cash_settlement_requested_at`/`cash_settled_at` en
+    el schema Delivery). Si su integración ya escuchaba `cash_settled`,
+    le sigue llegando igual (mismo nombre, mismo payload) — solo que ahora
+    es una confirmación real del negocio, no una autodeclaración del
+    motorizado. Por defecto el endpoint queda suscrito a todos (ver
+    `events` al crearlo en `/negocio/webhooks` para limitarlo a un
+    subconjunto).
   request:
     headers:
       X-Webhook-Signature: "sha256=<hmac-sha256 del body crudo con el secret del endpoint>"
-      X-Webhook-Event: "<uno de los valores de DeliveryStatus, o cash_settled>"
+      X-Webhook-Event: "<uno de los valores de DeliveryStatus, o cash_settlement_requested/cash_settled>"
   body:
       event: "delivered"
       delivery:
@@ -677,6 +688,7 @@ x-webhooks:
         recipient_name: "Juan Pérez"
         order_payment_method: "cash"
         cash_to_collect: 18.50
+        cash_settlement_requested_at: null
         cash_settled_at: null
         price_breakdown:
           base_price: 2.16

@@ -112,7 +112,7 @@ function reassignCourier(courier) {
                     <p v-if="delivery.external_order_number"><span class="text-arka-text-muted">N° de pedido:</span> <span class="text-arka-text">{{ delivery.external_order_number }}</span></p>
                     <p v-if="delivery.order_total != null"><span class="text-arka-text-muted">Valor del pedido:</span> <span class="text-arka-text">{{ formatCurrency(delivery.order_total, delivery.country) }}</span></p>
                     <p v-if="delivery.order_payment_method === 'transfer'"><span class="text-arka-text-muted">Pago del pedido:</span> <span class="text-arka-text">Transferencia (ya pagado)</span></p>
-                    <p v-if="delivery.order_payment_method === 'cash'"><span class="text-arka-text-muted">Cobrar en efectivo:</span> <span class="text-arka-text">{{ formatCurrency(delivery.cash_to_collect, delivery.country) }} · {{ delivery.cash_settled_at ? 'ya liquidado' : 'pendiente de liquidar' }}</span></p>
+                    <p v-if="delivery.order_payment_method === 'cash'"><span class="text-arka-text-muted">Cobrar en efectivo:</span> <span class="text-arka-text">{{ formatCurrency(delivery.cash_to_collect, delivery.country) }} · {{ delivery.cash_settled_at ? 'confirmado por el negocio' : (delivery.cash_settlement_requested_at ? 'el motorizado avisó, falta que el negocio confirme' : 'pendiente') }}</span></p>
                 </div>
                 <div class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
                     <p><span class="text-arka-text-muted">Origen:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>

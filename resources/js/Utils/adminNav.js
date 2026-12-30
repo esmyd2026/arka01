@@ -104,6 +104,7 @@ export const ADMIN_NAV_GROUPS = [
             { route: 'admin.delivery-pricing.index', match: 'admin.delivery-pricing.*', label: 'Tarifas de delivery' },
             { route: 'admin.delivery-zones.index', match: 'admin.delivery-zones.*', label: 'Zonas de riesgo' },
             { route: 'admin.delivery-wallets.index', match: 'admin.delivery-wallets.*', label: 'Billeteras de pago' },
+            { route: 'admin.courier-app.index', match: 'admin.courier-app.*', label: 'App de motorizados' },
         ],
     },
     {

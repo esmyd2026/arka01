@@ -321,6 +321,7 @@ function submitFeedback() {
                     <a href="#inicio" class="text-arka-primary">Inicio</a>
                     <a href="#como-funciona" class="transition hover:text-arka-primary">Cómo Funciona</a>
                     <a href="#para-quienes" class="transition hover:text-arka-primary">Para quién es</a>
+                    <Link :href="route('delivery.hub')" class="transition hover:text-arka-primary">Arka01 Delivery</Link>
                     <a href="#contacto" class="transition hover:text-arka-primary">Contacto</a>
                 </nav>
 

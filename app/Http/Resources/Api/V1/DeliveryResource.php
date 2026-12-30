@@ -92,11 +92,25 @@ class DeliveryResource extends JsonResource
             // cobrar nada; 'cash' = cobrar `cash_to_collect` al entregar.
             'order_payment_method' => $this->order_payment_method,
             'cash_to_collect' => $this->cash_to_collect !== null ? (float) $this->cash_to_collect : null,
+            // `cash_settled_at` ya solo lo pone el NEGOCIO al confirmar
+            // (ver DeliveryLifecycle::confirmCashSettlement()) — esto de
+            // acá es el aviso previo del motorizado, pendiente de esa
+            // confirmación (pedido explícito del usuario: "que quede
+            // pendiente por confirmar").
+            'cash_settlement_requested_at' => $this->cash_settlement_requested_at,
             'cash_settled_at' => $this->cash_settled_at,
             // Foto de evidencia — ahora en dos momentos (recogida y
             // entrega, pedido explícito del usuario), nunca la ruta cruda
             // del disco: un link firmado que el motorizado puede abrir
             // directo para confirmar que su propia foto se guardó bien.
+            // Link público de seguimiento en vivo — pedido explícito del
+            // usuario: el motorizado se lo manda al destinatario por
+            // WhatsApp junto con el aviso de "ya voy en camino" (ver
+            // `_ContactRow.onWhatsapp` en delivery_detail_screen.dart), en
+            // vez de un mensaje sin nada para abrir.
+            'tracking_url' => URL::temporarySignedRoute(
+                'public.deliveries.track', now()->addHours(24), ['delivery' => $this->public_id]
+            ),
             'pickup_photo_url' => $this->pickup_photo_path ? URL::temporarySignedRoute(
                 'public.deliveries.photo', now()->addHours(24), ['delivery' => $this->public_id, 'type' => 'pickup']
             ) : null,

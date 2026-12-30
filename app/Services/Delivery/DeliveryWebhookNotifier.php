@@ -68,6 +68,7 @@ class DeliveryWebhookNotifier
                 // entregó ese efectivo al negocio.
                 'order_payment_method' => $delivery->order_payment_method,
                 'cash_to_collect' => $delivery->cash_to_collect !== null ? (float) $delivery->cash_to_collect : null,
+                'cash_settlement_requested_at' => $delivery->cash_settlement_requested_at?->toIso8601String(),
                 'cash_settled_at' => $delivery->cash_settled_at?->toIso8601String(),
                 // Foto de evidencia — pedido del mismo integrador: "si
                 // agregan captura de foto... ¿la expondrían como una URL?".

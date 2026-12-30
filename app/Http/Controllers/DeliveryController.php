@@ -395,6 +395,25 @@ class DeliveryController extends Controller
     }
 
     /**
+     * El negocio confirma que de verdad recibió el efectivo que el
+     * motorizado cobró contra entrega — pedido explícito del usuario: "no
+     * es limitante que el motorizado sea quien solicite... lo puede hacer
+     * de una vez el local y se le actualiza al motorizado". Funciona haya
+     * o no haya avisado antes el motorizado (ver
+     * DeliveryLifecycle::confirmCashSettlement(), que no depende de
+     * `cash_settlement_requested_at`).
+     */
+    public function confirmCashSettlement(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+        abort_unless($delivery->business_id === $business->id, 403);
+
+        $this->lifecycle->confirmCashSettlement($delivery, $request->user());
+
+        return back()->with('status', 'Confirmado — el motorizado ya ve que quedó al día.');
+    }
+
+    /**
      * Devolución (vertical Delivery, Fase 6) — una Delivery nueva con
      * origen/destino invertidos, ver DeliveryLifecycle::createReturn().
      */

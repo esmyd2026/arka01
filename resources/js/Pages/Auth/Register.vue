@@ -561,7 +561,19 @@ const submit = () => {
                  se conserva `users.name` como nombre completo para mantener
                  compatibilidad con todos los perfiles actuales. -->
             <div v-else-if="STEPS[currentStep] === 'name'">
-                <p class="mb-3 text-sm font-medium text-arka-text">¿Cómo se llama?</p>
+                <p class="mb-3 text-sm font-medium text-arka-text">¿Cuál es tu Nombre?</p>
+                <!-- Pedido explícito del usuario: alguien que acaba de elegir
+                     "Cooperativa"/"Negocio" en el paso anterior puede pensar
+                     que acá va el nombre de la organización — este paso es
+                     SIEMPRE la persona dueña de la cuenta; el nombre
+                     comercial se completa después, en su propio perfil (ver
+                     Cooperative/Profile.vue, "Nombre comercial"). -->
+                <p
+                    v-if="selectedCategory === 'cooperativa' || selectedCategory === 'negocio'"
+                    class="-mt-2 mb-3 text-xs text-arka-text-muted"
+                >
+                    No coloques el nombre {{ selectedCategory === 'cooperativa' ? 'de la cooperativa' : 'del negocio' }}, sino tu nombre — eso lo completás después, en su perfil.
+                </p>
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                         <InputLabel for="first_name" value="Nombre" />

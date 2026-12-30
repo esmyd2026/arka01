@@ -177,16 +177,18 @@ class CourierDeliveryController extends Controller
     /**
      * Pedido explícito del usuario (y de un integrador externo, en la
      * misma consulta): "que el motorizado... guarde esa información" de
-     * que ya le pagó al negocio el efectivo cobrado contra entrega — ver
-     * DeliveryLifecycle::settleCash() (dispara el webhook 'cash_settled').
+     * que ya le pagó al negocio el efectivo cobrado contra entrega. Ya no
+     * es la confirmación final — solo un aviso (ver
+     * DeliveryLifecycle::requestCashSettlement()); el negocio es quien
+     * confirma de verdad desde su propio panel.
      */
     public function settleCash(Request $request, Delivery $delivery): RedirectResponse
     {
         $this->assertOwned($request, $delivery);
 
-        $this->lifecycle->settleCash($delivery, $request->user());
+        $this->lifecycle->requestCashSettlement($delivery, $request->user());
 
-        return back()->with('status', 'Marcado como pagado al negocio.');
+        return back()->with('status', 'Avisado al negocio — queda pendiente de que confirme.');
     }
 
     public function reportIncident(Request $request, Delivery $delivery, DeliveryIncidentReporter $reporter): RedirectResponse

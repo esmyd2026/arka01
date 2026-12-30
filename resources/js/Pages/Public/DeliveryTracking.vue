@@ -224,6 +224,25 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
                         </button>
                     </template>
                 </div>
+
+                <!-- Pedido explícito del usuario: "tener en el de seguimiento
+                     un llamado a la acción para ofrecer los servicios de
+                     Arka01... que generen curiosidad de qué es Arka01" —
+                     quien ve esta pantalla es el cliente del NEGOCIO, no
+                     necesariamente alguien que ya conoce Arka01. El logo de
+                     arriba ya es un gesto de marca pasivo; esto es la
+                     invitación activa a mirar más. Enlaza a "/" (Welcome.vue),
+                     la landing pública — no hace falta sesión para abrirla. -->
+                <a
+                    href="/"
+                    target="_blank"
+                    rel="noopener"
+                    class="block p-4 rounded-arka bg-gradient-to-br from-arka-primary/15 to-arka-primary/5 border border-arka-primary/30 text-center transition-colors hover:border-arka-primary/60"
+                >
+                    <p class="text-sm font-medium text-arka-text">¿Sabías que esta entrega viajó con Arka01? 🛵</p>
+                    <p class="mt-1 text-xs text-arka-text-muted">La plataforma de reparto que está detrás de este pedido — conocé cómo funciona</p>
+                    <p class="mt-2 text-sm font-semibold text-arka-primary">Quiero saber más &rarr;</p>
+                </a>
             </div>
         </div>
     </div>

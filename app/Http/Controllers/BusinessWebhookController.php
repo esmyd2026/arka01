@@ -23,11 +23,13 @@ class BusinessWebhookController extends Controller
         'created', 'searching_courier', 'courier_assigned', 'to_pickup',
         'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination',
         'delivered', 'cancelled', 'delivery_failed',
-        // No es un estado de la entrega — es el aviso aparte de que el
-        // motorizado ya le entregó al negocio el efectivo cobrado al
-        // cliente (pedido explícito de un integrador externo: "avisarnos
-        // por webhook cuando el motorizado confirma que ya entregó el
-        // efectivo al negocio").
+        // No son estados de la entrega — son los dos pasos del cobro
+        // contra entrega: 'cash_settlement_requested' es el AVISO del
+        // motorizado ("ya te pagué"), 'cash_settled' es la CONFIRMACIÓN
+        // real del negocio (pedido explícito del usuario: "no es
+        // limitante que el motorizado sea quien solicite... lo puede
+        // hacer de una vez el local" — ver DeliveryLifecycle).
+        'cash_settlement_requested',
         'cash_settled',
     ];
 

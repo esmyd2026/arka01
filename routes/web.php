@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\ClientController as AdminClientController;
 use App\Http\Controllers\Admin\CooperativeController as AdminCooperativeController;
 use App\Http\Controllers\Admin\CountriesController;
 use App\Http\Controllers\Admin\CouponController as AdminCouponController;
+use App\Http\Controllers\Admin\CourierAppReleaseController;
 use App\Http\Controllers\Admin\CourierController as AdminCourierController;
 use App\Http\Controllers\Admin\DeliveryController as AdminDeliveryController;
 use App\Http\Controllers\Admin\DeliveryWalletController as AdminDeliveryWalletController;
@@ -97,6 +98,8 @@ use App\Http\Controllers\MyPlanController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PlatformFeedbackController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\CourierAppDownloadController;
+use App\Http\Controllers\DeliveryHubController;
 use App\Http\Controllers\PublicDeliveryTrackingController;
 use App\Http\Controllers\PublicProfileController;
 use App\Http\Controllers\PublicRideTrackingController;
@@ -213,6 +216,20 @@ Route::get('/privacidad', function () {
         'updatedAt' => '2026-08-09',
     ]);
 })->name('legal.privacy');
+
+// Arka01 Delivery (pedido explícito del usuario): sección pública propia
+// para los dos públicos de esta vertical — negocios que quieren integrar
+// su sistema con la API, y motorizados que buscan la app para descargar.
+// Sin sesión, como el resto de las páginas públicas de arriba.
+Route::get('/delivery', [DeliveryHubController::class, 'index'])->name('delivery.hub');
+Route::get('/delivery/api', [DeliveryHubController::class, 'apiDocs'])->name('delivery.api-docs');
+
+// Descarga del APK de la app de motorizados — pedido explícito del
+// usuario: "colocar la apk para que la descarguen los motorizados desde
+// la página". Sin firma: es un enlace fijo que se puede compartir (a
+// diferencia del seguimiento, acá no hay un recurso privado que proteger.
+Route::get('/motorizados/descargar', [CourierAppDownloadController::class, 'current'])->name('courier-app.download');
+Route::get('/motorizados/descargar/{release}', [CourierAppDownloadController::class, 'show'])->name('courier-app.download.specific');
 
 // Enlace compartible por WhatsApp u otra red. El código es aleatorio y
 // revocable; no revela el ID del canal ni de quien lo creó.
@@ -345,6 +362,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/negocio/entregas/{delivery}/foto-evidencia', [DeliveryController::class, 'proofPhoto'])->name('business.deliveries.proof-photo');
             Route::get('/negocio/entregas/{delivery}/foto-recogida', [DeliveryController::class, 'pickupPhoto'])->name('business.deliveries.pickup-photo');
             Route::post('/negocio/entregas/{delivery}/devolucion', [DeliveryController::class, 'requestReturn'])->name('business.deliveries.request-return');
+            Route::post('/negocio/entregas/{delivery}/confirmar-efectivo', [DeliveryController::class, 'confirmCashSettlement'])->name('business.deliveries.confirm-cash-settlement');
 
             // Billetera de pagos Delivery (vertical Delivery) — cuánto le
             // debe el negocio a la plataforma por el pago periódico, ver
@@ -881,6 +899,14 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/cooperativas-delivery/{cooperative}/suspender', [AdminDeliveryCooperativeController::class, 'suspend'])->name('delivery-cooperatives.suspend');
     Route::post('/cooperativas-delivery/{cooperative}/reactivar', [AdminDeliveryCooperativeController::class, 'reactivate'])->name('delivery-cooperatives.reactivate');
     Route::delete('/cooperativas-delivery/{cooperative}', [AdminDeliveryCooperativeController::class, 'destroy'])->name('delivery-cooperatives.destroy');
+
+    // App de motorizados (Flutter) — pedido explícito del usuario: subir el
+    // APK desde acá para que se descargue desde la web, "en una ruta para
+    // cada vez que cambie la versión" (ver CourierAppRelease).
+    Route::get('/app-motorizados', [CourierAppReleaseController::class, 'index'])->name('courier-app.index');
+    Route::post('/app-motorizados', [CourierAppReleaseController::class, 'store'])->name('courier-app.store');
+    Route::post('/app-motorizados/{release}/actual', [CourierAppReleaseController::class, 'makeCurrent'])->name('courier-app.make-current');
+    Route::delete('/app-motorizados/{release}', [CourierAppReleaseController::class, 'destroy'])->name('courier-app.destroy');
     // Perfil completo de un usuario (pedido explícito del usuario): toda la
     // información relevante de un conductor o cliente en una sola pantalla,
     // sin tener que navegar entre suscripciones/verificaciones/flotas.

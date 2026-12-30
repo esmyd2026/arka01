@@ -164,7 +164,7 @@ class CourierDeliveryController extends Controller
     {
         $this->assertOwned($request, $delivery);
 
-        $this->lifecycle->settleCash($delivery, $request->user());
+        $this->lifecycle->requestCashSettlement($delivery, $request->user());
 
         return response()->json(['delivery' => new DeliveryResource($delivery->fresh(['business', 'branch']))]);
     }
