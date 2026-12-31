@@ -55,6 +55,15 @@ class CourierLocationUpdated implements ShouldBroadcastNow
             ->values()
             ->all();
 
+        // Bug real reportado por el usuario ("esto no se refleja activo si
+        // no hasta que recargo la página") — el "Mapa en vivo" de
+        // Admin/Couriers/Index.vue nunca tenía a qué canal suscribirse: este
+        // evento solo avisaba al negocio/cooperativa dueños de ESTE
+        // motorizado puntual, nunca al admin en general. Mismo canal
+        // `admins` que ya usan los avisos de soporte/WhatsApp (ver
+        // routes/channels.php) — cualquier admin conectado lo recibe.
+        $channels[] = new PrivateChannel('admins');
+
         $activeDeliveryId = Delivery::query()
             ->where('courier_user_id', $courierId)
             ->whereNotIn('status', ['delivered', 'cancelled', 'delivery_failed'])

@@ -91,7 +91,15 @@ class MobileAuthTest extends TestCase
         $this->assertStringContainsString('bloqueada', $response->json('message'));
     }
 
-    public function test_login_is_blocked_while_a_web_session_is_active_on_another_device(): void
+    /**
+     * Bug real reportado por el usuario: "la limitante está bien cuando sea
+     * de la misma plataforma, pero no de dos plataformas diferentes" — una
+     * sesión web (ej. el negocio viendo /negocio/entregas en el navegador)
+     * no tiene nada que ver con que el mismo usuario entre a una app móvil
+     * (ej. "Arka01 Motorizados"), así que ya no compiten entre sí (ver
+     * EnforceSingleActiveSession::currentAppKey()).
+     */
+    public function test_mobile_login_is_not_blocked_by_an_active_web_session(): void
     {
         $user = User::factory()->create();
 
@@ -106,8 +114,31 @@ class MobileAuthTest extends TestCase
 
         $response = $this->postJson('/api/v1/auth/login', $this->loginPayload($user));
 
-        $response->assertUnprocessable();
-        $this->assertStringContainsString('sesión activa en otro dispositivo', $response->json('message'));
+        $response->assertOk();
+    }
+
+    /**
+     * Mismo bug — dos apps móviles distintas (identificadas por
+     * `device_name`, ver MobileTokenIssuer::issue()) tampoco deben competir
+     * entre sí: un token de "Arka01 Motorizados" no debe bloquear un login
+     * desde "Arka01 Conductor" para la misma cuenta.
+     */
+    public function test_a_different_mobile_app_is_not_blocked_by_another_apps_active_token(): void
+    {
+        $user = User::factory()->create();
+
+        $this->postJson('/api/v1/auth/login', $this->loginPayload($user, [
+            'device_id' => 'telefono-delivery',
+            'device_name' => 'Arka01 Motorizados',
+        ]))->assertOk();
+
+        $response = $this->postJson('/api/v1/auth/login', $this->loginPayload($user, [
+            'device_id' => 'telefono-conductor',
+            'device_name' => 'Arka01 Conductor',
+        ]));
+
+        $response->assertOk();
+        $this->assertSame(2, DB::table('personal_access_tokens')->where('tokenable_id', $user->id)->count());
     }
 
     public function test_a_second_device_is_blocked_while_a_mobile_token_is_active(): void

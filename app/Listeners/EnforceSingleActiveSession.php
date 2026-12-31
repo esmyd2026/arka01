@@ -48,9 +48,22 @@ use Illuminate\Support\Str;
  * misma regla cubre los tokens de Sanctum que emite el login móvil
  * (Api\V1\AuthController) — "otra sesión activa" es una fila en `sessions`
  * O un token vigente en `personal_access_tokens`, lo primero que aparezca.
- * Así una cuenta no puede tener a la vez una sesión web y un token móvil (o
- * dos tokens móviles) desde dispositivos distintos, sin tener que duplicar
- * esta lógica en dos sitios.
+ *
+ * Bug real reportado por el usuario: "la limitante está bien cuando sea de
+ * la misma plataforma, pero no de dos plataformas diferentes" — una misma
+ * cuenta puede ser motorizado (app Flutter "Arka01 Motorizados") Y conductor
+ * de Carreras (app Capacitor "Arka01 Conductor") a la vez, o estar en la web
+ * de negocio en una pestaña y en cualquiera de las apps en el teléfono. Antes
+ * "otra sesión activa" se medía contra CUALQUIER fila de `sessions` o
+ * CUALQUIER token de `personal_access_tokens` de este usuario, sin importar
+ * de qué app venía cada uno — entrar a una app bloqueaba con solo tener la
+ * OTRA app abierta. Ahora cada canal compite solo contra sí mismo: una
+ * sesión web (cookie) nunca compite con un token móvil, y un token móvil
+ * de una app nunca compite con el de otra — cada app queda identificada por
+ * el mismo `device_name` (o `platform` si no mandó uno) con el que
+ * MobileTokenIssuer::issue() ya nombra el token. Dentro de la MISMA app, la
+ * regla de siempre sigue aplicando tal cual: dos dispositivos distintos
+ * corriendo la MISMA app sí compiten entre sí.
  */
 class EnforceSingleActiveSession
 {
@@ -65,8 +78,17 @@ class EnforceSingleActiveSession
         $userId = $event->user->getAuthIdentifier();
         $activeSince = now()->subMinutes(self::CONCURRENT_WINDOW_MINUTES)->getTimestamp();
 
-        $competing = $this->findCompetingSession($userId, $activeSince)
-            ?? $this->findCompetingToken($userId, $activeSince);
+        // Bug real reportado por el usuario: ver el comentario de clase de
+        // arriba. `$appKey` identifica el canal/app de ESTE login puntual —
+        // `null` para web (sin device_id, va contra `sessions`), o el mismo
+        // nombre con el que MobileTokenIssuer::issue() va a nombrar el token
+        // nuevo para una app móvil (va contra `personal_access_tokens`,
+        // filtrado a esa app). Nunca se mezclan los dos mundos.
+        $appKey = $this->currentAppKey();
+
+        $competing = $appKey === null
+            ? $this->findCompetingSession($userId, $activeSince)
+            : $this->findCompetingToken($userId, $activeSince, $appKey);
 
         if (! $competing) {
             session(['device_id' => $deviceId]);
@@ -145,6 +167,30 @@ class EnforceSingleActiveSession
     }
 
     /**
+     * `null` si este login es por web (sin device_id — va contra `sessions`).
+     * Si es móvil, el mismo nombre con el que MobileTokenIssuer::issue() va a
+     * nombrar el token nuevo (`device_name`, o `platform` si la app no mandó
+     * uno) — así "otra sesión activa" se mide solo contra tokens de esa MISMA
+     * app, nunca contra los de otra ni contra una sesión web.
+     */
+    private function currentAppKey(): ?string
+    {
+        $deviceId = request()?->input('device_id');
+        if (! is_string($deviceId) || $deviceId === '') {
+            return null;
+        }
+
+        $deviceName = request()?->input('device_name');
+        if (is_string($deviceName) && $deviceName !== '') {
+            return $deviceName;
+        }
+
+        $platform = request()?->input('platform');
+
+        return (is_string($platform) && $platform !== '') ? $platform : 'mobile';
+    }
+
+    /**
      * Otra sesión web activa para este usuario, si hay. Devuelve la forma
      * común que también usa findCompetingToken(), para que handle() no tenga
      * que saber de cuál de las dos fuentes salió.
@@ -175,13 +221,21 @@ class EnforceSingleActiveSession
      * por el login móvil (Api\V1\AuthController) — ver la migración que le
      * agrega device_id a personal_access_tokens.
      *
+     * $appKey (ver currentAppKey()): solo compite un token de la MISMA app —
+     * el `name` con el que quedó creado (MobileTokenIssuer::issue()). Antes
+     * no se filtraba acá, así que CUALQUIER token móvil de la cuenta
+     * bloqueaba el login, aunque fuera de una app totalmente distinta (bug
+     * real reportado: "Arka01 Motorizados" y la app de conductores se
+     * bloqueaban entre sí).
+     *
      * @return array{type: string, id: int|string, device_id: ?string}|null
      */
-    private function findCompetingToken(int|string $userId, int $activeSince): ?array
+    private function findCompetingToken(int|string $userId, int $activeSince, string $appKey): ?array
     {
         $token = DB::table('personal_access_tokens')
             ->where('tokenable_type', User::class)
             ->where('tokenable_id', $userId)
+            ->where('name', $appKey)
             ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
             ->where(function ($query) use ($activeSince) {
                 $query->where('last_used_at', '>=', date('Y-m-d H:i:s', $activeSince))

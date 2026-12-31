@@ -183,8 +183,13 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['code' => 'Esta cuenta está bloqueada por seguridad.']);
         }
 
-        // El listener de sesión única lee device_id del request de login.
-        $request->merge(['device_id' => $mobile['device_id']]);
+        // El listener de sesión única lee device_id (y device_name, para
+        // saber de qué app es — ver EnforceSingleActiveSession::currentAppKey())
+        // del request de login.
+        $request->merge([
+            'device_id' => $mobile['device_id'],
+            'device_name' => $mobile['device_name'] ?? null,
+        ]);
 
         try {
             Auth::login($user);

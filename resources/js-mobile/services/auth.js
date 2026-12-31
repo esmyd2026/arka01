@@ -6,6 +6,15 @@ const TOKEN_KEY = 'arka01_token';
 const USER_KEY = 'arka01_user';
 const DEVICE_ID_KEY = 'arka01_device_id';
 
+// Pedido explícito del usuario: "la limitante está bien cuando sea de la
+// misma plataforma, pero no de dos plataformas diferentes" — este nombre es
+// lo que distingue esta app de cualquier otra (ej. la app Flutter de
+// motorizados, "Arka01 Motorizados") para la regla de sesión única del
+// backend (ver MobileTokenIssuer::issue() y
+// EnforceSingleActiveSession::currentAppKey()): entrar acá nunca debe cerrar
+// ni bloquear una sesión de otra app distinta de la misma cuenta.
+export const DEVICE_NAME = 'Arka01 Conductor';
+
 // El token es lo único sensible acá (roadmap Hito 4: "guardar tokens solo
 // en almacenamiento seguro del dispositivo") — va en SecureStorage
 // (Keychain en iOS / Keystore en Android, cifrado). El device_id y los
@@ -64,6 +73,7 @@ export async function login(loginField, password) {
             login: loginField,
             password,
             device_id: deviceId,
+            device_name: DEVICE_NAME,
             platform: 'android',
         }),
     });
@@ -85,7 +95,7 @@ export async function register(fields) {
     const response = await fetch(`${API_BASE_URL}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ ...fields, device_id: deviceId, platform: 'android' }),
+        body: JSON.stringify({ ...fields, device_id: deviceId, device_name: DEVICE_NAME, platform: 'android' }),
     });
 
     const data = await response.json();
@@ -246,7 +256,7 @@ export async function loginWithCode(login, code) {
         response = await fetch(`${API_BASE_URL}/api/v1/auth/phone/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ login, code, device_id: deviceId, platform: 'android' }),
+            body: JSON.stringify({ login, code, device_id: deviceId, device_name: DEVICE_NAME, platform: 'android' }),
         });
     } catch {
         throw new Error('No se pudo conectar con el servidor.');

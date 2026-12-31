@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import { exchangeGoogleCode, getDeviceId } from './auth';
+import { DEVICE_NAME, exchangeGoogleCode, getDeviceId } from './auth';
 import { API_BASE_URL } from '../apiBase';
 import { notify } from './feedback';
 
@@ -74,6 +74,7 @@ export async function startGoogleSignIn(accountType = null) {
             mobile: '1',
             platform: 'android',
             device_id: await getDeviceId(),
+            device_name: DEVICE_NAME,
         });
         if (accountType) params.set('account_type', accountType);
 

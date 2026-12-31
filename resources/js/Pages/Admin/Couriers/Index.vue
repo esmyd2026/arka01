@@ -8,7 +8,8 @@ import InputError from '@/Components/InputError.vue';
 import Modal from '@/Components/Modal.vue';
 import FleetMap from '@/Components/FleetMap.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { confirmDialog } from '@/Utils/confirmDialog';
 
 const props = defineProps({
     pending: { type: Array, required: true },
@@ -35,11 +36,48 @@ function reactivate(profile) {
     router.post(route('admin.couriers.reactivate', profile.id), {}, { preserveScroll: true });
 }
 
+// Pedido explícito del usuario: "colócame en el admin poder cerrar las
+// sesiones de los conductores, así también con los de delivery" — mismo
+// botón/acción que ya existe para cliente/conductor en Admin/UserProfile.vue
+// (admin.users.revoke-sessions ya sirve para cualquier User, acá solo
+// faltaba poder llegar a él sin salir de esta pantalla). Resuelve "ya tiene
+// una sesión activa en otro dispositivo" sin esperar la ventana de 15
+// minutos — ver App\Services\Auth\SessionRevoker.
+const revokingSessionsFor = ref(null);
+async function revokeSessions(profile) {
+    if (!profile.user) return;
+    if (!(await confirmDialog(`¿Cerrar todas las sesiones activas de ${profile.user.name}? Va a tener que volver a iniciar sesión en cualquier dispositivo o app.`))) return;
+
+    revokingSessionsFor.value = profile.id;
+    router.post(route('admin.users.revoke-sessions', profile.user.id), {}, {
+        preserveScroll: true,
+        onFinish: () => (revokingSessionsFor.value = null),
+    });
+}
+
 // Mapa en vivo (pedido explícito del usuario, fase 3: "quiero ver dónde
 // están sus motorizados... y tiene algunos colores") — mismo criterio de
 // color que CooperativeDashboardController: celeste en entrega, verde
 // disponible, gris inactivo.
 const statusCount = (status) => props.mapMarkers.filter((marker) => marker.operational_status === status).length;
+
+// Bug real reportado por el usuario: "esto no se refleja activo si no hasta
+// que recargo la página" — antes nada avisaba a esta pantalla cuando un
+// motorizado se conectaba/desconectaba o movía, así que el mapa y la
+// "Confianza"/estado de cada fila quedaban desactualizados hasta el próximo
+// F5. Mismo canal `admins` que ya usan los avisos de soporte/WhatsApp (ver
+// AuthenticatedLayout.vue) — CourierLocationUpdated ahora también avisa ahí
+// (antes solo al negocio/cooperativa dueños de ese motorizado puntual).
+// Recarga solo `mapMarkers`/`approved` (Inertia partial reload), no toda la
+// página — ni pierde el scroll ni los modales abiertos.
+let adminCourierChannel = null;
+onMounted(() => {
+    adminCourierChannel = window.Echo.private('admins');
+    adminCourierChannel.listen('.courier.location.updated', () => {
+        router.reload({ only: ['mapMarkers', 'approved'], preserveScroll: true });
+    });
+});
+onBeforeUnmount(() => window.Echo.leave('admins'));
 
 // Gestión de flota/cooperativa (pedido explícito del usuario: "quitar un
 // motorizado y agregarlo a una cooperativa o a un negocio") — se carga bajo
@@ -190,6 +228,9 @@ function destroyCourier() {
                     </div>
                     <div class="flex items-center gap-2">
                         <SecondaryButton @click="openManage(profile)">Flota y cooperativa</SecondaryButton>
+                        <SecondaryButton :disabled="revokingSessionsFor === profile.id" @click="revokeSessions(profile)">
+                            {{ revokingSessionsFor === profile.id ? 'Cerrando…' : 'Cerrar sesiones' }}
+                        </SecondaryButton>
                         <DangerButton v-if="!profile.suspended_at" @click="suspend(profile)">Suspender</DangerButton>
                         <PrimaryButton v-else @click="reactivate(profile)">Reactivar</PrimaryButton>
                         <SecondaryButton @click="openDelete(profile)">Eliminar</SecondaryButton>

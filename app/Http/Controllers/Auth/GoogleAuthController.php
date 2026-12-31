@@ -45,6 +45,14 @@ class GoogleAuthController extends Controller
 
         $mobile = $request->validate([
             'device_id' => ['required', 'string', 'max:255'],
+            // Pedido explícito del usuario: "la limitante está bien cuando
+            // sea de la misma plataforma, pero no de dos plataformas
+            // diferentes" — este nombre es lo que identifica a CUÁL app
+            // pertenece el token (ver MobileTokenIssuer::issue() y
+            // EnforceSingleActiveSession::currentAppKey()), para que entrar
+            // por Google desde una app no compita con otra app distinta de
+            // la misma cuenta.
+            'device_name' => ['nullable', 'string', 'max:255'],
             'platform' => ['required', 'string', 'in:android,ios'],
             'account_type' => ['nullable', 'string', 'in:cliente,conductor,cooperativa'],
         ]);
@@ -195,6 +203,7 @@ class GoogleAuthController extends Controller
             Cache::put('mobile-google-auth:'.$code, [
                 'user_id' => $user->id,
                 'device_id' => $mobile['device_id'],
+                'device_name' => $mobile['device_name'] ?? null,
                 'platform' => $mobile['platform'],
             ], now()->addMinutes(2));
 

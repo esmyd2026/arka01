@@ -128,4 +128,24 @@ class DeliveryBroadcastingTest extends TestCase
             fn (CourierLocationUpdated $event) => $event->courierProfile->user_id === $courier->user_id
         );
     }
+
+    /**
+     * Bug real reportado por el usuario: "esto no se refleja activo si no
+     * hasta que recargo la página" — el "Mapa en vivo" de admin
+     * (Admin/Couriers/Index.vue) no tenía ningún canal al que suscribirse,
+     * porque este evento solo avisaba al negocio/cooperativa dueños de ESE
+     * motorizado puntual. Ahora también avisa al canal `admins` (el mismo
+     * que ya usan soporte/WhatsApp), sin importar de qué flota/cooperativa
+     * sea el motorizado.
+     */
+    public function test_location_update_broadcasts_to_the_admins_channel(): void
+    {
+        $courier = CourierProfile::factory()->create();
+
+        $event = new CourierLocationUpdated($courier);
+
+        $channelNames = collect($event->broadcastOn())->map->name;
+
+        $this->assertContains('private-admins', $channelNames);
+    }
 }
