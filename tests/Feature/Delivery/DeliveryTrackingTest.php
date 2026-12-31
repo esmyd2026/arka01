@@ -124,6 +124,103 @@ class DeliveryTrackingTest extends TestCase
         $this->assertNotNull($response->json('courier_lat'));
     }
 
+    /**
+     * Pedido explícito del usuario (caso real: el cliente ve al motorizado
+     * alejarse hacia otro lado y piensa en cancelar) — un motorizado puede
+     * llevar varias entregas a la vez. La que de verdad es la próxima
+     * parada no debe mostrar ningún aviso; la que está más atrás en la
+     * cola sí, y además no debe traer una ruta trazada (sería un camino
+     * que el motorizado todavía no va a tomar).
+     */
+    public function test_the_public_payload_warns_when_another_delivery_is_ahead_in_the_couriers_run(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $courier->forceFill(['current_lat' => -0.10, 'current_lng' => -78.40])->save();
+
+        // Entrega A: origen muy cerca del motorizado — queda como su próxima parada.
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.101, 'origin_lng' => -78.401,
+            'destination_lat' => -0.30, 'destination_lng' => -78.60,
+            'recipient_name' => 'Cliente A',
+        ]);
+        $deliveryA = Delivery::query()->where('business_id', $business->id)->latest('id')->first();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $deliveryA));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$deliveryA, 'to_pickup']));
+
+        // Entrega B: origen bastante más lejos — queda en segundo lugar.
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), [
+            'origin_lat' => -0.50, 'origin_lng' => -78.90,
+            'destination_lat' => -0.60, 'destination_lng' => -79.00,
+            'recipient_name' => 'Cliente B',
+        ]);
+        $deliveryB = Delivery::query()->where('business_id', $business->id)->latest('id')->first();
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $deliveryB));
+        $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$deliveryB, 'to_pickup']));
+
+        $statusUrlA = URL::temporarySignedRoute('public.deliveries.track.status', now()->addHours(24), ['delivery' => $deliveryA->public_id]);
+        $statusUrlB = URL::temporarySignedRoute('public.deliveries.track.status', now()->addHours(24), ['delivery' => $deliveryB->public_id]);
+
+        $responseA = $this->getJson($statusUrlA)->assertOk();
+        $this->assertSame(0, $responseA->json('deliveries_ahead'));
+
+        $responseB = $this->getJson($statusUrlB)->assertOk();
+        $this->assertSame(1, $responseB->json('deliveries_ahead'));
+        $this->assertNull($responseB->json('route'));
+    }
+
+    /**
+     * Pedido explícito del usuario: botones de propina ($0.50 a $3) en el
+     * seguimiento público — va directo al motorizado en efectivo, nunca
+     * requiere cuenta. Tocar el mismo monto otra vez la quita.
+     */
+    public function test_a_tip_can_be_set_and_toggled_off_from_the_public_tracking_page(): void
+    {
+        $business = $this->approvedBusiness();
+        $delivery = $this->createDelivery($business);
+        $tipUrl = URL::temporarySignedRoute('public.deliveries.tip', now()->addHours(24), ['delivery' => $delivery->public_id]);
+
+        $this->postJson($tipUrl, ['amount' => 1.5])
+            ->assertOk()
+            ->assertJson(['tip_amount' => 1.5]);
+        $this->assertSame('1.50', $delivery->fresh()->tip_amount);
+
+        // Tocar el mismo monto otra vez la quita.
+        $this->postJson($tipUrl, ['amount' => 1.5])
+            ->assertOk()
+            ->assertJson(['tip_amount' => null]);
+        $this->assertNull($delivery->fresh()->tip_amount);
+    }
+
+    public function test_a_tip_must_be_one_of_the_preset_amounts(): void
+    {
+        $business = $this->approvedBusiness();
+        $delivery = $this->createDelivery($business);
+        $tipUrl = URL::temporarySignedRoute('public.deliveries.tip', now()->addHours(24), ['delivery' => $delivery->public_id]);
+
+        $this->postJson($tipUrl, ['amount' => 1.37])->assertJsonValidationErrors('amount');
+    }
+
+    public function test_a_tip_cannot_be_set_on_a_delivered_delivery(): void
+    {
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetOf($business);
+        $delivery = $this->createDelivery($business);
+        $this->actingAs($courier->user)->post(route('courier.deliveries.claim', $delivery));
+        foreach (['to_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination', 'delivered'] as $step) {
+            $payload = match ($step) {
+                'picked_up' => ['code' => $delivery->pickup_code],
+                'delivered' => ['code' => $delivery->delivery_code],
+                default => [],
+            };
+            $this->actingAs($courier->user)->post(route('courier.deliveries.advance', [$delivery, $step]), $payload);
+        }
+
+        $tipUrl = URL::temporarySignedRoute('public.deliveries.tip', now()->addHours(24), ['delivery' => $delivery->public_id]);
+
+        $this->postJson($tipUrl, ['amount' => 1])->assertJsonValidationErrors('tip_amount');
+    }
+
     public function test_the_public_payload_never_exposes_price(): void
     {
         $business = $this->approvedBusiness();

@@ -482,6 +482,15 @@ components:
         cash_to_collect:
           type: number
           nullable: true
+        tip_amount:
+          type: number
+          nullable: true
+          description: >
+            v1.2 — propina que el destinatario eligió desde el seguimiento
+            público (botones de $0.50 a $3), en efectivo, directo para el
+            motorizado — no es parte de `cash_to_collect` ni de ningún
+            cobro del negocio, es de solo lectura (no se puede fijar desde
+            esta API). Null mientras no haya elegido ninguna.
         cash_settlement_requested_at:
           type: string
           format: date-time

@@ -68,6 +68,10 @@ class DeliveryWebhookNotifier
                 // entregó ese efectivo al negocio.
                 'order_payment_method' => $delivery->order_payment_method,
                 'cash_to_collect' => $delivery->cash_to_collect !== null ? (float) $delivery->cash_to_collect : null,
+                // Propina que el destinatario eligió desde el seguimiento
+                // público (pedido explícito del usuario) — en efectivo,
+                // directo para el motorizado, nunca parte de `cash_to_collect`.
+                'tip_amount' => $delivery->tip_amount !== null ? (float) $delivery->tip_amount : null,
                 'cash_settlement_requested_at' => $delivery->cash_settlement_requested_at?->toIso8601String(),
                 'cash_settled_at' => $delivery->cash_settled_at?->toIso8601String(),
                 // Foto de evidencia — pedido del mismo integrador: "si

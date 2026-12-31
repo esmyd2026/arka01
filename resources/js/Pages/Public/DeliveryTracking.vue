@@ -12,6 +12,7 @@ const props = defineProps({
     delivery: { type: Object, required: true },
     statusUrl: { type: String, required: true },
     rateUrl: { type: String, required: true },
+    tipUrl: { type: String, required: true },
 });
 
 const current = ref(props.delivery);
@@ -102,6 +103,31 @@ async function submitRating() {
         ratingError.value = error.response?.data?.errors?.rating?.[0] ?? 'No se pudo enviar la calificación.';
     } finally {
         submittingRating.value = false;
+    }
+}
+
+// Propina al motorizado (pedido explícito del usuario: botones de
+// $0.50/$1/$1.50/$2/$3) — va directo a él, en efectivo junto con el
+// pedido; tocar el mismo monto otra vez la quita (ver
+// PublicDeliveryTrackingController::tip()).
+const TIP_AMOUNTS = [0.5, 1, 1.5, 2, 3];
+const tipping = ref(false);
+const tipError = ref('');
+
+function formatTipAmount(amount) {
+    return amount % 1 === 0 ? `$${amount}` : `$${amount.toFixed(2)}`;
+}
+
+async function toggleTip(amount) {
+    tipping.value = true;
+    tipError.value = '';
+    try {
+        const { data } = await axios.post(props.tipUrl, { amount });
+        current.value = { ...current.value, tip_amount: data.tip_amount };
+    } catch (error) {
+        tipError.value = error.response?.data?.errors?.amount?.[0] ?? 'No se pudo guardar la propina.';
+    } finally {
+        tipping.value = false;
     }
 }
 
@@ -206,6 +232,21 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
                     </span>
                 </button>
 
+                <!-- Pedido explícito del usuario (caso real: el cliente ve
+                     al motorizado alejarse hacia otro lado y piensa en
+                     cancelar): un motorizado puede llevar varias entregas a
+                     la vez — acá se avisa con todas las letras que hay otra
+                     por delante, sin decir cuál ni hacia dónde (sería
+                     filtrar la dirección de otro cliente). -->
+                <div v-if="current.deliveries_ahead > 0" class="mx-4 mb-3 flex items-start gap-2 rounded-xl border border-arka-warning/30 bg-arka-warning/10 px-3 py-2.5">
+                    <span class="mt-0.5 text-base">🛵</span>
+                    <p class="text-xs text-arka-text">
+                        Tu motorizado está completando
+                        {{ current.deliveries_ahead === 1 ? 'otra entrega' : `${current.deliveries_ahead} entregas más` }}
+                        antes de la tuya. En cuanto termine, viene directo hacia acá.
+                    </p>
+                </div>
+
                 <!-- Resumen visible incluso con la lámina minimizada: el
                      cliente debe conocer el estado, el ETA y el código sin
                      perder la vista completa del recorrido. -->
@@ -213,7 +254,8 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
                     <div class="rounded-xl border border-arka-border bg-arka-base/70 px-3 py-2.5">
                         <p class="text-[10px] font-semibold uppercase tracking-wide text-arka-text-muted">Tiempo estimado</p>
                         <p class="mt-0.5 text-sm font-extrabold text-arka-text">
-                            {{ etaMinutes !== null ? `~${etaMinutes} min` : 'Calculando' }}
+                            <template v-if="current.deliveries_ahead > 0">Por confirmar</template>
+                            <template v-else>{{ etaMinutes !== null ? `~${etaMinutes} min` : 'Calculando' }}</template>
                         </p>
                     </div>
                     <div class="rounded-xl border border-arka-border bg-arka-base/70 px-3 py-2.5">
@@ -265,6 +307,34 @@ const riskZones = computed(() => current.value.risk_zones ?? []);
                 </p>
 
                 <DeliveryPriceBreakdown v-if="current.price_breakdown" :breakdown="current.price_breakdown" :country="current.country" />
+
+                <!-- Propina al motorizado (pedido explícito del usuario) —
+                     visible mientras la entrega siga activa; una vez
+                     entregada ya no hay a quién dársela en efectivo, ahí
+                     toma la posta la calificación de abajo. -->
+                <div v-if="current.can_tip" class="p-4 bg-arka-base rounded-arka">
+                    <p class="text-sm font-medium text-arka-text">¿Quieres dejarle propina a tu motorizado?</p>
+                    <p class="mt-1 text-xs text-arka-text-muted">Se la entregas en efectivo junto con tu pedido.</p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <button
+                            v-for="amount in TIP_AMOUNTS"
+                            :key="amount"
+                            type="button"
+                            :disabled="tipping"
+                            class="rounded-full border px-4 py-1.5 text-sm font-semibold transition disabled:opacity-60"
+                            :class="current.tip_amount === amount
+                                ? 'border-arka-primary bg-arka-primary text-white'
+                                : 'border-arka-border bg-arka-card text-arka-text hover:border-arka-primary/50'"
+                            @click="toggleTip(amount)"
+                        >
+                            {{ formatTipAmount(amount) }}
+                        </button>
+                    </div>
+                    <p v-if="current.tip_amount" class="mt-2 text-xs text-arka-primary">
+                        Vas a darle {{ formatTipAmount(current.tip_amount) }} de propina — tócala de nuevo para quitarla.
+                    </p>
+                    <p v-if="tipError" class="mt-1 text-xs text-arka-danger">{{ tipError }}</p>
+                </div>
 
                 <!-- Calificación automática del motorizado — solo cuando ya se
                      entregó y todavía no se calificó (vertical Delivery). -->

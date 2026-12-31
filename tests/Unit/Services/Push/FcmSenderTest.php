@@ -123,6 +123,42 @@ class FcmSenderTest extends TestCase
         });
     }
 
+    /**
+     * Pedido explícito del usuario: "no debería dejar de sonar hasta que
+     * acepten el pedido", incluso con la app cerrada o el teléfono
+     * bloqueado — Android solo invoca el background handler de Flutter de
+     * forma confiable cuando el mensaje NO trae la clave "notification".
+     * $title/$body tienen que viajar igual, pero adentro de "data".
+     */
+    public function test_data_only_messages_never_carry_a_notification_key(): void
+    {
+        $path = $this->fakeCredentialsFile();
+        config(['fcm.project_id' => 'arka01-test', 'fcm.credentials_path' => $path]);
+
+        Http::fake([
+            'oauth2.googleapis.com/*' => Http::response(['access_token' => 'fake-access-token'], 200),
+            'fcm.googleapis.com/*' => Http::response(['name' => 'ok'], 200),
+        ]);
+
+        $sent = (new FcmSender)->send(
+            'device-token-123',
+            'Nueva entrega para recoger',
+            'Un negocio te ofrece una entrega.',
+            ['category' => 'incoming_delivery', 'delivery_id' => '9'],
+            dataOnly: true,
+        );
+
+        $this->assertTrue($sent);
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'fcm.googleapis.com')
+                && ! array_key_exists('notification', $request['message'])
+                && $request['message']['data']['title'] === 'Nueva entrega para recoger'
+                && $request['message']['data']['body'] === 'Un negocio te ofrece una entrega.'
+                && $request['message']['data']['category'] === 'incoming_delivery';
+        });
+    }
+
     public function test_send_returns_false_when_fcm_rejects_the_message(): void
     {
         $path = $this->fakeCredentialsFile();

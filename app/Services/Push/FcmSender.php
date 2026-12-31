@@ -44,8 +44,20 @@ class FcmSender
      * @param  array<string, string>  $data  Solo strings — mismo requisito
      *                                       que impone la API de FCM para
      *                                       el payload "data".
+     * @param  bool  $dataOnly  Pedido explícito del usuario: "no debería
+     *                          dejar de sonar hasta que acepten el pedido",
+     *                          incluso con la app cerrada o el teléfono
+     *                          bloqueado. Android solo invoca el background
+     *                          handler de Flutter (necesario para armar una
+     *                          notificación con `fullScreenIntent`, timbre
+     *                          en bucle real) cuando el mensaje NO trae la
+     *                          clave "notification" — con ella, es Android
+     *                          quien la pinta directo sin pasar por Dart
+     *                          para nada. $title/$body viajan igual, pero
+     *                          DENTRO de "data" (ver push_notifications.dart,
+     *                          firebaseMessagingBackgroundHandler()).
      */
-    public function send(string $deviceToken, string $title, string $body, array $data = []): bool
+    public function send(string $deviceToken, string $title, string $body, array $data = [], bool $dataOnly = false): bool
     {
         if (! $this->isConfigured()) {
             return false;
@@ -57,39 +69,40 @@ class FcmSender
             return false;
         }
 
+        $message = [
+            'token' => $deviceToken,
+            'data' => $dataOnly ? [...$data, 'title' => $title, 'body' => $body] : $data,
+            // Prioridad alta (pedido implícito del usuario: "el timbre de
+            // una carrera nueva" tiene que despertar el teléfono, no
+            // esperar el próximo barrido de batería de Android/iOS).
+            //
+            // 'channel_id' es imprescindible: con la app en segundo plano o
+            // cerrada, es Android (no Flutter) quien pinta esta
+            // notificación directo desde este payload — sin indicarle el
+            // canal, cae en uno genérico sin sonido ni vibración, aunque la
+            // app haya creado 'arka01_default' con todo eso (ver
+            // PushNotificationService en el proyecto Flutter); ese canal
+            // solo se usa tal cual cuando la app está abierta en primer
+            // plano. Mismo id en los dos lugares a propósito — si uno
+            // cambia, el otro también. Sin efecto en $dataOnly: ahí no hay
+            // "notification" que Android pinte solo, el canal lo elige
+            // Dart al armar la suya a mano.
+            'android' => [
+                'priority' => 'high',
+                'notification' => ['channel_id' => 'arka01_default'],
+            ],
+            'apns' => ['headers' => ['apns-priority' => '10']],
+        ];
+
+        if (! $dataOnly) {
+            $message['notification'] = ['title' => $title, 'body' => $body];
+        }
+
         try {
             $response = Http::withToken($accessToken)
                 ->timeout(10)
                 ->post('https://fcm.googleapis.com/v1/projects/'.config('fcm.project_id').'/messages:send', [
-                    'message' => [
-                        'token' => $deviceToken,
-                        'notification' => [
-                            'title' => $title,
-                            'body' => $body,
-                        ],
-                        'data' => $data,
-                        // Prioridad alta (pedido implícito del usuario: "el
-                        // timbre de una carrera nueva" tiene que despertar el
-                        // teléfono, no esperar el próximo barrido de batería
-                        // de Android/iOS).
-                        //
-                        // 'channel_id' es imprescindible: con la app en
-                        // segundo plano o cerrada, es Android (no Flutter)
-                        // quien pinta esta notificación directo desde este
-                        // payload — sin indicarle el canal, cae en uno
-                        // genérico sin sonido ni vibración, aunque la app
-                        // haya creado 'arka01_default' con todo eso (ver
-                        // PushNotificationService en el proyecto Flutter);
-                        // ese canal solo se usa tal cual cuando la app está
-                        // abierta en primer plano. Mismo id en los dos
-                        // lugares a propósito — si uno cambia, el otro
-                        // también.
-                        'android' => [
-                            'priority' => 'high',
-                            'notification' => ['channel_id' => 'arka01_default'],
-                        ],
-                        'apns' => ['headers' => ['apns-priority' => '10']],
-                    ],
+                    'message' => $message,
                 ]);
 
             if ($response->failed()) {

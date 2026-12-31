@@ -265,6 +265,34 @@ class WebhookDeliveryTest extends TestCase
     }
 
     /**
+     * Pedido explícito del usuario: botones de propina en el seguimiento
+     * público ($0.50 a $3) — el webhook también la tiene que llevar, es
+     * parte del mismo payload de "cuánto cobrar/recibir" que ya le importa
+     * a un integrador externo.
+     */
+    public function test_the_webhook_payload_carries_the_tip_amount(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $endpoint = $business->webhookEndpoints()->create(['url' => 'https://example.test/hook', 'secret' => BusinessWebhookEndpoint::generateSecret()]);
+        $courier = User::factory()->create();
+        $delivery = Delivery::factory()->for($business)->create([
+            'status' => 'arrived_destination',
+            'courier_user_id' => $courier->id,
+            'tip_amount' => 2.0,
+        ]);
+
+        app(DeliveryLifecycle::class)->advance($delivery, 'delivered', $courier, code: $delivery->delivery_code);
+
+        Queue::assertPushed(DispatchWebhookDelivery::class, function (DispatchWebhookDelivery $job) use ($endpoint) {
+            return $job->endpointId === $endpoint->id
+                && $job->event === 'delivered'
+                && $job->payload['delivery']['tip_amount'] === 2.0;
+        });
+    }
+
+    /**
      * Pedido explícito de un integrador externo: "avisarnos por webhook
      * cuando el motorizado confirma que ya entregó el efectivo al
      * negocio" — quedó en dos pasos (pedido explícito del usuario: "que

@@ -98,6 +98,11 @@ class DeliveryResource extends JsonResource
             // cobrar nada; 'cash' = cobrar `cash_to_collect` al entregar.
             'order_payment_method' => $this->order_payment_method,
             'cash_to_collect' => $this->cash_to_collect !== null ? (float) $this->cash_to_collect : null,
+            // Propina que el destinatario eligió (pedido explícito del
+            // usuario) — va directo al motorizado, SUMADA al efectivo que
+            // ya cobra en la puerta; nunca pasa por la billetera del
+            // negocio/plataforma, no hay nada que reconciliar acá.
+            'tip_amount' => $this->tip_amount !== null ? (float) $this->tip_amount : null,
             // `cash_settled_at` ya solo lo pone el NEGOCIO al confirmar
             // (ver DeliveryLifecycle::confirmCashSettlement()) — esto de
             // acá es el aviso previo del motorizado, pendiente de esa

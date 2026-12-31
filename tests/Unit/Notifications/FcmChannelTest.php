@@ -2,11 +2,14 @@
 
 namespace Tests\Unit\Notifications;
 
+use App\Models\Business;
+use App\Models\Delivery;
 use App\Models\Fleet;
 use App\Models\FleetInvitation;
 use App\Models\Ride;
 use App\Models\User;
 use App\Notifications\Channels\FcmChannel;
+use App\Notifications\DeliveryOfferedPushNotification;
 use App\Notifications\FleetInvitationAutoAcceptedPushNotification;
 use App\Notifications\FleetInvitationPushNotification;
 use App\Notifications\FleetInvitationRespondedPushNotification;
@@ -40,8 +43,8 @@ class FcmChannelTest extends TestCase
 
         $sender = Mockery::mock(FcmSender::class);
         $sender->shouldReceive('isConfigured')->andReturn(true);
-        $sender->shouldReceive('send')->once()->with('token-1', Mockery::type('string'), Mockery::type('string'), Mockery::type('array'));
-        $sender->shouldReceive('send')->once()->with('token-2', Mockery::type('string'), Mockery::type('string'), Mockery::type('array'));
+        $sender->shouldReceive('send')->once()->with('token-1', Mockery::type('string'), Mockery::type('string'), Mockery::type('array'), false);
+        $sender->shouldReceive('send')->once()->with('token-2', Mockery::type('string'), Mockery::type('string'), Mockery::type('array'), false);
 
         $notification = new RideStartedPushNotification(Ride::factory()->create());
         (new FcmChannel($sender))->send($user, $notification);
@@ -101,11 +104,40 @@ class FcmChannelTest extends TestCase
 
         $sender = Mockery::mock(FcmSender::class);
         $sender->shouldReceive('isConfigured')->andReturn(true);
-        $sender->shouldReceive('send')->times(3)->with('driver-token', Mockery::type('string'), Mockery::type('string'), Mockery::type('array'));
+        $sender->shouldReceive('send')->times(3)->with('driver-token', Mockery::type('string'), Mockery::type('string'), Mockery::type('array'), false);
 
         $channel = new FcmChannel($sender);
         $channel->send($driver, new FleetInvitationPushNotification($invitation));
         $channel->send($driver, new FleetInvitationAutoAcceptedPushNotification($invitation));
         $channel->send($driver, new FleetInvitationRespondedPushNotification($invitation, true));
+    }
+
+    /**
+     * Pedido explícito del usuario: "no debería dejar de sonar hasta que
+     * acepten el pedido", incluso con la app cerrada o el teléfono
+     * bloqueado — para eso Android tiene que invocar de verdad el
+     * background handler de Flutter, y eso solo pasa de forma confiable
+     * con un mensaje SOLO-DATA (ver FcmSender::send(), parámetro
+     * $dataOnly). Esta es la única notificación de la plataforma que debe
+     * pedirlo.
+     */
+    public function test_a_delivery_offer_is_sent_as_a_data_only_message(): void
+    {
+        $courier = User::factory()->create();
+        $courier->createToken('android')->accessToken->forceFill(['push_provider' => 'fcm', 'push_token' => 'courier-token'])->save();
+
+        $delivery = Delivery::factory()->create(['business_id' => Business::factory()->create()->id]);
+
+        $sender = Mockery::mock(FcmSender::class);
+        $sender->shouldReceive('isConfigured')->andReturn(true);
+        $sender->shouldReceive('send')->once()->with(
+            'courier-token',
+            Mockery::type('string'),
+            Mockery::type('string'),
+            Mockery::type('array'),
+            true,
+        );
+
+        (new FcmChannel($sender))->send($courier, new DeliveryOfferedPushNotification($delivery));
     }
 }

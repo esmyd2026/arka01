@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Country;
 use App\Models\Delivery;
 use App\Models\DeliveryRating;
+use App\Services\Delivery\CourierActiveRunResolver;
 use App\Services\GoogleRoutesService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,11 @@ class PublicDeliveryTrackingController extends Controller
                 now()->addHours(24),
                 ['delivery' => $delivery->public_id]
             ),
+            'tipUrl' => URL::temporarySignedRoute(
+                'public.deliveries.tip',
+                now()->addHours(24),
+                ['delivery' => $delivery->public_id]
+            ),
         ]);
     }
 
@@ -64,6 +70,37 @@ class PublicDeliveryTrackingController extends Controller
         abort_if(blank($path), 404);
 
         return Storage::disk('local')->response($path);
+    }
+
+    /**
+     * Pedido explícito del usuario: botones de propina ($0.50/$1/$1.50/$2/
+     * $3) en el seguimiento público — va directo al motorizado, SUMADA al
+     * efectivo que ya cobra en la puerta (nunca pasa por la billetera del
+     * negocio/plataforma, no hay nada que reconciliar). Tocar el mismo
+     * monto otra vez la quita (pedido explícito: "unos botones", sin una
+     * opción aparte de "sin propina"). Se puede elegir/cambiar mientras la
+     * entrega siga activa — no tiene sentido una vez cancelada o fallida,
+     * y una vez entregada ya no hay motorizado presente para dársela.
+     */
+    public function tip(Request $request, Delivery $delivery): JsonResponse
+    {
+        if (in_array($delivery->status, ['delivered', 'cancelled', 'delivery_failed'], true)) {
+            throw ValidationException::withMessages(['tip_amount' => 'Esta entrega ya no admite propina.']);
+        }
+
+        $validated = $request->validate([
+            // Mismos montos que ofrecen los botones — nunca un monto libre
+            // escrito a mano, para no abrir la puerta a algo fuera de lo
+            // que de verdad se mostró en pantalla.
+            'amount' => ['required', 'numeric', 'in:0.5,1,1.5,2,3'],
+        ]);
+
+        // Tocar el botón ya elegido lo quita — toggle, no un formulario aparte.
+        $delivery->update([
+            'tip_amount' => (float) $delivery->tip_amount === (float) $validated['amount'] ? null : $validated['amount'],
+        ]);
+
+        return response()->json(['tip_amount' => $delivery->fresh()->tip_amount]);
     }
 
     /**
@@ -112,6 +149,20 @@ class PublicDeliveryTrackingController extends Controller
         $profile = $delivery->courier?->courierProfile;
         $isLive = in_array($delivery->status, self::LIVE_STATUSES, true);
 
+        // Pedido explícito del usuario (caso real: el cliente ve al
+        // motorizado alejarse hacia otro lado y entra en ansiedad, piensa
+        // en cancelar) — un motorizado puede llevar varias entregas a la
+        // vez (ver CourierActiveRunResolver). Si ESTA no es la próxima
+        // parada de su recorrido, se le avisa con todas las letras en vez
+        // de dejar que el mapa sugiera un camino directo que no es real
+        // — nunca se revela CUÁL es la otra entrega ni hacia dónde va
+        // (sería filtrar la dirección de otro cliente), solo que existe.
+        $deliveriesAhead = 0;
+        if ($isLive && $delivery->courier) {
+            $runEntry = CourierActiveRunResolver::forCourier($delivery->courier)->get($delivery->id);
+            $deliveriesAhead = max(0, ($runEntry['route_rank'] ?? 1) - 1);
+        }
+
         return [
             'public_id' => $delivery->public_id,
             'status' => $delivery->status,
@@ -124,8 +175,22 @@ class PublicDeliveryTrackingController extends Controller
             'destination_lat' => $delivery->destination_lat,
             'destination_lng' => $delivery->destination_lng,
             'destination_address' => $delivery->destination_address,
+            // Propina elegida (pedido explícito del usuario) — se puede
+            // mostrar/elegir mientras la entrega siga activa, no solo "en
+            // vivo" (puede elegirla desde antes de que acepte un
+            // motorizado), así que no depende de $isLive. Una vez
+            // `delivered` ya no tiene caso: es en EFECTIVO, directo al
+            // motorizado al momento de entregar — si ya se fue, no hay
+            // quién la reciba.
+            'tip_amount' => $delivery->tip_amount !== null ? (float) $delivery->tip_amount : null,
+            'can_tip' => ! in_array($delivery->status, ['delivered', 'cancelled', 'delivery_failed'], true),
             'courier_lat' => $isLive ? $profile?->current_lat : null,
             'courier_lng' => $isLive ? $profile?->current_lng : null,
+            // Cuántas entregas tiene el motorizado por delante de esta en
+            // su recorrido ahora mismo (0 = esta es la próxima parada) —
+            // el frontend lo usa para explicar por qué el punto en el mapa
+            // se mueve en otra dirección, en vez de dejarlo sin contexto.
+            'deliveries_ahead' => $deliveriesAhead,
             'assigned_at' => $delivery->assigned_at,
             'delivered_at' => $delivery->delivered_at,
             // Respaldo si WhatsApp no está configurado o el mensaje falla
@@ -146,8 +211,11 @@ class PublicDeliveryTrackingController extends Controller
             // Trazado del recorrido + tiempo estimado (pedido explícito
             // del usuario: "siempre un poquito más por arriba, por el
             // tema del tráfico") — null si Google Routes no está
-            // configurado o la entrega ya terminó (ya no hace falta).
-            'route' => $this->routeInfo($delivery),
+            // configurado, la entrega ya terminó, o el motorizado todavía
+            // tiene otra entrega antes que esta (ver $deliveriesAhead):
+            // trazar "desde su posición hasta acá" ahí sería un camino que
+            // en realidad no va a tomar todavía.
+            'route' => $deliveriesAhead > 0 ? null : $this->routeInfo($delivery),
         ];
     }
 

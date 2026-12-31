@@ -1239,6 +1239,9 @@ Route::middleware('signed')->group(function () {
     // firmado — sin cuenta, una sola vez por entrega (ver
     // PublicDeliveryTrackingController::rate()).
     Route::post('/entregas/seguir/{delivery:public_id}/calificar', [PublicDeliveryTrackingController::class, 'rate'])->name('public.deliveries.rate');
+    // Propina al motorizado (pedido explícito del usuario) — sin cuenta,
+    // mismo link firmado que el resto del seguimiento.
+    Route::post('/entregas/seguir/{delivery:public_id}/propina', [PublicDeliveryTrackingController::class, 'tip'])->name('public.deliveries.tip');
     // Foto de evidencia (recogida o entrega) servida por link firmado —
     // pedido de un integrador externo: "¿la expondrían en el webhook o en
     // GET /deliveries/{id} como una URL?" — ver DeliveryWebhookNotifier y

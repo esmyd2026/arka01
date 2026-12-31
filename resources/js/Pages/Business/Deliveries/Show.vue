@@ -453,6 +453,7 @@ onBeforeUnmount(() => {
                             Confirmar que recibí el efectivo
                         </PrimaryButton>
                     </template>
+                    <p v-if="delivery.tip_amount"><span class="text-arka-text-muted">Propina del cliente:</span> <span class="text-arka-text">{{ formatCurrency(delivery.tip_amount, country) }} — va directo al motorizado, no te la cobra a ti</span></p>
                     <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
                     <div v-if="delivery.courier" class="flex items-center gap-2">
                         <span class="text-arka-text-muted">Motorizado:</span>

@@ -243,6 +243,17 @@ onBeforeUnmount(() => {
                     </template>
                 </div>
 
+                <!-- Propina (pedido explícito del usuario) — independiente
+                     del cobro del pedido de arriba: existe aunque la
+                     entrega no tenga cobro contra entrega. Es en efectivo,
+                     directo para el motorizado — nada que liquidar con el
+                     negocio. -->
+                <div v-if="delivery.tip_amount" class="p-4 sm:p-6 bg-arka-primary/10 shadow rounded-arka">
+                    <p class="text-sm text-arka-text">
+                        El cliente te va a dar <strong>{{ formatCurrency(delivery.tip_amount, country) }}</strong> de propina, en efectivo — es tuya, no hay que liquidarla con el negocio.
+                    </p>
+                </div>
+
                 <div v-if="nextStep || canFail" class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">
                     <template v-if="nextStep">
                         <div v-if="nextStep.status === 'delivered' && delivery.business_payout_enabled">

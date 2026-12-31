@@ -51,8 +51,14 @@ class FcmChannel
             (array) ($message['data'] ?? [])
         );
 
+        // Pedido explícito del usuario ("no debería dejar de sonar hasta
+        // que acepten el pedido", incluso con la app cerrada): una oferta
+        // de entrega viaja SOLO-DATA — ver FcmSender::send() y
+        // push_notifications.dart del lado Flutter para el porqué completo.
+        $dataOnly = ($data['category'] ?? null) === 'incoming_delivery';
+
         foreach ($deviceTokens as $deviceToken) {
-            $this->sender->send($deviceToken, $title, $body, $data);
+            $this->sender->send($deviceToken, $title, $body, $data, $dataOnly);
         }
     }
 }
