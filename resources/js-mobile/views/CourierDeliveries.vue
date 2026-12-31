@@ -85,6 +85,21 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
 <template>
     <MobileShell role="conductor" :user-name="user?.name || ''" title="Entregas" :subtitle="total ? `${total} por revisar` : 'Tu operación al día'" back>
         <main class="mobile-page deliveries-page">
+            <section class="operation-summary" aria-label="Resumen de entregas">
+                <div class="operation-summary__item">
+                    <strong>{{ active ? 1 : 0 }}</strong>
+                    <span>En curso</span>
+                </div>
+                <div class="operation-summary__item operation-summary__item--accent">
+                    <strong>{{ available.length }}</strong>
+                    <span>Nuevas</span>
+                </div>
+                <div class="operation-summary__item">
+                    <strong>{{ total }}</strong>
+                    <span>Por revisar</span>
+                </div>
+            </section>
+
             <section v-if="active" class="active-card" @click="open(active)">
                 <div class="active-card__top">
                     <span class="active-card__icon"><AppIcon name="navigation" :size="20" /></span>
@@ -96,7 +111,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
             </section>
 
             <div class="section-head">
-                <div><p class="ui-label">Bandeja</p><h2 class="ui-section-title">Disponibles para ti</h2></div>
+                <div><p class="ui-label">Siguiente acción</p><h2 class="ui-section-title">Solicitudes nuevas</h2></div>
                 <button class="refresh" type="button" :aria-label="refreshing ? 'Actualizando' : 'Actualizar entregas'" :disabled="refreshing" @click="refresh"><AppIcon name="refresh" :size="18" /></button>
             </div>
 
@@ -129,6 +144,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
 
 <style scoped>
 .deliveries-page { display: grid; gap: var(--sp-4); align-content: start; }
+.operation-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;padding:.45rem;border:1px solid var(--arka-border);border-radius:var(--r-xl);background:var(--arka-card);box-shadow:var(--sh-1)}.operation-summary__item{display:grid;gap:.12rem;padding:.55rem .45rem;text-align:center;border-radius:var(--r-md);background:var(--arka-base)}.operation-summary__item strong{font-size:1.15rem;line-height:1;font-weight:850;color:var(--arka-text)}.operation-summary__item span{font-size:var(--fs-micro);font-weight:700;color:var(--arka-muted)}.operation-summary__item--accent{background:var(--arka-primary-soft)}.operation-summary__item--accent strong,.operation-summary__item--accent span{color:var(--arka-primary)}
 .active-card { padding: var(--sp-4); display: grid; gap: var(--sp-3); border-radius: var(--r-xl); background: var(--arka-status-panel); border: 1px solid var(--arka-primary-ring); box-shadow: var(--sh-2); cursor: pointer; }
 .active-card__top { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:var(--sp-3); }.active-card__top span:nth-child(2){display:grid;gap:.08rem}.active-card__top small{color:var(--arka-primary);font-size:var(--fs-micro);font-weight:800;letter-spacing:.08em}.active-card__top strong{font-size:var(--fs-section)}.active-card__icon,.business-mark{display:grid;place-items:center;width:2.55rem;height:2.55rem;border-radius:var(--r-md);background:var(--arka-primary);color:var(--arka-on-primary)}.active-card>p{margin:0;display:flex;gap:.35rem;align-items:center;color:var(--arka-muted);font-size:var(--fs-sm)}.active-card>p :deep(.app-icon){color:var(--arka-primary)}
 .section-head{display:flex;justify-content:space-between;align-items:end}.section-head h2{margin-top:.18rem}.refresh{width:2.5rem;height:2.5rem;display:grid;place-items:center;border:1px solid var(--arka-border);border-radius:50%;background:var(--arka-card);color:var(--arka-muted)}.refresh:disabled :deep(svg){animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}

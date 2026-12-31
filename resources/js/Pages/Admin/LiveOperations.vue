@@ -133,43 +133,57 @@ const hasAnyLocatedNearbyDriver = computed(() => props.waitingRequests.some((r) 
     <Head title="Admin · Operaciones en vivo" />
 
     <AdminLayout title="Operaciones en vivo">
-        <div class="py-12">
-            <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <div class="grid grid-cols-3 gap-4">
-                    <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-semibold text-arka-warning">{{ stats.waiting }}</p>
-                        <p class="text-xs text-arka-text-muted">Esperando conductor</p>
+        <div class="py-8">
+            <div class="mx-auto max-w-6xl space-y-6 px-4 sm:px-6 lg:px-8">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-[0.18em] text-arka-primary">Centro de control</p>
+                        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-arka-text">Operaciones en vivo</h1>
+                        <p class="mt-1 text-sm text-arka-text-muted">Supervisa solicitudes, conductores y carreras activas desde un solo lugar.</p>
                     </div>
-                    <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-semibold text-sky-700">{{ stats.in_progress }}</p>
-                        <p class="text-xs text-arka-text-muted">Carreras en curso</p>
+                    <span class="inline-flex w-fit items-center gap-2 rounded-full border border-arka-primary/25 bg-arka-primary/5 px-3 py-2 text-xs font-medium text-arka-primary">
+                        <span class="h-2 w-2 animate-pulse rounded-full bg-arka-primary"></span>
+                        Actualización automática cada 15 s
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div class="rounded-2xl border border-arka-warning/25 bg-arka-card p-4 shadow-sm sm:p-5">
+                        <p class="text-xs font-semibold uppercase tracking-wide text-arka-text-muted">Requieren conductor</p>
+                        <div class="mt-2 flex items-end justify-between gap-3"><p class="text-3xl font-semibold text-arka-warning">{{ stats.waiting }}</p><span class="text-xs text-arka-text-muted">solicitudes activas</span></div>
                     </div>
-                    <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-semibold text-arka-primary">{{ stats.available_drivers }}</p>
-                        <p class="text-xs text-arka-text-muted">Conductores disponibles</p>
+                    <div class="rounded-2xl border border-sky-400/25 bg-arka-card p-4 shadow-sm sm:p-5">
+                        <p class="text-xs font-semibold uppercase tracking-wide text-arka-text-muted">En movimiento</p>
+                        <div class="mt-2 flex items-end justify-between gap-3"><p class="text-3xl font-semibold text-sky-700">{{ stats.in_progress }}</p><span class="text-xs text-arka-text-muted">carreras en curso</span></div>
+                    </div>
+                    <div class="rounded-2xl border border-arka-primary/25 bg-arka-card p-4 shadow-sm sm:p-5">
+                        <p class="text-xs font-semibold uppercase tracking-wide text-arka-text-muted">Disponibilidad</p>
+                        <div class="mt-2 flex items-end justify-between gap-3"><p class="text-3xl font-semibold text-arka-primary">{{ stats.available_drivers }}</p><span class="text-xs text-arka-text-muted">conductores conectados</span></div>
                     </div>
                 </div>
 
-                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-3">
-                    <div class="flex items-center justify-between">
-                        <h3 class="text-lg font-medium text-arka-text">Mapa en vivo</h3>
+                <div class="overflow-hidden rounded-2xl border border-arka-border bg-arka-card shadow-sm">
+                    <div class="flex flex-col gap-3 border-b border-arka-border p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                        <div><p class="text-xs font-semibold uppercase tracking-wide text-arka-primary">Vista geográfica</p><h3 class="mt-1 text-lg font-semibold text-arka-text">Mapa de la operación</h3></div>
                         <div class="flex flex-wrap items-center gap-3 text-[11px] text-arka-text-muted">
                             <span class="flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-arka-primary"></span> Esperando</span>
                             <span class="flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-sky-400"></span> En carrera</span>
                             <span class="flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-slate-400"></span> Disponible cerca</span>
                         </div>
                     </div>
-                    <p v-if="!mapMarkers.length" class="text-sm text-arka-text-muted">No hay transacciones activas en este momento.</p>
-                    <FleetMap v-else :markers="mapMarkers" height="420px" />
+                    <div class="p-3 sm:p-4">
+                        <p v-if="!mapMarkers.length" class="rounded-xl bg-arka-base/40 p-8 text-center text-sm text-arka-text-muted">No hay transacciones activas en este momento.</p>
+                        <FleetMap v-else :markers="mapMarkers" height="420px" />
+                    </div>
                 </div>
 
                 <!-- "cliente esperando conductor de tal lado a tal lado por tanto,
                      que salga las unidades cercanas" (pedido explícito del usuario, casi textual) -->
                 <section class="space-y-3">
-                    <h2 class="text-lg font-semibold text-arka-text">Esperando conductor ({{ waitingRequests.length }})</h2>
+                    <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wide text-arka-warning">Acción prioritaria</p><h2 class="mt-1 text-lg font-semibold text-arka-text">Esperando conductor</h2></div><span class="rounded-full bg-arka-warning/10 px-3 py-1 text-xs font-semibold text-arka-warning">{{ waitingRequests.length }}</span></div>
                     <p v-if="!waitingRequests.length" class="text-sm text-arka-text-muted">No hay nadie esperando conductor ahora mismo.</p>
 
-                    <article v-for="request in waitingRequests" :key="request.id" class="p-4 sm:p-5 bg-arka-card shadow rounded-arka space-y-3">
+                    <article v-for="request in waitingRequests" :key="request.id" class="space-y-3 rounded-2xl border border-arka-border bg-arka-card p-4 shadow-sm sm:p-5">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-3 min-w-0">
                                 <UserAvatar :user="request.client" size-class="h-10 w-10 text-sm shrink-0" />
@@ -227,10 +241,10 @@ const hasAnyLocatedNearbyDriver = computed(() => props.waitingRequests.some((r) 
 
                 <!-- "esta en curso una carrera" (pedido explícito del usuario) -->
                 <section class="space-y-3">
-                    <h2 class="text-lg font-semibold text-arka-text">Carreras en curso ({{ activeRides.length }})</h2>
+                    <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wide text-sky-700">Seguimiento activo</p><h2 class="mt-1 text-lg font-semibold text-arka-text">Carreras en curso</h2></div><span class="rounded-full bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-700">{{ activeRides.length }}</span></div>
                     <p v-if="!activeRides.length" class="text-sm text-arka-text-muted">No hay carreras en curso ahora mismo.</p>
 
-                    <article v-for="ride in activeRides" :key="ride.id" class="p-4 sm:p-5 bg-arka-card shadow rounded-arka space-y-3">
+                    <article v-for="ride in activeRides" :key="ride.id" class="space-y-3 rounded-2xl border border-arka-border bg-arka-card p-4 shadow-sm sm:p-5">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-3 min-w-0">
                                 <UserAvatar :user="ride.driver" size-class="h-10 w-10 text-sm shrink-0" />

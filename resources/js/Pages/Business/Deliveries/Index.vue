@@ -175,14 +175,34 @@ onBeforeUnmount(() => {
             <div class="flex items-center justify-between">
                 <div>
                     <h2 class="font-semibold text-xl text-arka-text leading-tight">Entregas</h2>
-                    <p class="mt-1 text-sm text-arka-text-muted">Crea pedidos y encuentra el motorizado ideal para cada ruta.</p>
+                    <p class="mt-1 text-sm text-arka-text-muted">Tu operación, en un solo lugar.</p>
                 </div>
-                <PrimaryButton v-if="!creating" @click="creating = true">Nueva entrega</PrimaryButton>
+                <PrimaryButton v-if="!creating" @click="creating = true">+ Nueva entrega</PrimaryButton>
             </div>
         </template>
 
         <div class="py-12">
-            <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                <section v-if="!creating" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <button
+                        v-for="card in [
+                            { key: 'new', label: 'Nuevas', hint: 'Por asignar', tone: 'text-arka-primary' },
+                            { key: 'managing', label: 'En gestión', hint: 'En camino', tone: 'text-arka-warning' },
+                            { key: 'delivered', label: 'Entregadas', hint: 'Completadas', tone: 'text-arka-primary' },
+                            { key: 'closed', label: 'Cerradas', hint: 'Canceladas o fallidas', tone: 'text-arka-text-muted' },
+                        ]"
+                        :key="card.key"
+                        type="button"
+                        class="group rounded-2xl border bg-arka-card p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                        :class="bucket === card.key ? 'border-arka-primary ring-2 ring-arka-primary/10' : 'border-arka-border'"
+                        @click="goToBucket(card.key)"
+                    >
+                        <p class="text-[11px] font-bold uppercase tracking-[0.12em] text-arka-text-muted">{{ card.label }}</p>
+                        <p class="mt-2 text-2xl font-extrabold" :class="card.tone">{{ bucketCounts[card.key] ?? 0 }}</p>
+                        <p class="mt-0.5 text-xs text-arka-text-muted">{{ card.hint }}</p>
+                    </button>
+                </section>
+
                 <form v-if="creating" @submit.prevent="submit" class="overflow-hidden bg-arka-card shadow rounded-arka">
                     <div class="border-b border-arka-border bg-arka-base/40 px-4 py-5 sm:px-6">
                         <div class="flex items-start justify-between gap-4">
@@ -355,38 +375,39 @@ onBeforeUnmount(() => {
                 <!-- Reporte dividido (pedido explícito del usuario: "las entregas
                      debería existir un reporte dividido por lo entregado, lo que
                      está en gestión y las nuevas solicitudes"). -->
-                <div class="flex flex-wrap gap-2">
+                <div class="flex items-center gap-2 overflow-x-auto pb-1">
                     <button
                         v-for="(label, key) in bucketLabels"
                         :key="key"
                         type="button"
-                        class="rounded-full px-4 py-2 text-sm font-medium transition"
-                        :class="bucket === key ? 'bg-arka-primary text-white' : 'bg-arka-card text-arka-text-muted hover:text-arka-text'"
+                        class="shrink-0 rounded-xl border px-3.5 py-2 text-sm font-semibold transition"
+                        :class="bucket === key ? 'border-arka-primary bg-arka-primary text-white shadow-sm' : 'border-arka-border bg-arka-card text-arka-text-muted hover:border-arka-primary/40 hover:text-arka-text'"
                         @click="goToBucket(key)"
                     >
                         {{ label }} <span class="ml-1 opacity-80">({{ bucketCounts[key] ?? 0 }})</span>
                     </button>
                 </div>
 
-                <div class="bg-arka-card shadow rounded-arka divide-y divide-arka-border">
-                    <Link v-for="delivery in deliveries.data" :key="delivery.id" :href="route('business.deliveries.show', delivery.id)" class="flex items-center justify-between gap-4 p-4 hover:bg-arka-base/30">
+                <div class="grid gap-3">
+                    <Link v-for="delivery in deliveries.data" :key="delivery.id" :href="route('business.deliveries.show', delivery.id)" class="flex items-center justify-between gap-4 rounded-2xl border border-arka-border bg-arka-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-arka-primary/40 hover:shadow-md">
                         <div>
-                            <p class="text-arka-text font-medium">
+                            <p class="font-semibold text-arka-text">
                                 {{ delivery.recipient_name }}
                                 <!-- Pedido de integración (ej. Piqueo): para reconocer de un
                                      vistazo a qué pedido externo corresponde cada fila, sin
                                      tener que entrar al detalle. -->
                                 <span v-if="delivery.external_order_number" class="text-xs font-normal text-arka-text-muted">· {{ delivery.external_order_number }}</span>
                             </p>
-                            <p class="text-sm text-arka-text-muted">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</p>
-                            <p class="text-xs text-arka-text-muted">{{ delivery.distance_km }} km<span v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</span></p>
+                            <p class="mt-1 max-w-xl text-sm text-arka-text-muted">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</p>
+                            <p class="mt-1 text-xs font-medium text-arka-text-muted">{{ delivery.distance_km }} km<span v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</span></p>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
                             <template v-if="delivery.courier">
                                 <UserAvatar :user="delivery.courier" size-class="h-7 w-7 text-xs" />
                                 <span class="text-sm text-arka-text-muted">{{ delivery.courier.name }}</span>
                             </template>
-                            <span class="text-sm text-arka-text-muted">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</span>
+                            <span class="rounded-full bg-arka-primary/10 px-2.5 py-1 text-xs font-bold text-arka-primary">{{ STATUS_LABEL[delivery.status] ?? delivery.status }}</span>
+                            <span class="text-arka-text-muted" aria-hidden="true">→</span>
                         </div>
                     </Link>
                     <p v-if="!deliveries.data.length" class="p-8 text-center text-sm text-arka-text-muted">Todavía no tiene entregas.</p>

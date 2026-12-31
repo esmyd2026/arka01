@@ -97,45 +97,47 @@ onBeforeUnmount(() => {
 
         <div class="py-8">
             <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-bold text-arka-text">{{ stats.couriers }}</p>
-                        <p class="text-xs text-arka-text-muted">Motorizados</p>
-                    </div>
+                <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div class="p-4 bg-arka-card shadow rounded-arka text-center">
                         <p class="text-2xl font-bold text-arka-primary">{{ stats.available }}</p>
                         <p class="text-xs text-arka-text-muted">Disponibles</p>
                     </div>
                     <div class="p-4 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-bold text-arka-warning">{{ stats.busy }}</p>
-                        <p class="text-xs text-arka-text-muted">En una entrega</p>
-                    </div>
-                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-bold text-arka-text">{{ stats.pendingAcceptance }}</p>
-                        <p class="text-xs text-arka-text-muted">Pendientes de aceptación</p>
-                    </div>
-                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
                         <p class="text-2xl font-bold text-arka-danger">{{ stats.needsAssignment }}</p>
                         <p class="text-xs text-arka-text-muted">Sin asignar</p>
                     </div>
-                    <!-- Reporte dividido (pedido explícito del usuario). -->
+                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
+                        <p class="text-2xl font-bold text-arka-warning">{{ stats.pendingAcceptance }}</p>
+                        <p class="text-xs text-arka-text-muted">Por aceptar</p>
+                    </div>
                     <div class="p-4 bg-arka-card shadow rounded-arka text-center">
                         <p class="text-2xl font-bold text-arka-text">{{ stats.managing }}</p>
                         <p class="text-xs text-arka-text-muted">En gestión</p>
                     </div>
-                    <div class="p-4 bg-arka-card shadow rounded-arka text-center">
-                        <p class="text-2xl font-bold text-arka-primary">{{ stats.delivered }}</p>
-                        <p class="text-xs text-arka-text-muted">Entregadas</p>
-                    </div>
                 </div>
 
-                <div class="bg-arka-card rounded-arka shadow overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-arka-border bg-arka-base/50 px-4 py-3 text-sm">
+                    <span class="text-arka-text-muted">{{ stats.couriers }} motorizados en tu flota</span>
+                    <span class="font-semibold text-arka-primary">{{ stats.delivered }} entregadas hoy</span>
+                </div>
+
+                <div class="overflow-hidden rounded-2xl bg-arka-card shadow">
+                    <div class="flex items-center justify-between border-b border-arka-border px-4 py-3 sm:px-5">
+                        <div>
+                            <p class="text-xs font-bold uppercase tracking-[0.12em] text-arka-primary">Operación en vivo</p>
+                            <h3 class="mt-1 font-semibold text-arka-text">Ubicación de tu flota</h3>
+                        </div>
+                        <span class="rounded-full bg-arka-primary/10 px-2.5 py-1 text-xs font-semibold text-arka-primary">Actualización automática</span>
+                    </div>
                     <FleetMap :markers="mapMarkers" height="360px" :vehicle-status-ring="true" />
                 </div>
 
                 <!-- Entregas sin motorizado — asignación manual. -->
-                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
-                    <h3 class="text-lg font-medium text-arka-text mb-3">Entregas sin asignar</h3>
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-2xl">
+                    <div class="mb-3 flex items-center justify-between gap-3">
+                        <div><p class="text-xs font-bold uppercase tracking-[0.12em] text-arka-danger">Acción prioritaria</p><h3 class="mt-1 text-lg font-semibold text-arka-text">Entregas sin asignar</h3></div>
+                        <span class="rounded-full bg-arka-danger/10 px-2.5 py-1 text-xs font-bold text-arka-danger">{{ needsAssignment.length }}</span>
+                    </div>
                     <p v-if="!needsAssignment.length" class="text-sm text-arka-text-muted">No hay entregas de tu pool esperando asignación.</p>
                     <div v-else class="space-y-3">
                         <div v-for="delivery in needsAssignment" :key="delivery.id" class="p-3 rounded-arka border border-arka-border">
