@@ -81,9 +81,14 @@ class DeliveryController extends Controller
             'origin_lat' => ['required_without:business_branch_id', 'numeric', 'between:-90,90'],
             'origin_lng' => ['required_without:business_branch_id', 'numeric', 'between:-180,180'],
             'origin_address' => ['nullable', 'string', 'max:255'],
+            // Sector/barrio (ej. "Mapasingue") — opcional, por si el
+            // integrador ya lo sabe; si no lo manda, se resuelve solo en
+            // segundo plano vía OpenStreetMap — ver App\Jobs\ResolveDeliverySector.
+            'origin_sector' => ['nullable', 'string', 'max:150'],
             'destination_lat' => ['required', 'numeric', 'between:-90,90'],
             'destination_lng' => ['required', 'numeric', 'between:-180,180'],
             'destination_address' => ['nullable', 'string', 'max:255'],
+            'destination_sector' => ['nullable', 'string', 'max:150'],
             'recipient_name' => ['required', 'string', 'max:150'],
             // Siempre quien RECIBE en la puerta — si el pedido es "para
             // otra persona" (alguien pide y paga por WhatsApp, pero
@@ -151,6 +156,7 @@ class DeliveryController extends Controller
             $validated['origin_lat'] = $branch->lat;
             $validated['origin_lng'] = $branch->lng;
             $validated['origin_address'] = $branch->address;
+            $validated['origin_sector'] = null;
         }
 
         if (($validated['order_payment_method'] ?? null) === 'cash' && ! isset($validated['cash_to_collect'])) {

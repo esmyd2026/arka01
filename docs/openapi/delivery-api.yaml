@@ -292,6 +292,11 @@ components:
         origin_address:
           type: string
           nullable: true
+        origin_sector:
+          type: string
+          nullable: true
+          maxLength: 150
+          description: Sector/barrio del origen (ej. "Mapasingue"), si ya lo conoce. Si se omite, Arka01 intenta resolverlo solo en segundo plano.
         destination_lat:
           type: number
           format: float
@@ -301,6 +306,11 @@ components:
         destination_address:
           type: string
           nullable: true
+        destination_sector:
+          type: string
+          nullable: true
+          maxLength: 150
+          description: Sector/barrio del destino (ej. "Alborada"), si ya lo conoce. Si se omite, Arka01 intenta resolverlo solo en segundo plano.
         recipient_name:
           type: string
           maxLength: 150
@@ -431,9 +441,17 @@ components:
         origin_address:
           type: string
           nullable: true
+        origin_sector:
+          type: string
+          nullable: true
+          description: Sector/barrio del origen (ej. "Mapasingue") — null hasta que se resuelva, nunca bloquea nada.
         destination_address:
           type: string
           nullable: true
+        destination_sector:
+          type: string
+          nullable: true
+          description: Sector/barrio del destino (ej. "Alborada") — null hasta que se resuelva, nunca bloquea nada.
         recipient_name:
           type: string
         recipient_phone:

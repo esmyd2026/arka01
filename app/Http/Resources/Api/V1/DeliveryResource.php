@@ -38,9 +38,15 @@ class DeliveryResource extends JsonResource
             'origin_lat' => (float) $this->origin_lat,
             'origin_lng' => (float) $this->origin_lng,
             'origin_address' => $this->origin_address,
+            // Sector/barrio (ej. "Mapasingue") — pedido explícito del
+            // usuario para que la dirección sea más descriptiva en la app;
+            // null hasta que Google Places o el job de respaldo lo resuelvan
+            // (ver App\Jobs\ResolveDeliverySector), nunca bloquea nada.
+            'origin_sector' => $this->origin_sector,
             'destination_lat' => (float) $this->destination_lat,
             'destination_lng' => (float) $this->destination_lng,
             'destination_address' => $this->destination_address,
+            'destination_sector' => $this->destination_sector,
             'recipient_name' => $this->recipient_name,
             'recipient_phone' => $this->recipient_phone,
             // Respaldo cuando el destinatario no contesta — típicamente

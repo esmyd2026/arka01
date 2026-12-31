@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Delivery;
 
+use App\Jobs\ResolveDeliverySector;
 use App\Models\Business;
 use App\Models\CourierProfile;
 use App\Models\Delivery;
@@ -9,6 +10,8 @@ use App\Models\DeliveryFleetInvitation;
 use App\Models\DeliveryFleetMember;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Config;
 use Tests\TestCase;
 
 /**
@@ -81,6 +84,61 @@ class DeliveryLifecycleTest extends TestCase
         $this->assertSame($business->primaryDeliveryFleet()->id, $delivery->delivery_fleet_id);
         $this->assertDatabaseHas('delivery_events', ['delivery_id' => $delivery->id, 'event' => 'created']);
         $this->assertDatabaseHas('delivery_events', ['delivery_id' => $delivery->id, 'event' => 'searching_courier']);
+    }
+
+    /**
+     * Pedido explícito del usuario: que la dirección sea más descriptiva
+     * para el motorizado (ej. "Mapasingue") — cuando AddressAutocomplete.vue
+     * ya lo sacó de Google Places, se guarda tal cual y no hace falta
+     * resolverlo de nuevo.
+     */
+    public function test_a_delivery_created_with_a_sector_saves_it_and_skips_the_nominatim_fallback(): void
+    {
+        Config::set('services.nominatim.enabled', true);
+        Bus::fake();
+        $business = $this->approvedBusiness();
+
+        $payload = $this->deliveryPayload();
+        $payload['origin_sector'] = 'Mapasingue';
+        $payload['destination_sector'] = 'Alborada';
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $payload);
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame('Mapasingue', $delivery->origin_sector);
+        $this->assertSame('Alborada', $delivery->destination_sector);
+        Bus::assertNotDispatched(ResolveDeliverySector::class);
+    }
+
+    /**
+     * Cuando Google Places no trajo sector (pasa seguido en Ecuador), se
+     * encola el respaldo gratis por OpenStreetMap — ver
+     * App\Jobs\ResolveDeliverySector. Config::set() de acá reactiva el
+     * respaldo solo para este test (phpunit.xml lo apaga globalmente para
+     * que ningún otro test de Delivery dispare una llamada de red real).
+     */
+    public function test_a_delivery_created_without_a_sector_queues_the_nominatim_fallback_for_both_points(): void
+    {
+        Config::set('services.nominatim.enabled', true);
+        Bus::fake();
+        $business = $this->approvedBusiness();
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        Bus::assertDispatched(ResolveDeliverySector::class, fn ($job) => $job->deliveryId === $delivery->id && $job->column === 'origin_sector');
+        Bus::assertDispatched(ResolveDeliverySector::class, fn ($job) => $job->deliveryId === $delivery->id && $job->column === 'destination_sector');
+    }
+
+    /** Apagado en phpunit.xml: ningún test de Delivery dispara una llamada de red real solo por crear una entrega. */
+    public function test_the_nominatim_fallback_is_disabled_in_tests_by_default(): void
+    {
+        Bus::fake();
+        $business = $this->approvedBusiness();
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        Bus::assertNotDispatched(ResolveDeliverySector::class);
     }
 
     public function test_a_pending_business_cannot_create_a_delivery(): void

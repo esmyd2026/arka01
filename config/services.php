@@ -8,6 +8,17 @@ return [
         'server_api_key' => env('GOOGLE_MAPS_SERVER_API_KEY'),
     ],
 
+    // OpenStreetMap Nominatim (gratis, sin clave) — respaldo para resolver
+    // sector/barrio cuando Google Places no lo trae, ver
+    // App\Jobs\ResolveDeliverySector y App\Jobs\ResolveRegistrationNeighborhood.
+    // Apagado en phpunit.xml (mismo criterio que WHATSAPP_TOKEN/GOOGLE_CLIENT_ID
+    // vacíos ahí): sin esto, CADA entrega creada en CADA test dispararía una
+    // llamada de red real a un servicio externo gratuito, solo por tener
+    // lat/lng (a diferencia del registro, acá nunca falta esa coordenada).
+    'nominatim' => [
+        'enabled' => env('NOMINATIM_ENABLED', true),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

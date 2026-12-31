@@ -154,9 +154,16 @@ class DeliveryController extends Controller
             'origin_lat' => ['required_without:business_branch_id', 'numeric', 'between:-90,90'],
             'origin_lng' => ['required_without:business_branch_id', 'numeric', 'between:-180,180'],
             'origin_address' => ['nullable', 'string', 'max:255'],
+            // Sector/barrio (ej. "Mapasingue") que AddressAutocomplete.vue ya
+            // saca de Google Places al elegir la sugerencia — pedido
+            // explícito del usuario para que el motorizado ubique mejor la
+            // dirección. Cuando Google no lo trae, queda null y lo completa
+            // después un job en segundo plano — ver App\Jobs\ResolveDeliverySector.
+            'origin_sector' => ['nullable', 'string', 'max:150'],
             'destination_lat' => ['required', 'numeric', 'between:-90,90'],
             'destination_lng' => ['required', 'numeric', 'between:-180,180'],
             'destination_address' => ['nullable', 'string', 'max:255'],
+            'destination_sector' => ['nullable', 'string', 'max:150'],
             'recipient_name' => ['required', 'string', 'max:150'],
             'recipient_phone' => ['nullable', 'string', 'max:30'],
             // Respaldo cuando el pedido es "para otra persona" y el
@@ -180,6 +187,10 @@ class DeliveryController extends Controller
             $validated['origin_lat'] = $branch->lat;
             $validated['origin_lng'] = $branch->lng;
             $validated['origin_address'] = $branch->address;
+            // La sucursal no trae sector propio — se resuelve igual que
+            // cualquier otro origen sin Google Places de por medio, ver
+            // DeliveryLifecycle::create().
+            $validated['origin_sector'] = null;
         }
 
         $quote = DeliveryQuoteCalculator::calculate(

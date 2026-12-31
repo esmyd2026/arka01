@@ -3,6 +3,7 @@
 namespace App\Services\Delivery;
 
 use App\Events\DeliveryStatusUpdated;
+use App\Jobs\ResolveDeliverySector;
 use App\Models\BusinessWalletEntry;
 use App\Models\CourierWalletEntry;
 use App\Models\Delivery;
@@ -47,6 +48,24 @@ class DeliveryLifecycle
         // ninguno, queda abierta para reclamo manual (Fase 5, ahora como
         // respaldo de la Fase 6).
         DeliveryDispatchAdvancer::startDispatch($delivery);
+
+        // Respaldo gratis vía Nominatim para el sector que Google Places no
+        // haya podido resolver (pedido explícito del usuario, ver
+        // App\Jobs\ResolveDeliverySector) — solo se encola lo que de verdad
+        // hace falta, nunca pisa un sector que ya vino en $attributes (de
+        // Google o copiado de una devolución, ver createReturn() más abajo).
+        // config('services.nominatim.enabled'): apagado en phpunit.xml, ver
+        // comentario en config/services.php — toda entrega en todo test
+        // tiene lat/lng, así que sin este apagador cada test de Delivery
+        // dispararía una llamada de red real.
+        if (config('services.nominatim.enabled')) {
+            if ($delivery->origin_sector === null) {
+                ResolveDeliverySector::dispatch($delivery->id, 'origin_sector', (float) $delivery->origin_lat, (float) $delivery->origin_lng);
+            }
+            if ($delivery->destination_sector === null) {
+                ResolveDeliverySector::dispatch($delivery->id, 'destination_sector', (float) $delivery->destination_lat, (float) $delivery->destination_lng);
+            }
+        }
 
         return $delivery->fresh();
     }
@@ -376,9 +395,11 @@ class DeliveryLifecycle
             'origin_lat' => $original->destination_lat,
             'origin_lng' => $original->destination_lng,
             'origin_address' => $original->destination_address,
+            'origin_sector' => $original->destination_sector,
             'destination_lat' => $original->origin_lat,
             'destination_lng' => $original->origin_lng,
             'destination_address' => $original->origin_address,
+            'destination_sector' => $original->origin_sector,
             'recipient_name' => $original->business->name,
             'recipient_phone' => $original->business->phone,
             'package_description' => $reason ?? 'Devolución de la entrega '.$original->public_id,

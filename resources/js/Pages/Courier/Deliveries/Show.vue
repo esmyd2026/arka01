@@ -193,8 +193,8 @@ onBeforeUnmount(() => {
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">
                     <p><span class="text-arka-text-muted">Negocio:</span> <span class="text-arka-text">{{ delivery.business?.name }}</span></p>
                     <p v-if="delivery.external_order_number"><span class="text-arka-text-muted">N° de pedido:</span> <span class="text-arka-text">{{ delivery.external_order_number }}</span></p>
-                    <p><span class="text-arka-text-muted">Recoger en:</span> <span class="text-arka-text">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }}</span></p>
-                    <p><span class="text-arka-text-muted">Entregar en:</span> <span class="text-arka-text">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</span></p>
+                    <p><span class="text-arka-text-muted">Recoger en:</span> <span class="text-arka-text">{{ [delivery.origin_sector, delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`].filter(Boolean).join(' — ') }}</span></p>
+                    <p><span class="text-arka-text-muted">Entregar en:</span> <span class="text-arka-text">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</span></p>
                     <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
                     <p v-if="delivery.secondary_contact_phone">
                         <span class="text-arka-text-muted">Si no contesta, llamar a:</span>

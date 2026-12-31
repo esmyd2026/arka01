@@ -67,9 +67,11 @@ const form = useForm({
     origin_lat: '',
     origin_lng: '',
     origin_address: '',
+    origin_sector: '',
     destination_lat: '',
     destination_lng: '',
     destination_address: '',
+    destination_sector: '',
     recipient_name: '',
     recipient_phone: '',
     secondary_contact_name: '',
@@ -217,7 +219,7 @@ onBeforeUnmount(() => {
                             v-model="form.origin_address"
                             placeholder="Buscar dirección, pegar coordenadas o un link de Google Maps…"
                             :favorites="originFavorites"
-                            @place-selected="(place) => { form.origin_lat = place.lat; form.origin_lng = place.lng; form.origin_address = place.address; if (place.branchId) form.business_branch_id = place.branchId; }"
+                            @place-selected="(place) => { form.origin_lat = place.lat; form.origin_lng = place.lng; form.origin_address = place.address; form.origin_sector = place.sector ?? ''; if (place.branchId) form.business_branch_id = place.branchId; }"
                             @clear="() => { form.origin_lat = ''; form.origin_lng = ''; }"
                         />
                         <InputError class="mt-1" :message="form.errors.origin_lat" />
@@ -231,7 +233,7 @@ onBeforeUnmount(() => {
                             v-model="form.destination_address"
                             placeholder="Buscar dirección, pegar coordenadas o un link de Google Maps…"
                             :favorites="destinationFavorites"
-                            @place-selected="(place) => { form.destination_lat = place.lat; form.destination_lng = place.lng; form.destination_address = place.address; }"
+                            @place-selected="(place) => { form.destination_lat = place.lat; form.destination_lng = place.lng; form.destination_address = place.address; form.destination_sector = place.sector ?? ''; }"
                             @clear="() => { form.destination_lat = ''; form.destination_lng = ''; }"
                         />
                         <InputError class="mt-1" :message="form.errors.destination_lat" />
@@ -376,7 +378,7 @@ onBeforeUnmount(() => {
                                      tener que entrar al detalle. -->
                                 <span v-if="delivery.external_order_number" class="text-xs font-normal text-arka-text-muted">· {{ delivery.external_order_number }}</span>
                             </p>
-                            <p class="text-sm text-arka-text-muted">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</p>
+                            <p class="text-sm text-arka-text-muted">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</p>
                             <p class="text-xs text-arka-text-muted">{{ delivery.distance_km }} km<span v-if="delivery.price != null"> · {{ formatCurrency(delivery.price, country) }}</span></p>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">

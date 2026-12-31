@@ -49,6 +49,11 @@
         <env name="WHATSAPP_WEBHOOK_VERIFY_TOKEN" value=""/>
         <env name="GOOGLE_CLIENT_ID" value=""/>
         <env name="GOOGLE_CLIENT_SECRET" value=""/>
+        <!-- Toda entrega creada en los tests de Delivery tiene lat/lng
+             (a diferencia del registro, donde la ubicación es opcional) —
+             sin apagar esto, App\Jobs\ResolveDeliverySector dispararía una
+             llamada de red real a Nominatim en cada una de ellas. -->
+        <env name="NOMINATIM_ENABLED" value="false"/>
         <!-- Mismo criterio: los tests nunca deben mandar eventos a un
              proyecto real de Sentry, aunque el .env real ya tenga un DSN
              configurado. -->

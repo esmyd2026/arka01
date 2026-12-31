@@ -531,9 +531,17 @@ components:
         origin_lat: { type: number }
         origin_lng: { type: number }
         origin_address: { type: string, nullable: true }
+        origin_sector:
+          type: string
+          nullable: true
+          description: Sector/barrio del origen (ej. "Mapasingue") — null hasta que se resuelva, nunca bloquea nada.
         destination_lat: { type: number }
         destination_lng: { type: number }
         destination_address: { type: string, nullable: true }
+        destination_sector:
+          type: string
+          nullable: true
+          description: Sector/barrio del destino (ej. "Alborada") — null hasta que se resuelva, nunca bloquea nada.
         recipient_name: { type: string }
         recipient_phone: { type: string, nullable: true }
         package_description: { type: string, nullable: true }

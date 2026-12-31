@@ -275,6 +275,24 @@ async function fetchSuggestions(text) {
     }
 }
 
+// Pedido explícito del usuario: que la dirección sea más descriptiva para
+// el motorizado — "si va a Mapasingue, que diga Mapasingue" — en vez de
+// solo la dirección cruda de Google (que a veces viene vacía o poco clara).
+// `addressComponents` viene en la MISMA respuesta de fetchFields(), sin
+// costo ni llamada extra — se busca el componente más parecido a un
+// sector/barrio, de más a menos específico. Cuando Google no lo tenga
+// mapeado (pasa seguido en Ecuador) queda null y lo completa después un
+// job en segundo plano vía OpenStreetMap — ver App\Jobs\ResolveDeliverySector.
+const SECTOR_COMPONENT_TYPES = ['sublocality_level_1', 'sublocality', 'neighborhood', 'sublocality_level_2'];
+
+function extractSector(addressComponents) {
+    for (const type of SECTOR_COMPONENT_TYPES) {
+        const match = addressComponents?.find((component) => component.types.includes(type));
+        if (match) return match.longText;
+    }
+    return null;
+}
+
 // Bug real reportado ("el precio se queda pegado en un valor anterior"):
 // fetchFields() es asíncrono — si el cliente toca una sugerencia y, antes de
 // que resuelva, toca otra (o la misma dos veces seguidas), la que resuelve
@@ -295,7 +313,7 @@ async function selectSuggestion(suggestion) {
 
     try {
         const place = suggestion.placePrediction.toPlace();
-        await place.fetchFields({ fields: ['location', 'formattedAddress'] });
+        await place.fetchFields({ fields: ['location', 'formattedAddress', 'addressComponents'] });
         if (myToken !== selectionToken) return;
 
         emit('update:modelValue', place.formattedAddress ?? suggestion.placePrediction.text.text);
@@ -303,6 +321,7 @@ async function selectSuggestion(suggestion) {
             lat: place.location.lat(),
             lng: place.location.lng(),
             address: place.formattedAddress ?? suggestion.placePrediction.text.text,
+            sector: extractSector(place.addressComponents),
         });
     } catch {
         // Se pudo listar la sugerencia pero no resolver sus coordenadas — se

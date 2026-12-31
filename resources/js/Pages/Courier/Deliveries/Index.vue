@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
                             </p>
                             <p class="text-sm text-arka-text-muted">
                                 {{ STOP_LABEL[delivery.next_stop] ?? '' }}
-                                {{ delivery.next_stop === 'pickup' ? (delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`) : (delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`) }}
+                                {{ delivery.next_stop === 'pickup' ? [delivery.origin_sector, delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`].filter(Boolean).join(' — ') : [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}
                                 <span v-if="delivery.next_stop_distance_km != null"> · {{ delivery.next_stop_distance_km }} km</span>
                             </p>
                         </div>
@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
                     <div v-for="delivery in available" :key="delivery.id" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka">
                         <div>
                             <p class="text-arka-text font-medium">{{ delivery.business?.name }}</p>
-                            <p class="text-sm text-arka-text-muted">{{ delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}` }} &rarr; {{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</p>
+                            <p class="text-sm text-arka-text-muted">{{ [delivery.origin_sector, delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`].filter(Boolean).join(' — ') }} &rarr; {{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</p>
                             <p class="text-sm text-arka-text-muted">{{ delivery.distance_km }} km</p>
                             <p v-if="delivery.courier_user_id === myId" class="text-xs text-arka-warning">Le llegó a usted primero — respóndala pronto, si no pasa al siguiente.</p>
                         </div>
@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
                     <Link v-for="delivery in delivered.data" :key="delivery.id" :href="route('courier.deliveries.show', delivery.id)" class="flex items-center justify-between gap-4 p-3 bg-arka-base/30 rounded-arka hover:bg-arka-base/50">
                         <div>
                             <p class="text-arka-text font-medium">{{ delivery.business?.name }}</p>
-                            <p class="text-sm text-arka-text-muted">{{ delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}` }}</p>
+                            <p class="text-sm text-arka-text-muted">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</p>
                         </div>
                     </Link>
                     <p v-if="!delivered.data.length" class="text-sm text-arka-text-muted">Todavía no tiene entregas completadas.</p>
