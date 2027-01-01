@@ -79,6 +79,12 @@ class BusinessDeliveryFleetController extends Controller
             'courierStats' => $courierStats,
             'payoutEnabled' => $business->hasPlatformPayout(),
             'autoReassignCourier' => $business->auto_reassign_courier,
+            // Pedido explícito del usuario: "permite que el negocio pueda
+            // colocar el tiempo de vencimiento de cada solicitud" — 0 es
+            // el sentinel de "sin límite" (ver Business::offerTimeoutSeconds()),
+            // se manda tal cual para que el <select> del frontend lo
+            // reconozca como una opción más, no como "todavía sin configurar".
+            'offerTimeoutSeconds' => $business->offer_timeout_seconds,
         ]);
     }
 
@@ -99,6 +105,29 @@ class BusinessDeliveryFleetController extends Controller
         return back()->with('status', $validated['auto_reassign_courier']
             ? 'Asignación automática activada: si se agota tu flota, se le ofrecerá a quien se conecte y sea elegible.'
             : 'Asignación automática desactivada.');
+    }
+
+    /**
+     * Pedido explícito del usuario: "permite que el negocio pueda colocar
+     * el tiempo de vencimiento de cada solicitud que se le envía a un
+     * motorizado... o simplemente no colocarle tiempo" — ver
+     * DeliveryDispatchAdvancer::offerTo(), que lee este valor en cada
+     * oferta nueva (no afecta a las que ya están en curso). `0` es el
+     * sentinel de "sin límite" (ver Business::offerTimeoutSeconds()).
+     */
+    public function updateOfferTimeout(Request $request): RedirectResponse
+    {
+        $business = $request->user()->business()->firstOrFail();
+
+        $validated = $request->validate([
+            'offer_timeout_seconds' => ['required', 'integer', 'min:0', 'max:3600'],
+        ]);
+
+        $business->update(['offer_timeout_seconds' => $validated['offer_timeout_seconds']]);
+
+        return back()->with('status', $validated['offer_timeout_seconds'] > 0
+            ? "Las ofertas a un motorizado ahora vencen a los {$validated['offer_timeout_seconds']} segundos."
+            : 'Las ofertas a un motorizado ya no vencen solas — vas a tener que reasignarlas a mano si no responden.');
     }
 
     public function invite(Request $request): RedirectResponse

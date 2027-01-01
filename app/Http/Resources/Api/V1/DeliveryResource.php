@@ -76,6 +76,17 @@ class DeliveryResource extends JsonResource
             // ESTE motorizado (ver DeliveryDispatchAdvancer::offerTo()).
             // Pedido explícito del usuario: antes la app no sabía que una
             // oferta tenía tiempo límite, se veía igual que una ya aceptada.
+            //
+            // Pedido explícito del usuario ("o simplemente no colocarle
+            // tiempo"): ahora una oferta puntual puede no tener vencimiento
+            // (el negocio eligió "sin límite", ver
+            // Business::offerTimeoutSeconds()) — en ese caso esta columna
+            // queda NULL igual que en una entrega del pool general, así
+            // que ya no alcanza por sí sola para distinguir "me están
+            // ofreciendo esto puntual, tengo que responder" de "esto es
+            // del pool, cualquiera la puede tomar". `is_assigned_offer` es
+            // esa señal, independiente de si hay cronómetro o no.
+            'is_assigned_offer' => $this->status === 'searching_courier' && $this->courier_user_id !== null,
             'current_offer_expires_at' => $this->current_offer_expires_at,
             // Billetera de pagos Delivery — solo tiene sentido mostrarlo si el
             // negocio está en modo pago periódico, ver

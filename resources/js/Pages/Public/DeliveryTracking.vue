@@ -115,7 +115,13 @@ const tipping = ref(false);
 const tipError = ref('');
 
 function formatTipAmount(amount) {
-    return amount % 1 === 0 ? `$${amount}` : `$${amount.toFixed(2)}`;
+    // Bug real reportado por el usuario ("o.toFixed is not a function") —
+    // `tip_amount` puede llegar como string desde el backend (cast
+    // `decimal:2` de Eloquent al leerlo directo, ver
+    // PublicDeliveryTrackingController::tip()); Number() lo deja number sin
+    // importar de cuál de los dos caminos haya llegado.
+    const value = Number(amount);
+    return value % 1 === 0 ? `$${value}` : `$${value.toFixed(2)}`;
 }
 
 async function toggleTip(amount) {

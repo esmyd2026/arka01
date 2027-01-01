@@ -362,4 +362,45 @@ class DeliveryFleetTest extends TestCase
 
         $this->assertFalse($business->fresh()->auto_reassign_courier);
     }
+
+    /**
+     * Pedido explícito del usuario: "permite que el negocio pueda colocar
+     * el tiempo de vencimiento de cada solicitud... 90 segundos o 180
+     * segundos, o simplemente no colocarle tiempo" — ver
+     * BusinessDeliveryFleetController::updateOfferTimeout().
+     */
+    public function test_a_business_can_set_a_custom_offer_timeout(): void
+    {
+        $business = $this->approvedBusiness();
+        $this->assertSame(30, $business->offer_timeout_seconds);
+
+        $this->actingAs($business->user)
+            ->patch(route('business.fleet.offer-timeout'), ['offer_timeout_seconds' => 180])
+            ->assertRedirect();
+
+        $this->assertSame(180, $business->fresh()->offer_timeout_seconds);
+    }
+
+    public function test_a_business_can_disable_the_offer_timeout(): void
+    {
+        $business = $this->approvedBusiness();
+
+        $this->actingAs($business->user)
+            ->patch(route('business.fleet.offer-timeout'), ['offer_timeout_seconds' => 0])
+            ->assertRedirect();
+
+        $this->assertSame(0, $business->fresh()->offer_timeout_seconds);
+        $this->assertNull($business->fresh()->offerTimeoutSeconds());
+    }
+
+    public function test_the_offer_timeout_rejects_an_unreasonably_large_value(): void
+    {
+        $business = $this->approvedBusiness();
+
+        $this->actingAs($business->user)
+            ->patch(route('business.fleet.offer-timeout'), ['offer_timeout_seconds' => 999999])
+            ->assertSessionHasErrors('offer_timeout_seconds');
+
+        $this->assertSame(30, $business->fresh()->offer_timeout_seconds);
+    }
 }

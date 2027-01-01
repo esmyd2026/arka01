@@ -441,4 +441,92 @@ class DeliveryDispatchTest extends TestCase
         $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
         $this->assertSame($closest->user_id, $delivery->courier_user_id);
     }
+
+    /**
+     * Pedido explícito del usuario: "el negocio pueda colocar el tiempo de
+     * vencimiento de cada solicitud... 90 segundos o 180 segundos" — ver
+     * Business::offerTimeoutSeconds()/DeliveryDispatchAdvancer::offerTo().
+     */
+    public function test_a_business_can_configure_a_custom_offer_timeout(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $business->update(['offer_timeout_seconds' => 90]);
+        $courier = $this->courierInFleetAt($business, -0.1810, -78.4680);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertNotNull($delivery->current_offer_expires_at);
+        $this->assertTrue(
+            $delivery->current_offer_expires_at->betweenIncluded(now()->addSeconds(85), now()->addSeconds(95)),
+        );
+
+        Queue::assertPushed(ExpireDeliveryOffer::class, fn (ExpireDeliveryOffer $job) => $job->deliveryId === $delivery->id
+            && $job->expectedCurrentCourierId === $courier->user_id);
+    }
+
+    /**
+     * Pedido explícito del usuario: "simplemente no colocarle tiempo" — la
+     * oferta queda asignada sin cronómetro: nunca se encola
+     * ExpireDeliveryOffer, y current_offer_expires_at queda null (igual
+     * que en una entrega del pool general) — is_assigned_offer es la señal
+     * que de verdad distingue "me están ofreciendo esto puntual" en ese caso.
+     */
+    public function test_a_business_can_disable_the_offer_timeout_entirely(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $business->update(['offer_timeout_seconds' => 0]);
+        $courier = $this->courierInFleetAt($business, -0.1810, -78.4680);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+        $this->assertSame($courier->user_id, $delivery->courier_user_id);
+        $this->assertNull($delivery->current_offer_expires_at);
+
+        Queue::assertNotPushed(ExpireDeliveryOffer::class);
+    }
+
+    /**
+     * El endpoint móvil es el que de verdad consume is_assigned_offer (ver
+     * la auditoría que motivó este campo) — confirma que distingue
+     * correctamente una oferta puntual sin cronómetro de una del pool
+     * general, ambas con current_offer_expires_at en null.
+     */
+    public function test_is_assigned_offer_distinguishes_a_no_timeout_pointed_offer_from_the_pool(): void
+    {
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $business->update(['offer_timeout_seconds' => 0]);
+        $pointedCourier = $this->courierInFleetAt($business, -0.1810, -78.4680);
+        // Fuera de rango para el motor automático (mismo truco que
+        // test_a_courier_out_of_range_is_not_offered_automatically): nunca
+        // entra a la cola de candidatos, así que al rechazar el único
+        // candidato real la entrega se agota de verdad hacia el pool en
+        // vez de ofrecérsela a este — pero al ser parte de la MISMA flota,
+        // igual la ve en "disponibles" (esa lista no filtra por distancia).
+        $poolCourier = $this->courierInFleetAt($business, -40.0, -70.0, ['max_request_distance_km' => 5]);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $pointed = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $response = $this->actingAs($pointedCourier->user)->getJson('/api/v1/courier/deliveries');
+        $assignedRow = collect($response->json('assigned'))->firstOrFail(fn ($row) => $row['id'] === $pointed->id);
+        $this->assertTrue($assignedRow['is_assigned_offer']);
+        $this->assertNull($assignedRow['current_offer_expires_at']);
+
+        // Agotar la única candidata deja la entrega abierta para el pool —
+        // ahí is_assigned_offer tiene que pasar a false para cualquiera
+        // que la mire, aunque el cronómetro ya era null desde el principio.
+        DeliveryDispatchAdvancer::advanceOrExpire($pointed->id, $pointedCourier->user_id, 'rejected');
+
+        $poolResponse = $this->actingAs($poolCourier->user)->getJson('/api/v1/courier/deliveries');
+        $availableRow = collect($poolResponse->json('available'))->firstOrFail(fn ($row) => $row['id'] === $pointed->id);
+        $this->assertFalse($availableRow['is_assigned_offer']);
+    }
 }

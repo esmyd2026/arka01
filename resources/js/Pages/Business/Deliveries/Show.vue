@@ -224,6 +224,25 @@ async function assignCourier(courier) {
 // (ver routes/channels.php, delivery.{id}): recarga la prop `delivery` sola
 // cuando el motorizado avanza de estado o actualiza su posición, en vez de
 // depender de que el negocio recargue la página a mano.
+// Pedido explícito del usuario: "indicarle al negocio que el motorizado no
+// la tomó" — venció el cronómetro de la oferta puntual, o el motorizado la
+// rechazó a mano (ver App\Events\DeliveryOfferNotTaken). Solo informativo,
+// `delivery.status` no cambia (sigue en "searching_courier" mientras la
+// cola avanza) — por eso necesita su propio evento aparte del de estado.
+const offerNotTakenMessage = ref('');
+let offerNotTakenTimeout = null;
+
+function showOfferNotTakenMessage(event) {
+    const who = event.courier_name ?? 'El motorizado';
+    const what = event.reason === 'rejected' ? 'rechazó la oferta' : 'no respondió a tiempo';
+    offerNotTakenMessage.value = event.pool_exhausted
+        ? `${who} ${what} y ya no queda nadie más de tu flota disponible.`
+        : `${who} ${what} — pasando a ofrecérsela al siguiente de tu flota.`;
+
+    clearTimeout(offerNotTakenTimeout);
+    offerNotTakenTimeout = setTimeout(() => (offerNotTakenMessage.value = ''), 8000);
+}
+
 onMounted(() => {
     fetchFleetMap();
     window.Echo.private(`delivery.${props.delivery.id}`)
@@ -231,16 +250,18 @@ onMounted(() => {
         .listen('.courier.location.updated', () => {
             router.reload({ only: ['delivery'] });
             fetchFleetMap();
-        });
+        })
+        .listen('.delivery.offer.not-taken', showOfferNotTakenMessage);
 });
 
 onBeforeUnmount(() => {
     window.Echo.leave(`delivery.${props.delivery.id}`);
+    clearTimeout(offerNotTakenTimeout);
 });
 </script>
 
 <template>
-    <Head :title="`Entrega a ${delivery.recipient_name}`" />
+    <Head :title="delivery.external_order_number ? `Pedido #${delivery.external_order_number}` : `Entrega a ${delivery.recipient_name}`" />
 
     <AuthenticatedLayout>
         <template #header>
@@ -248,7 +269,17 @@ onBeforeUnmount(() => {
                 <Link :href="route('business.deliveries.index')" class="text-sm text-arka-primary hover:text-arka-primary-bright">
                     &larr; Entregas
                 </Link>
-                <h2 class="font-semibold text-xl text-arka-text leading-tight">{{ delivery.recipient_name }}</h2>
+                <!-- Pedido explícito del usuario: "colócale el número de
+                     orden arriba, que nos manda el negocio como tal" — el
+                     primer dato que el negocio reconoce de un vistazo es SU
+                     PROPIO número de pedido (el que mandó al crear la
+                     entrega, ej. desde Piqueos), no el nombre del
+                     destinatario. -->
+                <h2 class="font-semibold text-xl text-arka-text leading-tight">
+                    <template v-if="delivery.external_order_number">Pedido #{{ delivery.external_order_number }}</template>
+                    <template v-else>{{ delivery.recipient_name }}</template>
+                </h2>
+                <p v-if="delivery.external_order_number" class="text-sm text-arka-text-muted">{{ delivery.recipient_name }}</p>
             </div>
         </template>
 
@@ -258,6 +289,15 @@ onBeforeUnmount(() => {
                     <p class="text-sm font-medium text-arka-primary">Estado: {{ STATUS_LABEL[delivery.status] ?? delivery.status }}</p>
                     <p v-if="delivery.cancellation_reason" class="mt-1 text-xs text-arka-text-muted">Motivo: {{ delivery.cancellation_reason }}</p>
                     <p v-if="delivery.failure_reason" class="mt-1 text-xs text-arka-danger">Motivo del fallo: {{ delivery.failure_reason }}</p>
+                </div>
+
+                <!-- Pedido explícito del usuario: "indicarle al negocio que
+                     el motorizado no la tomó" — en vivo, mientras sigue
+                     mirando esta pantalla (ver DeliveryOfferNotTaken). Se
+                     borra sola a los pocos segundos, no hace falta
+                     cerrarla a mano. -->
+                <div v-if="offerNotTakenMessage" class="p-4 rounded-arka bg-arka-warning/10 border border-arka-warning/30">
+                    <p class="text-sm font-medium text-arka-warning">{{ offerNotTakenMessage }}</p>
                 </div>
 
                 <!-- Código de recogida (vertical Delivery) — dictárselo de
@@ -415,64 +455,141 @@ onBeforeUnmount(() => {
                     </p>
                 </div>
 
-                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-2 text-sm">
-                    <p><span class="text-arka-text-muted">Origen:</span> <span class="text-arka-text">{{ [delivery.origin_sector, delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`].filter(Boolean).join(' — ') }}</span></p>
-                    <p><span class="text-arka-text-muted">Destino:</span> <span class="text-arka-text">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</span></p>
-                    <p><span class="text-arka-text-muted">Destinatario:</span> <span class="text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span></p>
-                    <p v-if="delivery.secondary_contact_phone">
-                        <span class="text-arka-text-muted">Contacto secundario:</span>
-                        <span class="text-arka-text">{{ delivery.secondary_contact_name || 'Quien hizo el pedido' }} · {{ delivery.secondary_contact_phone }}</span>
-                    </p>
-                    <p v-if="delivery.package_description"><span class="text-arka-text-muted">Paquete:</span> <span class="text-arka-text">{{ delivery.package_description }}</span></p>
-                    <p v-if="delivery.external_order_number"><span class="text-arka-text-muted">N° de pedido:</span> <span class="text-arka-text">{{ delivery.external_order_number }}</span></p>
-                    <div v-if="delivery.order_items?.length">
-                        <span class="text-arka-text-muted">Pedido:</span>
-                        <ul class="mt-1 ms-4 list-disc text-arka-text">
+                <!-- Detalle del pedido, estilo ticket (pedido explícito del
+                     usuario: "colócale el número de orden arriba... y
+                     estructúralo así como se lo estructuramos en app al
+                     motorizado") — mismas secciones y el mismo orden que
+                     `_ticketCard()` en delivery_detail_screen.dart
+                     (Flutter): el número de pedido va primero, después
+                     "Datos del cliente" y "Productos y notas", con líneas
+                     punteadas separando cada bloque en vez de una lista
+                     plana de párrafos. -->
+                <div class="bg-arka-card shadow rounded-arka overflow-hidden">
+                    <div class="p-4 sm:p-6">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-arka-primary">Detalle del pedido</p>
+                        <p class="mt-1 text-lg font-bold text-arka-text">
+                            Pedido #{{ delivery.external_order_number || delivery.public_id }}
+                        </p>
+                    </div>
+
+                    <div class="border-t border-dashed border-arka-border"></div>
+
+                    <div class="p-4 sm:p-6 space-y-2 text-sm">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-arka-text-muted">Datos del cliente</p>
+                        <div class="flex items-start justify-between gap-4">
+                            <span class="text-arka-text-muted">Destinatario</span>
+                            <span class="text-right text-arka-text">{{ delivery.recipient_name }} · {{ delivery.recipient_phone }}</span>
+                        </div>
+                        <div v-if="delivery.secondary_contact_phone" class="flex items-start justify-between gap-4">
+                            <span class="text-arka-text-muted">Contacto secundario</span>
+                            <span class="text-right text-arka-text">{{ delivery.secondary_contact_name || 'Quien hizo el pedido' }} · {{ delivery.secondary_contact_phone }}</span>
+                        </div>
+                        <div class="flex items-start justify-between gap-4">
+                            <span class="text-arka-text-muted">Origen</span>
+                            <span class="text-right text-arka-text">{{ [delivery.origin_sector, delivery.origin_address || `${delivery.origin_lat}, ${delivery.origin_lng}`].filter(Boolean).join(' — ') }}</span>
+                        </div>
+                        <div class="flex items-start justify-between gap-4">
+                            <span class="text-arka-text-muted">Destino</span>
+                            <span class="text-right text-arka-text">{{ [delivery.destination_sector, delivery.destination_address || `${delivery.destination_lat}, ${delivery.destination_lng}`].filter(Boolean).join(' — ') }}</span>
+                        </div>
+                        <div class="flex items-start justify-between gap-4">
+                            <span class="text-arka-text-muted">Distancia</span>
+                            <span class="text-right text-arka-text">{{ delivery.distance_km }} km</span>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-dashed border-arka-border"></div>
+
+                    <div class="p-4 sm:p-6 space-y-2 text-sm">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-arka-text-muted">Productos y notas</p>
+
+                        <!-- Mismo criterio que el ticket de la app: `package_description`
+                             es solo un resumen libre y se repite con
+                             `order_items` cuando el pedido ya viene
+                             detallado — acá solo se muestra uno u otro. -->
+                        <p v-if="!delivery.order_items?.length && delivery.package_description" class="rounded-arka bg-arka-base/50 p-2 text-arka-text">
+                            {{ delivery.package_description }}
+                        </p>
+                        <ul v-if="delivery.order_items?.length" class="ms-4 list-disc text-arka-text">
                             <li v-for="(item, index) in delivery.order_items" :key="index">
                                 {{ item.quantity ? `${item.quantity}x ` : '' }}{{ item.name }}
                                 <span v-if="item.notes" class="text-arka-text-muted"> — {{ item.notes }}</span>
                             </li>
                         </ul>
-                    </div>
-                    <p v-if="delivery.order_total != null"><span class="text-arka-text-muted">Total del pedido:</span> <span class="text-arka-text">{{ formatCurrency(delivery.order_total, country) }}</span></p>
-                    <p v-if="delivery.notes"><span class="text-arka-text-muted">Notas:</span> <span class="text-arka-text">{{ delivery.notes }}</span></p>
-                    <p><span class="text-arka-text-muted">Distancia:</span> <span class="text-arka-text">{{ delivery.distance_km }} km</span></p>
-                    <p v-if="delivery.payment_method"><span class="text-arka-text-muted">Cómo se cobró:</span> <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span></p>
-                    <p v-if="delivery.order_payment_method === 'transfer'"><span class="text-arka-text-muted">Pago del pedido:</span> <span class="text-arka-text">Transferencia — ya pagado, el motorizado no cobra nada</span></p>
-                    <template v-if="delivery.order_payment_method === 'cash'">
-                        <p><span class="text-arka-text-muted">Cobrar en efectivo:</span> <span class="text-arka-text">{{ formatCurrency(delivery.cash_to_collect, country) }}</span></p>
-                        <p>
-                            <span class="text-arka-text-muted">Efectivo entregado por el motorizado:</span>
-                            <span :class="delivery.cash_settled_at ? 'text-arka-primary' : 'text-arka-warning'">
-                                <template v-if="delivery.cash_settled_at">Confirmado — {{ new Date(delivery.cash_settled_at).toLocaleString('es-EC') }}</template>
-                                <template v-else-if="delivery.cash_settlement_requested_at">El motorizado avisó que ya pagó ({{ new Date(delivery.cash_settlement_requested_at).toLocaleString('es-EC') }}) — falta que lo confirmes</template>
-                                <template v-else>Pendiente</template>
-                            </span>
+
+                        <div v-if="delivery.order_total != null" class="flex items-center justify-between gap-4 pt-1">
+                            <span class="text-arka-text-muted">Subtotal</span>
+                            <span class="text-arka-text">{{ formatCurrency(delivery.order_total, country) }}</span>
+                        </div>
+                        <div v-if="delivery.price_breakdown" class="flex items-center justify-between gap-4">
+                            <span class="text-arka-text-muted">Envío</span>
+                            <span class="text-arka-text">{{ formatCurrency(delivery.price_breakdown.total_price, country) }}</span>
+                        </div>
+                        <div v-if="delivery.order_total != null && delivery.price_breakdown" class="flex items-center justify-between gap-4 border-t border-arka-border pt-2 font-semibold">
+                            <span class="text-arka-text">Total</span>
+                            <span class="text-arka-text">{{ formatCurrency(delivery.order_total + delivery.price_breakdown.total_price, country) }}</span>
+                        </div>
+
+                        <p v-if="delivery.notes" class="rounded-arka bg-arka-warning/10 border border-arka-warning/30 p-2 text-arka-text">
+                            <span class="font-semibold text-arka-warning">Nota del pedido:</span> {{ delivery.notes }}
                         </p>
-                        <PrimaryButton v-if="!delivery.cash_settled_at" :disabled="settlingCash" @click="confirmCashSettlement">
-                            Confirmar que recibí el efectivo
-                        </PrimaryButton>
-                    </template>
-                    <p v-if="delivery.tip_amount"><span class="text-arka-text-muted">Propina del cliente:</span> <span class="text-arka-text">{{ formatCurrency(delivery.tip_amount, country) }} — va directo al motorizado, no te la cobra a ti</span></p>
-                    <p v-if="delivery.business_wallet_entry"><span class="text-arka-text-muted">Le debe a la plataforma por esta entrega:</span> <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span></p>
-                    <div v-if="delivery.courier" class="flex items-center gap-2">
-                        <span class="text-arka-text-muted">Motorizado:</span>
-                        <UserAvatar :user="delivery.courier" size-class="h-6 w-6 text-xs" />
-                        <span class="text-arka-text">{{ delivery.courier.full_name }}</span>
                     </div>
-                    <p v-if="delivery.is_return"><span class="text-arka-warning">Esta es una devolución</span> de la entrega original.</p>
-                    <p v-if="delivery.return_delivery">
-                        <Link :href="route('business.deliveries.show', delivery.return_delivery.id)" class="text-arka-primary">
-                            Ver la devolución de esta entrega &rarr;
-                        </Link>
-                    </p>
-                    <div class="pt-2 flex flex-wrap gap-2">
-                        <SecondaryButton type="button" :disabled="copyingLink" @click="copyTrackingLink">
-                            {{ linkCopied ? 'Enlace copiado' : 'Copiar enlace de seguimiento' }}
-                        </SecondaryButton>
-                        <PrimaryButton v-if="delivery.can_request_return" type="button" @click="requestReturn">
-                            Pedir devolución
-                        </PrimaryButton>
+
+                    <div class="border-t border-dashed border-arka-border"></div>
+
+                    <div class="p-4 sm:p-6 space-y-2 text-sm">
+                        <p v-if="delivery.payment_method" class="flex items-center justify-between gap-4">
+                            <span class="text-arka-text-muted">Cómo se cobró</span>
+                            <span class="text-arka-text">{{ delivery.payment_method === 'efectivo' ? 'Efectivo (al motorizado, directo)' : 'Facturado' }}</span>
+                        </p>
+                        <p v-if="delivery.order_payment_method === 'transfer'" class="flex items-center justify-between gap-4">
+                            <span class="text-arka-text-muted">Pago del pedido</span>
+                            <span class="text-arka-primary">Transferencia — ya pagado, el motorizado no cobra nada</span>
+                        </p>
+                        <template v-if="delivery.order_payment_method === 'cash'">
+                            <p class="flex items-center justify-between gap-4">
+                                <span class="text-arka-text-muted">Cobrar en efectivo</span>
+                                <span class="text-lg font-bold text-arka-warning">{{ formatCurrency(delivery.cash_to_collect, country) }}</span>
+                            </p>
+                            <p class="flex items-start justify-between gap-4">
+                                <span class="text-arka-text-muted">Efectivo entregado por el motorizado</span>
+                                <span class="text-right" :class="delivery.cash_settled_at ? 'text-arka-primary' : 'text-arka-warning'">
+                                    <template v-if="delivery.cash_settled_at">Confirmado — {{ new Date(delivery.cash_settled_at).toLocaleString('es-EC') }}</template>
+                                    <template v-else-if="delivery.cash_settlement_requested_at">El motorizado avisó que ya pagó ({{ new Date(delivery.cash_settlement_requested_at).toLocaleString('es-EC') }}) — falta que lo confirmes</template>
+                                    <template v-else>Pendiente</template>
+                                </span>
+                            </p>
+                            <PrimaryButton v-if="!delivery.cash_settled_at" :disabled="settlingCash" @click="confirmCashSettlement">
+                                Confirmar que recibí el efectivo
+                            </PrimaryButton>
+                        </template>
+                        <p v-if="delivery.tip_amount" class="flex items-center justify-between gap-4">
+                            <span class="text-arka-text-muted">Propina del cliente</span>
+                            <span class="text-arka-text">{{ formatCurrency(delivery.tip_amount, country) }} — va directo al motorizado</span>
+                        </p>
+                        <p v-if="delivery.business_wallet_entry" class="flex items-center justify-between gap-4">
+                            <span class="text-arka-text-muted">Le debes a la plataforma por esta entrega</span>
+                            <span class="text-arka-text">{{ formatCurrency(delivery.business_wallet_entry.amount, country) }}</span>
+                        </p>
+                        <div v-if="delivery.courier" class="flex items-center gap-2">
+                            <span class="text-arka-text-muted">Motorizado:</span>
+                            <UserAvatar :user="delivery.courier" size-class="h-6 w-6 text-xs" />
+                            <span class="text-arka-text">{{ delivery.courier.full_name }}</span>
+                        </div>
+                        <p v-if="delivery.is_return"><span class="text-arka-warning">Esta es una devolución</span> de la entrega original.</p>
+                        <p v-if="delivery.return_delivery">
+                            <Link :href="route('business.deliveries.show', delivery.return_delivery.id)" class="text-arka-primary">
+                                Ver la devolución de esta entrega &rarr;
+                            </Link>
+                        </p>
+                        <div class="pt-2 flex flex-wrap gap-2">
+                            <SecondaryButton type="button" :disabled="copyingLink" @click="copyTrackingLink">
+                                {{ linkCopied ? 'Enlace copiado' : 'Copiar enlace de seguimiento' }}
+                            </SecondaryButton>
+                            <PrimaryButton v-if="delivery.can_request_return" type="button" @click="requestReturn">
+                                Pedir devolución
+                            </PrimaryButton>
+                        </div>
                     </div>
                 </div>
 

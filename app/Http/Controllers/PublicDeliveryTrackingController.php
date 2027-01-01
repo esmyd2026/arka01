@@ -100,7 +100,15 @@ class PublicDeliveryTrackingController extends Controller
             'tip_amount' => (float) $delivery->tip_amount === (float) $validated['amount'] ? null : $validated['amount'],
         ]);
 
-        return response()->json(['tip_amount' => $delivery->fresh()->tip_amount]);
+        // Bug real reportado por el usuario: "TypeError: o.toFixed is not a
+        // function" al tocar un botón de propina — `tip_amount` tiene cast
+        // `decimal:2`, que Eloquent devuelve como STRING al leerlo directo
+        // (un detalle conocido de Laravel), mientras que publicPayload() de
+        // abajo sí lo castea a (float). El frontend (formatTipAmount) asume
+        // número en los dos casos — acá también hace falta castearlo.
+        $fresh = $delivery->fresh();
+
+        return response()->json(['tip_amount' => $fresh->tip_amount !== null ? (float) $fresh->tip_amount : null]);
     }
 
     /**

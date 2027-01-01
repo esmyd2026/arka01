@@ -67,7 +67,50 @@ class CourierController extends Controller
             // negocio ajeno), con cuántos pedidos sin motorizado tiene
             // AHORA ese negocio, para que decida hacia dónde moverse.
             'affiliated_points' => $this->affiliatedPointsFor($request->user()),
+            // Pedido explícito del usuario: "un indicador flotante... la
+            // cantidad de carreras que hemos realizado y el monto de los
+            // totales de envío" — de HOY, no de siempre (confirmado con
+            // pregunta directa), y lo que de verdad ganó el motorizado, no
+            // el valor del envío que pagó el negocio.
+            'today_stats' => $this->todayStats($request->user()),
         ]);
+    }
+
+    /**
+     * Entregado hoy (hora local, APP_TIMEZONE) + lo que de verdad ganó por
+     * esas entregas. No sale de `courier_wallet_entries`: esa tabla guarda
+     * la DIFERENCIA contra el efectivo ya cobrado cuando corresponde (ver
+     * DeliveryLifecycle::recordWalletEntries()), no el pago por km en sí —
+     * acá se recalcula la misma fórmula directo, así sale igual sin
+     * importar cómo haya quedado esa reconciliación. Queda en $0 para
+     * cualquier negocio sin "pago por plataforma" activado: ahí el
+     * motorizado cobra directo, fuera de la app, y no hay ningún dato que
+     * mostrar — no es un error del indicador.
+     *
+     * @return array{deliveries_count: int, earnings: float}
+     */
+    private function todayStats(User $courier): array
+    {
+        $deliveries = Delivery::query()
+            ->where('courier_user_id', $courier->id)
+            ->where('status', 'delivered')
+            ->whereDate('delivered_at', now()->toDateString())
+            ->with('business', 'deliveryFleet')
+            ->get();
+
+        $earnings = $deliveries->sum(function (Delivery $delivery) {
+            $fleet = $delivery->deliveryFleet;
+            if (! $fleet?->courier_pay_rate_per_km || ! $delivery->business?->hasPlatformPayout()) {
+                return 0;
+            }
+
+            return round((float) $delivery->distance_km * (float) $fleet->courier_pay_rate_per_km, 2);
+        });
+
+        return [
+            'deliveries_count' => $deliveries->count(),
+            'earnings' => round($earnings, 2),
+        ];
     }
 
     /** @return array<int, array{id: string, business_name: string, name: ?string, lat: float, lng: float, open_orders_count: int}> */
@@ -199,6 +242,10 @@ class CourierController extends Controller
             // "dónde hay más pedidos ahora" no quede desactualizado
             // mientras sigue conectado.
             'affiliated_points' => $this->affiliatedPointsFor($request->user()),
+            // Mismo criterio: si completa una entrega mientras sigue
+            // conectado, el indicador flotante de Inicio tiene que subir
+            // solo, sin esperar a desconectarse y reconectarse.
+            'today_stats' => $this->todayStats($request->user()),
         ]);
     }
 

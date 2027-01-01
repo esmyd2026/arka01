@@ -25,6 +25,7 @@ class Business extends Model
         'user_id',
         'delivery_cooperative_id',
         'auto_reassign_courier',
+        'offer_timeout_seconds',
         'name',
         'legal_name',
         'tax_id',
@@ -39,6 +40,7 @@ class Business extends Model
         'suspended_at' => 'datetime',
         'delivery_payout_enabled_at' => 'datetime',
         'auto_reassign_courier' => 'boolean',
+        'offer_timeout_seconds' => 'integer',
     ];
 
     protected $appends = ['logo_url'];
@@ -170,6 +172,22 @@ class Business extends Model
     public function hasPlatformPayout(): bool
     {
         return $this->delivery_payout_enabled_at !== null;
+    }
+
+    /**
+     * Segundos que tiene un motorizado para responder una oferta puntual
+     * antes de que pase al siguiente candidato (ver
+     * DeliveryDispatchAdvancer::offerTo()) — pedido explícito del usuario:
+     * "el negocio pueda colocar el tiempo de vencimiento... o simplemente
+     * no colocarle tiempo". `0` en la columna es el sentinel de "sin
+     * límite" (nunca NULL, para no confundirlo con "todavía no se
+     * configuró") — acá se traduce a `null` para que el resto del código
+     * razone en términos de Dart/PHP normales ("sin vencimiento" = null),
+     * en vez de acordarse del 0 mágico en cada lugar que lo usa.
+     */
+    public function offerTimeoutSeconds(): ?int
+    {
+        return $this->offer_timeout_seconds > 0 ? $this->offer_timeout_seconds : null;
     }
 
     public function walletEntries(): HasMany

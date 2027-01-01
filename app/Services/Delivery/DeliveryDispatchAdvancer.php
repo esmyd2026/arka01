@@ -4,6 +4,7 @@ namespace App\Services\Delivery;
 
 use App\Events\DeliveryCooperativeUpdated;
 use App\Events\DeliveryOfferCreated;
+use App\Events\DeliveryOfferNotTaken;
 use App\Jobs\ExpireDeliveryOffer;
 use App\Models\Delivery;
 use App\Models\DeliveryFleetMember;
@@ -28,9 +29,16 @@ use Illuminate\Validation\ValidationException;
  * DeliveryPoolExhaustedPushNotification) y queda esperando que el negocio
  * mismo decida ampliar la búsqueda (expandSearch()) o simplemente dejarla
  * abierta para que alguien de su flota la reclame a mano.
+ *
+ * Cuánto dura cada oferta puntual antes de pasar al siguiente candidato
+ * (pedido explícito del usuario: "el negocio pueda colocar el tiempo de
+ * vencimiento... o simplemente no colocarle tiempo") lo decide cada
+ * negocio por su cuenta — ver Business::offerTimeoutSeconds() — nunca un
+ * número fijo para toda la plataforma.
  */
 class DeliveryDispatchAdvancer
 {
+    /** Solo de respaldo si por algo no se pudo cargar el negocio de la entrega — en la práctica, siempre manda Business::offerTimeoutSeconds(). */
     private const OFFER_SECONDS = 30;
 
     /**
@@ -273,6 +281,10 @@ class DeliveryDispatchAdvancer
                 'meta' => ['reason' => $reason, 'previous_courier_user_id' => $previousCourierId],
             ]);
 
+            // Pedido explícito del usuario: "indicarle al negocio que el
+            // motorizado no la tomó" — en vivo, no solo en el historial.
+            broadcast(new DeliveryOfferNotTaken($delivery, $previousCourierId, $reason, poolExhausted: $nextCourierId === null));
+
             if ($nextCourierId === null) {
                 // Nadie más elegible en esta bolsa: queda abierta para
                 // reclamo manual, y se avisa al negocio (ver
@@ -289,7 +301,17 @@ class DeliveryDispatchAdvancer
 
     private static function offerTo(Delivery $delivery, int $courierId, array $remainingCandidates): void
     {
-        $expiresAt = now()->addSeconds(self::OFFER_SECONDS);
+        $delivery->loadMissing('business');
+
+        // Pedido explícito del usuario: "permite que el negocio pueda
+        // colocar el tiempo de vencimiento... o simplemente no colocarle
+        // tiempo" — ver Business::offerTimeoutSeconds() (null = sin
+        // límite). Solo cae al default fijo de siempre si el negocio
+        // mismo no se pudo cargar (no debería pasar en la práctica).
+        $timeoutSeconds = $delivery->business
+            ? $delivery->business->offerTimeoutSeconds()
+            : self::OFFER_SECONDS;
+        $expiresAt = $timeoutSeconds !== null ? now()->addSeconds($timeoutSeconds) : null;
 
         $delivery->update([
             'courier_user_id' => $courierId,
@@ -297,15 +319,18 @@ class DeliveryDispatchAdvancer
             'current_offer_expires_at' => $expiresAt,
         ]);
 
-        // La columna es un `timestamp` SQL (sin microsegundos) — el objeto
-        // Carbon de arriba sí los tiene en memoria. Si se le pasara ese
-        // mismo objeto al job de abajo, su comparación en advanceOrExpire()
-        // nunca daría igual contra el valor que se vuelve a leer de la base
-        // (ya truncado), y el chequeo anti-carrera de un reenvío (ver esa
-        // función) rechazaría CUALQUIER expiración, no solo las de un
-        // reenvío viejo. Releer de la base ahora iguala la precisión de los
-        // dos lados de esa comparación.
-        $expiresAt = $delivery->refresh()->current_offer_expires_at;
+        if ($expiresAt !== null) {
+            // La columna es un `timestamp` SQL (sin microsegundos) — el
+            // objeto Carbon de arriba sí los tiene en memoria. Si se le
+            // pasara ese mismo objeto al job de abajo, su comparación en
+            // advanceOrExpire() nunca daría igual contra el valor que se
+            // vuelve a leer de la base (ya truncado), y el chequeo
+            // anti-carrera de un reenvío (ver esa función) rechazaría
+            // CUALQUIER expiración, no solo las de un reenvío viejo.
+            // Releer de la base ahora iguala la precisión de los dos lados
+            // de esa comparación.
+            $expiresAt = $delivery->refresh()->current_offer_expires_at;
+        }
 
         $delivery->events()->create([
             'event' => 'offered',
@@ -317,7 +342,6 @@ class DeliveryDispatchAdvancer
         // de cada solicitud que se le pide" — antes el motorizado solo se
         // enteraba de una oferta nueva si tenía la app abierta justo cuando
         // tocaba el sondeo cada 20s (ver CourierDeliveryController::index()).
-        $delivery->loadMissing('business');
         User::find($courierId)?->notify(new DeliveryOfferedPushNotification($delivery));
         broadcast(new DeliveryOfferCreated($delivery));
 
@@ -325,6 +349,12 @@ class DeliveryDispatchAdvancer
             broadcast(new DeliveryCooperativeUpdated($delivery, 'offered'));
         }
 
-        ExpireDeliveryOffer::dispatch($delivery->id, $courierId, $expiresAt)->delay($expiresAt);
+        // Pedido explícito del usuario ("o simplemente no colocarle
+        // tiempo"): sin vencimiento no hay nada que expirar solo — la
+        // entrega queda asignada a este motorizado hasta que él mismo la
+        // acepte/rechace, o el negocio intervenga a mano.
+        if ($expiresAt !== null) {
+            ExpireDeliveryOffer::dispatch($delivery->id, $courierId, $expiresAt)->delay($expiresAt);
+        }
     }
 }

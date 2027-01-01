@@ -19,6 +19,7 @@ const props = defineProps({
     courierStats: { type: Object, required: true },
     payoutEnabled: { type: Boolean, required: true },
     autoReassignCourier: { type: Boolean, required: true },
+    offerTimeoutSeconds: { type: Number, required: true },
 });
 
 const inviteForm = useForm({ invite_code: '', message: '' });
@@ -99,6 +100,32 @@ function toggleAutoReassign() {
     router.patch(route('business.fleet.dispatch-settings'), { auto_reassign_courier: !props.autoReassignCourier }, {
         preserveScroll: true,
         onFinish: () => (togglingDispatch.value = false),
+    });
+}
+
+// Tiempo de vencimiento de cada oferta puntual (pedido explícito del
+// usuario: "permite que el negocio pueda colocar el tiempo de
+// vencimiento... o simplemente no colocarle tiempo") — 0 es "sin límite"
+// (ver Business::offerTimeoutSeconds() del backend). Presets nombrados por
+// el propio usuario al pedirlo (30/90/180), más un par intermedios
+// razonables — no un número libre: un valor mal tipeado (ej. "3" segundos)
+// dejaría una oferta prácticamente imposible de alcanzar a responder.
+const OFFER_TIMEOUT_OPTIONS = [
+    { value: 30, label: '30 segundos (como hasta ahora)' },
+    { value: 60, label: '1 minuto' },
+    { value: 90, label: '90 segundos' },
+    { value: 180, label: '3 minutos' },
+    { value: 300, label: '5 minutos' },
+    { value: 0, label: 'Sin límite — nunca vence sola' },
+];
+const offerTimeoutSeconds = ref(props.offerTimeoutSeconds);
+const savingOfferTimeout = ref(false);
+
+function saveOfferTimeout() {
+    savingOfferTimeout.value = true;
+    router.patch(route('business.fleet.offer-timeout'), { offer_timeout_seconds: offerTimeoutSeconds.value }, {
+        preserveScroll: true,
+        onFinish: () => (savingOfferTimeout.value = false),
     });
 }
 
@@ -247,6 +274,35 @@ async function rejectJoinRequest(invitation) {
                             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform" :class="autoReassignCourier ? 'translate-x-6' : 'translate-x-1'" />
                         </button>
                     </div>
+                </div>
+
+                <!-- Pedido explícito del usuario: "permite que el negocio
+                     pueda colocar el tiempo de vencimiento de cada
+                     solicitud que se le envía a un motorizado... o
+                     simplemente no colocarle tiempo" -->
+                <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka">
+                    <h3 class="text-lg font-medium text-arka-text">Tiempo para responder una oferta</h3>
+                    <p class="mt-1 text-sm text-arka-text-muted">
+                        Cuánto espera cada motorizado antes de que la oferta pase al siguiente de la fila (o, si la
+                        asignaste a mano, antes de que vuelva a quedar sin nadie). Solo afecta a las ofertas nuevas,
+                        nunca a las que ya están en curso.
+                    </p>
+                    <div class="mt-3 flex items-end gap-3">
+                        <select
+                            v-model.number="offerTimeoutSeconds"
+                            class="block w-full rounded-arka border-arka-border bg-arka-base text-arka-text sm:max-w-xs"
+                        >
+                            <option v-for="option in OFFER_TIMEOUT_OPTIONS" :key="option.value" :value="option.value">
+                                {{ option.label }}
+                            </option>
+                        </select>
+                        <PrimaryButton :disabled="savingOfferTimeout" @click="saveOfferTimeout">
+                            {{ savingOfferTimeout ? 'Guardando…' : 'Guardar' }}
+                        </PrimaryButton>
+                    </div>
+                    <p v-if="offerTimeoutSeconds === 0" class="mt-2 text-xs text-arka-warning">
+                        Sin límite: si un motorizado no responde, tenés que reasignarla vos mismo desde la entrega.
+                    </p>
                 </div>
 
                 <div class="p-4 sm:p-6 bg-arka-card shadow rounded-arka space-y-4">

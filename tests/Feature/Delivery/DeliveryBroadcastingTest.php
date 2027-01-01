@@ -4,6 +4,7 @@ namespace Tests\Feature\Delivery;
 
 use App\Events\CourierLocationUpdated;
 use App\Events\DeliveryOfferCreated;
+use App\Events\DeliveryOfferNotTaken;
 use App\Events\DeliveryStatusUpdated;
 use App\Models\Business;
 use App\Models\CourierProfile;
@@ -127,6 +128,42 @@ class DeliveryBroadcastingTest extends TestCase
             CourierLocationUpdated::class,
             fn (CourierLocationUpdated $event) => $event->courierProfile->user_id === $courier->user_id
         );
+    }
+
+    /**
+     * Pedido explícito del usuario: "indicarle al negocio que el
+     * motorizado no la tomó" — en vivo, no solo un registro en el
+     * historial (ver App\Events\DeliveryOfferNotTaken).
+     */
+    public function test_rejecting_an_offer_broadcasts_that_it_was_not_taken(): void
+    {
+        // Obligatorio (ver tests\Feature\Delivery\DeliveryDispatchTest, la
+        // misma advertencia aplica acá): sin esto, el ExpireDeliveryOffer
+        // que se encola al crear la entrega corre de una bajo
+        // QUEUE_CONNECTION=sync, agota la oferta por "timeout" ANTES de
+        // que este test llegue a rechazarla a mano.
+        Queue::fake();
+
+        $business = $this->approvedBusiness();
+        $courier = $this->courierInFleetAt($business, -0.1810, -78.4680);
+
+        Event::fake([DeliveryOfferNotTaken::class]);
+
+        $this->actingAs($business->user)->post(route('business.deliveries.store'), $this->deliveryPayload());
+        $delivery = Delivery::query()->where('business_id', $business->id)->firstOrFail();
+
+        $this->actingAs($courier->user)->post(route('courier.deliveries.reject-offer', $delivery));
+
+        Event::assertDispatched(DeliveryOfferNotTaken::class);
+
+        $event = collect(Event::dispatched(DeliveryOfferNotTaken::class))->first()[0];
+        $this->assertTrue($event->delivery->is($delivery));
+        $this->assertSame($courier->user_id, $event->previousCourierId);
+        $this->assertSame('rejected', $event->reason);
+        $this->assertTrue($event->poolExhausted);
+
+        $channelNames = collect($event->broadcastOn())->map->name;
+        $this->assertTrue($channelNames->contains("private-App.Models.User.{$delivery->business->user_id}"));
     }
 
     /**

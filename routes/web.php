@@ -340,6 +340,7 @@ Route::middleware('auth')->group(function () {
             // Billetera de pagos Delivery — tarifa de pago a motorizados.
             Route::patch('/negocio/flota/tarifa-pago', [BusinessDeliveryFleetController::class, 'updatePayRate'])->name('business.fleet.pay-rate');
             Route::patch('/negocio/flota/despacho-automatico', [BusinessDeliveryFleetController::class, 'updateDispatchSettings'])->name('business.fleet.dispatch-settings');
+            Route::patch('/negocio/flota/tiempo-de-oferta', [BusinessDeliveryFleetController::class, 'updateOfferTimeout'])->name('business.fleet.offer-timeout');
 
             // Entregas (vertical Delivery, Fase 5) — crear y seguir, sin
             // motor de despacho automático todavía (Fase 6): el motorizado
